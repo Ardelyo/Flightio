@@ -1,0 +1,330 @@
+// Aircraft painting: every structural cell carries its own skin panel, livery details and interior,
+// drawn through a transform taken from the cell's current (possibly crushed) shape.
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const sx = (V, x) => (x - V.x) * V.z + V.cw, sy = (V, y) => (V.y - y) * V.z + V.ch;
+const base = (ctx, V) => ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+
+function seeded(s) { return () => { s = Math.imul(s ^ s >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0; return ((s ^ s >>> 13) >>> 0) / 4294967296; }; }
+
+const LIV = {
+  meridian: { body: ['#dfe4ea', '#ffffff'], belly: ['#0a3e4b', '#147d8f'], accent: '#ff6b4a', fin: ['#0c5a69', '#148a9c'], wing: ['#a9b1bb', '#dde2e8'], inner: '#333941' },
+  finch: { body: ['#d9dee4', '#ffffff'], accent: '#f26b21', stripe: '#1d3557', fin: ['#e2e6ea', '#ffffff'], wing: ['#cfd5db', '#f4f6f8'], inner: '#2f343b' },
+  arrow: { body: ['#2a323c', '#566272'], accent: '#f2c230', stripe: '#f2c230', fin: ['#2f3843', '#566272'], wing: ['#3a444f', '#66717f'], inner: '#22262c' },
+};
+const dark = (hex, k) => { const n = parseInt(hex.slice(1), 16); return `rgb(${(n >> 16) * k | 0},${((n >> 8) & 255) * k | 0},${(n & 255) * k | 0})`; };
+
+export function decorate(ac) {
+  const S = ac.spec, id = S.id, L = LIV[id], R = seeded(S.Ln * 1000 | 0);
+  const vOf = (n0, n1, y) => clamp((y - n0.ly) / (n1.ly - n0.ly), 0, 1);
+  const band = (c, ya, yb, color, list = c.prims) => {
+    const [a, b, cc, d] = c.n;
+    const q = ['q', 0, 1, vOf(a, d, ya), vOf(b, cc, ya), vOf(a, d, yb), vOf(b, cc, yb), color];
+    if (q[5] - q[3] > 0.004 || q[6] - q[4] > 0.004) list.push(q);
+  };
+  const lay = ac.layers = { far: [], fin: [], fus: [], nearStab: [], nearWing: [] };
+  for (const c of ac.cells) {
+    const P = c.prims = [], I = c.inner = [];
+    c.innerCol = L.inner;
+    c.creases = [];
+    for (let i = 0; i < 4; i++) { const u = R(), v = R(), du = (R() - 0.5) * 0.7, w = 0.012 + R() * 0.02; c.creases.push(['q', u, u + du, v, v + (R() - 0.5) * 0.6, v + w, v + (R() - 0.5) * 0.6 + w, i % 2 ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.35)']); }
+    c.hole = []; { const hx = 0.3 + R() * 0.4, hy = 0.3 + R() * 0.4; for (let i = 0; i < 8; i++) { const a = i / 8 * 6.283, r = 0.16 + R() * 0.3; c.hole.push([hx + Math.cos(a) * r, hy + Math.sin(a) * r]); } }
+    const xm = c.lx;
+    if (c.kind === 'fus') {
+      lay.fus.push(c);
+      I.push(['r', 0, 0, 0.05, 1, '#5d656e'], ['r', 0.5, 0, 0.035, 1, '#525a63'], ['r', 0, 0.3, 1, 0.02, '#4b525a'], ['r', 0, 0.62, 1, 0.02, '#4b525a']);
+      if (id === 'meridian') {
+        if (c.row === 1) {
+          [c.col, c.colT] = L.body;
+          band(c, -0.55, -0.4, L.belly[1]); band(c, -0.36, -0.26, L.accent);
+          const cabin = xm > -13 && xm < 11.6, door = Math.abs(xm - 11.9) < 0.63 || Math.abs(xm + 13.4) < 0.63;
+          const [a, b, cc, d] = c.n;
+          if (door) {
+            const v0 = vOf(a, d, -0.5), v1 = vOf(a, d, 1.35);
+            P.push(['r', 0.14, v0, 0.025, v1 - v0, '#8d96a0'], ['r', 0.84, v0, 0.025, v1 - v0, '#8d96a0'], ['r', 0.14, v1, 0.725, 0.02, '#8d96a0'], ['w', 0.42, vOf(a, d, 0.35), 0.16, vOf(a, d, 0.7) - vOf(a, d, 0.35)]);
+          } else if (cabin) {
+            const v0 = (vOf(a, d, 0.3) + vOf(b, cc, 0.3)) / 2, v1 = (vOf(a, d, 0.72) + vOf(b, cc, 0.72)) / 2;
+            P.push(['w', 0.14, v0, 0.22, v1 - v0], ['w', 0.64, v0, 0.22, v1 - v0]);
+            c.win = true;
+          }
+          if (xm > 13.3 && xm < 15.6) { band(c, 0.02, 0.62, '#16212c'); band(c, 0.5, 0.62, '#3b5368'); P.push(['r', 0.48, P[P.length - 2][3], 0.04, 0.3, L.body[0]]); }
+          c.sub = cabin ? 'cabin' : xm > 12 ? 'cockpit' : 'aft';
+          if (cabin) for (const u of [0.08, 0.56]) I.push(['r', u, 0.03, 0.07, 0.36, '#2f5fa8'], ['r', u, 0.03, 0.3, 0.1, '#274f8c'], ['r', u + 0.01, 0.37, 0.09, 0.06, '#d9dde2']);
+          if (cabin) I.push(['r', 0, 0.7, 1, 0.13, '#c5cad0'], ['r', 0, 0.69, 1, 0.015, '#8a9199']);
+          if (c.sub === 'cockpit') I.push(['r', 0.55, 0.05, 0.12, 0.4, '#3b3f46'], ['r', 0.75, 0.2, 0.2, 0.25, '#1d2126']);
+          I.push(['r', 0, 0, 1, 0.045, '#767e87']);
+        } else {
+          [c.col, c.colT] = L.belly; c.sub = xm > -14 && xm < 11 ? 'hold' : 'aft';
+          if (c.sub === 'hold') I.push(['r', 0.08, 0.12, 0.84, 0.7, '#98a1ab'], ['r', 0.08, 0.45, 0.84, 0.025, '#6d757e'], ['r', 0.49, 0.12, 0.025, 0.7, '#6d757e']);
+          I.push(['r', 0, 0.93, 1, 0.07, '#767e87']);
+        }
+      } else {
+        [c.col, c.colT] = L.body;
+        const can = S.canopy, [a, b, cc, d] = c.n, sill = id === 'finch' ? 0.45 : 0.6;
+        if (id === 'finch') { band(c, -0.7, -0.2, L.accent); band(c, -0.14, -0.08, L.stripe); }
+        else { band(c, 0.02, 0.1, L.accent); if (xm > 0.2 && xm < 1.3) band(c, -0.42, -0.08, '#11151a'); }
+        if (xm > can[0] - 0.1 && xm < can[1] + 0.1) {
+          c.glass = true; c.sub = 'cockpit';
+          band(c, sill, 3, 'rgba(150,200,230,0.42)'); band(c, sill, sill + 0.03, '#5c6670');
+          const q = P[P.length - 2];
+          P.push(['q', 0, 1, Math.max(q[5] - 0.06, q[3]), Math.max(q[6] - 0.06, q[4]), q[5], q[6], 'rgba(255,255,255,0.35)']);
+          if (c.i % 2 === 0) P.push(['r', 0, q[3], 0.06, 1 - q[3], '#5c6670']);
+          band(c, sill, 3, '#1b1f24', I);
+          const seatAt = id === 'finch' ? [-0.2] : [0.9, 2.3];
+          for (const sxp of seatAt) if (Math.abs(xm - sxp) < S.ds * 0.5) {
+            const v0 = vOf(a, d, sill - 0.25), vh = vOf(a, d, sill + 0.22);
+            I.push(['r', 0.2, v0, 0.14, vh - v0 + 0.02, '#4a3b2a'], ['c', 0.52, vh + 0.06, 0.2, 0.075, '#e8e2d2'], ['r', 0.36, v0, 0.3, vh - v0, '#3d5a45'], ['r', 0.42, vh + 0.02, 0.24, 0.035, '#20242a']);
+          }
+        }
+      }
+    } else if (c.kind === 'nose' || c.kind === 'tailcone') {
+      lay.fus.push(c);
+      [c.col, c.colT] = (id === 'meridian' && c.row === 0) ? L.belly : L.body;
+      if (id === 'meridian' && c.row === 1) [c.col, c.colT] = [L.body[0], L.body[0]];
+      if (c.kind === 'nose') {
+        if (id === 'meridian') P.push(['p', [[0.55, 0], [1, 0], [0.55, 0.45]], c.row ? '#c9cfd6' : '#0d5362']);
+        if (id === 'finch') P.push(['p', [[0.62, 0], [1, 0], [0.62, 0.38]], '#b8bec6']);
+        if (id === 'arrow') P.push(['p', [[0.7, 0], [1, 0], [0.7, 0.3]], '#15181c']);
+      } else if (id === 'arrow') P.push(['p', [[0, 0], [0.5, 0], [0, 0.5]], '#15181c'], ['p', [[0.5, 0], [0.62, 0], [0, 0.62], [0, 0.5]], '#6d7680']);
+      else if (id === 'meridian') P.push(['p', [[0, 0], [0.3, 0], [0, 0.3]], '#4d555e']);
+    } else if (c.kind === 'wing' || c.kind === 'stab') {
+      const far = c.side < 0, k = far ? 0.72 : 1;
+      c.col = dark(L.wing[0], k); c.colT = dark(L.wing[1], k); c.innerCol = '#2b3138';
+      P.push(['r', 0, 0, c.kind === 'wing' ? 0.24 : 0.32, 1, 'rgba(0,0,0,0.13)'], ['r', c.kind === 'wing' ? 0.235 : 0.315, 0, 0.012, 1, 'rgba(0,0,0,0.35)'], ['r', 0.94, 0, 0.06, 1, 'rgba(255,255,255,0.4)']);
+      if (c.kind === 'wing' && c.j === 1) P.push(['r', 0, 0.9, 1, 0.1, id === 'meridian' ? L.fin[0] : L.accent]);
+      for (const v of [0.02, 0.26, 0.5, 0.74]) I.push(['r', 0.05, v, 0.9, 0.035, '#5a626b']);
+      I.push(['r', 0.28, 0, 0.03, 1, '#6c747d'], ['r', 0.7, 0, 0.03, 1, '#6c747d']);
+      (far ? lay.far : c.kind === 'wing' ? lay.nearWing : lay.nearStab).push(c);
+    } else if (c.kind === 'fin') {
+      lay.fin.push(c);
+      [c.col, c.colT] = L.fin; c.innerCol = '#2b3138';
+      if (id === 'meridian') { if (c.j === 0) P.push(['q', 0, 1, 0.25, 0.75, 0.55, 1.05, L.accent], ['q', 0, 1, 0.62, 1.12, 0.74, 1.24, '#ffffff']); else P.push(['c', 0.5, 0.42, 0.2, 0.22, '#ffffff'], ['c', 0.5, 0.42, 0.11, 0.12, L.accent]); }
+      else if (c.j === 1) P.push(['r', 0, 0.55, 1, 0.45, L.accent]);
+      else if (id === 'finch') P.push(['r', 0, 0.75, 1, 0.07, L.stripe]);
+      P.push(['r', 0, 0, 0.26, 1, 'rgba(0,0,0,0.12)']);
+      for (const v of [0.1, 0.4, 0.7]) I.push(['r', 0.05, v, 0.9, 0.04, '#5a626b']);
+    } else if (c.kind === 'eng') { c.col = '#d9dde2'; c.colT = '#f2f4f6'; }
+  }
+}
+
+function tf(ctx, V, c) {
+  const n = c.n, k = V.z * V.dpr;
+  let ux, uy, vx, vy, ox, oy;
+  if (n.length === 3) {
+    ux = n[1].x - n[0].x; uy = n[1].y - n[0].y; vx = n[2].x - n[0].x; vy = n[2].y - n[0].y; ox = n[0].x; oy = n[0].y;
+  } else {
+    const [a, b, cc, d] = n;
+    ux = (b.x - a.x + cc.x - d.x) / 2; uy = (b.y - a.y + cc.y - d.y) / 2;
+    vx = (d.x - a.x + cc.x - b.x) / 2; vy = (d.y - a.y + cc.y - b.y) / 2;
+    ox = (a.x + b.x + cc.x + d.x) / 4 - (ux + vx) / 2; oy = (a.y + b.y + cc.y + d.y) / 4 - (uy + vy) / 2;
+  }
+  ctx.setTransform(ux * k, -uy * k, vx * k, -vy * k, ((ox - V.x) * V.z + V.cw) * V.dpr, ((V.y - oy) * V.z + V.ch) * V.dpr);
+}
+function poly(ctx, V, ns) {
+  ctx.beginPath();
+  ctx.moveTo(sx(V, ns[0].x), sy(V, ns[0].y));
+  for (let i = 1; i < ns.length; i++) ctx.lineTo(sx(V, ns[i].x), sy(V, ns[i].y));
+  ctx.closePath();
+}
+function prims(ctx, list) {
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
+    switch (p[0]) {
+      case 'r': ctx.fillStyle = p[5]; ctx.fillRect(p[1], p[2], p[3], p[4]); break;
+      case 'q': ctx.fillStyle = p[7]; ctx.beginPath(); ctx.moveTo(p[1], p[3]); ctx.lineTo(p[2], p[4]); ctx.lineTo(p[2], p[6]); ctx.lineTo(p[1], p[5]); ctx.fill(); break;
+      case 'w': ctx.fillStyle = '#1a2531'; ctx.fillRect(p[1], p[2], p[3], p[4]); ctx.fillStyle = 'rgba(140,180,210,0.5)'; ctx.fillRect(p[1], p[2] + p[4] * 0.55, p[3], p[4] * 0.45); break;
+      case 'c': ctx.fillStyle = p[5]; ctx.beginPath(); ctx.ellipse(p[1], p[2], p[3], p[4], 0, 0, 6.2832); ctx.fill(); break;
+      case 'p': ctx.fillStyle = p[2]; ctx.beginPath(); ctx.moveTo(p[1][0][0], p[1][0][1]); for (let j = 1; j < p[1].length; j++) ctx.lineTo(p[1][j][0], p[1][j][1]); ctx.fill(); break;
+    }
+  }
+}
+
+function drawCell(ctx, V, c) {
+  if (c.dead) return;
+  const ns = c.n;
+  if (c.skin > 0 || c.glass) {
+    base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = c.innerCol; ctx.fill();
+    tf(ctx, V, c); prims(ctx, c.inner);
+  }
+  if (c.skin >= 2) return;
+  const torn = c.skin === 1;
+  if (torn) {
+    ctx.save(); tf(ctx, V, c);
+    ctx.beginPath(); ctx.rect(-0.3, -0.3, 1.6, 1.6);
+    const h = c.hole; ctx.moveTo(h[0][0], h[0][1]); for (let i = 1; i < h.length; i++) ctx.lineTo(h[i][0], h[i][1]); ctx.closePath();
+    ctx.clip('evenodd');
+  }
+  base(ctx, V); poly(ctx, V, ns);
+  const q = ns.length === 4;
+  const bx = q ? (ns[0].x + ns[1].x) / 2 : ns[0].x, by = q ? (ns[0].y + ns[1].y) / 2 : ns[0].y;
+  const tx = q ? (ns[2].x + ns[3].x) / 2 : ns[2].x, ty = q ? (ns[2].y + ns[3].y) / 2 : ns[2].y;
+  const g = ctx.createLinearGradient(sx(V, bx), sy(V, by), sx(V, tx), sy(V, ty));
+  g.addColorStop(0, c.col); g.addColorStop(1, c.colT);
+  ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = g; ctx.lineWidth = 0.8; ctx.stroke();
+  tf(ctx, V, c); prims(ctx, c.prims);
+  if (c.crumple > 0.02) { ctx.globalAlpha = Math.min(1, c.crumple * 5); prims(ctx, c.creases); ctx.globalAlpha = 1; }
+  if (c.soot > 0.02) { base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = `rgba(16,14,12,${c.soot * 0.82})`; ctx.fill(); }
+  if (torn) ctx.restore();
+}
+
+let podGrad = null;
+function drawPod(ctx, V, e, ac) {
+  const c = e.cell, q = e.nodes, far = e.side < 0;
+  if (c.dead) return;
+  const w = e.wing, le = w.nd[1][0];
+  if (e.pylons.some(p => !p.broken)) {
+    base(ctx, V); ctx.beginPath();
+    ctx.moveTo(sx(V, q[3].x + (q[2].x - q[3].x) * 0.25), sy(V, q[3].y + (q[2].y - q[3].y) * 0.25));
+    ctx.lineTo(sx(V, q[2].x), sy(V, q[2].y)); ctx.lineTo(sx(V, le.x), sy(V, le.y)); ctx.lineTo(sx(V, le.x - 1.6), sy(V, le.y));
+    ctx.fillStyle = far ? '#8c949d' : '#c3c9d0'; ctx.fill();
+  }
+  tf(ctx, V, c);
+  if (!podGrad) { podGrad = ctx.createLinearGradient(0, 0, 0, 1); podGrad.addColorStop(0, '#8f98a2'); podGrad.addColorStop(0.55, '#f4f6f8'); podGrad.addColorStop(1, '#cfd5db'); }
+  const body = () => {
+    ctx.beginPath(); ctx.moveTo(0.0, 0.3); ctx.lineTo(0.3, 0.03); ctx.lineTo(0.9, 0);
+    ctx.quadraticCurveTo(1.02, 0.02, 1.0, 0.5); ctx.quadraticCurveTo(1.02, 0.98, 0.9, 1);
+    ctx.lineTo(0.3, 0.97); ctx.lineTo(0.0, 0.7); ctx.closePath();
+  };
+  // core + exhaust
+  ctx.fillStyle = '#3c4148'; ctx.beginPath(); ctx.moveTo(-0.16, 0.42); ctx.lineTo(0.1, 0.26); ctx.lineTo(0.1, 0.74); ctx.lineTo(-0.16, 0.58); ctx.fill();
+  if (c.skin < 2) {
+    body(); ctx.fillStyle = podGrad; ctx.fill();
+    ctx.fillStyle = LIV.meridian.belly[1]; ctx.fillRect(0.78, 0.02, 0.07, 0.96);
+    ctx.fillStyle = '#b7bec6'; ctx.fillRect(0.93, 0.03, 0.07, 0.94);
+    ctx.fillStyle = '#20252b'; ctx.beginPath(); ctx.ellipse(0.985, 0.5, 0.03, 0.43, 0, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0.3, 0.03, 0.012, 0.94);
+    if (c.skin === 1 || c.crumple > 0.04) { ctx.fillStyle = '#2a2e34'; ctx.beginPath(); ctx.moveTo(0.35, 0.2); ctx.lineTo(0.62, 0.32); ctx.lineTo(0.7, 0.75); ctx.lineTo(0.5, 0.62); ctx.lineTo(0.38, 0.8); ctx.fill(); }
+  } else {
+    ctx.fillStyle = '#2f343a'; ctx.fillRect(0.1, 0.22, 0.78, 0.56);
+    for (let i = 0; i < 6; i++) { ctx.fillStyle = i % 2 ? '#6e7680' : '#4c535b'; ctx.fillRect(0.14 + i * 0.12, 0.18, 0.05, 0.64); }
+  }
+  if (far || c.soot > 0.02) { body(); ctx.fillStyle = `rgba(14,16,20,${Math.min(0.85, (far ? 0.3 : 0) + c.soot * 0.8)})`; ctx.fill(); }
+  void ac;
+}
+
+function drawProp(ctx, V, ac, en) {
+  const n = ac.nose, o = n.axn, E = ac.spec.engine;
+  const ang = Math.atan2(n.y - o.y, n.x - o.x);
+  base(ctx, V);
+  ctx.translate(sx(V, n.x) * 1, sy(V, n.y) * 1); ctx.rotate(-ang); ctx.scale(V.z, V.z);
+  const r = E.rad * (en.bent ? 0.62 : 1);
+  ctx.fillStyle = '#b9bfc7'; ctx.beginPath(); ctx.moveTo(-0.05, -0.2); ctx.quadraticCurveTo(0.42, 0, -0.05, 0.2); ctx.fill();
+  if (en.n > 0.12 && !en.bent) {
+    ctx.fillStyle = `rgba(40,44,50,${0.1 + 0.08 * (1 - en.n)})`; ctx.beginPath(); ctx.ellipse(0.08, 0, 0.07, r, 0, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = 'rgba(240,200,60,0.3)'; ctx.fillRect(0.04, -r, 0.08, 0.09); ctx.fillRect(0.04, r - 0.09, 0.08, 0.09);
+  }
+  const a = en.n > 0.12 && !en.bent ? 0.35 : 1;
+  ctx.fillStyle = `rgba(28,30,34,${a})`;
+  for (let k = 0; k < 2; k++) {
+    const l = r * Math.cos(en.spin + k * Math.PI);
+    ctx.beginPath();
+    if (en.bent) { ctx.moveTo(0.04, 0); ctx.quadraticCurveTo(0.05, l * 0.6, -0.35, l); ctx.lineTo(-0.25, l * 0.9); ctx.quadraticCurveTo(0.14, l * 0.5, 0.13, 0); }
+    else { ctx.moveTo(0.04, 0); ctx.lineTo(0.02, l); ctx.lineTo(0.14, l); ctx.lineTo(0.13, 0); }
+    ctx.fill();
+  }
+}
+
+function drawGear(ctx, V, ac) {
+  const S = ac.spec, wr = S.gear.wr;
+  base(ctx, V);
+  ctx.lineCap = 'round';
+  for (const g of ac.gears) {
+    const wn = g.wheel, x = sx(V, wn.x), y = sy(V, wn.y);
+    g.beams.forEach((bm, i) => {
+      if (bm.broken) return;
+      const o = bm.a === wn ? bm.b : bm.a;
+      ctx.strokeStyle = i ? '#7b838c' : '#aeb5bd'; ctx.lineWidth = Math.max(1, wr * (i ? 0.16 : 0.34) * V.z);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(sx(V, o.x), sy(V, o.y)); ctx.stroke();
+    });
+    for (const off of g.main ? [[wr * 0.5, wr * 0.22, 0.6], [0, 0, 1]] : [[0, 0, 1]]) {
+      const cx = x + off[0] * V.z, cy = y - off[1] * V.z, r = wr * V.z;
+      ctx.fillStyle = off[2] < 1 ? '#0d0e10' : '#191b1f'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
+      ctx.fillStyle = off[2] < 1 ? '#4d535a' : '#8c939b'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.48, 0, 6.2832); ctx.fill();
+      if (off[2] === 1 && r > 3) { ctx.strokeStyle = '#3a3f45'; ctx.lineWidth = Math.max(1, r * 0.14); ctx.beginPath(); ctx.moveTo(cx - Math.cos(wn.spin) * r * 0.45, cy - Math.sin(wn.spin) * r * 0.45); ctx.lineTo(cx + Math.cos(wn.spin) * r * 0.45, cy + Math.sin(wn.spin) * r * 0.45); ctx.stroke(); }
+    }
+  }
+}
+
+function flapPoly(ctx, V, a, d, la, ld, ext, drop, col) {
+  // a,d: trailing-edge nodes; la,ld: matching leading-edge nodes
+  const pt = (te, le) => { let dx = te.x - le.x, dy = te.y - le.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; const c = Math.cos(drop), s = Math.sin(drop); return [te.x + (dx * c + dy * s) * ext * l, te.y + (-dx * s + dy * c) * ext * l]; };
+  const p1 = pt(a, la), p2 = pt(d, ld);
+  ctx.beginPath(); ctx.moveTo(sx(V, a.x), sy(V, a.y)); ctx.lineTo(sx(V, d.x), sy(V, d.y)); ctx.lineTo(sx(V, p2[0]), sy(V, p2[1])); ctx.lineTo(sx(V, p1[0]), sy(V, p1[1])); ctx.closePath();
+  ctx.fillStyle = col; ctx.fill();
+}
+
+export function drawAircraft(ctx, V, ac) {
+  const lay = ac.layers, S = ac.spec;
+  // bare structure shows wherever the skin and cell are gone
+  base(ctx, V);
+  ctx.beginPath();
+  for (const bm of ac.sim.beams) {
+    if (bm.broken || bm.tag === 'gear') continue;
+    ctx.moveTo(sx(V, bm.a.x), sy(V, bm.a.y)); ctx.lineTo(sx(V, bm.b.x), sy(V, bm.b.y));
+  }
+  ctx.strokeStyle = '#4a5159'; ctx.lineWidth = Math.max(1, 0.08 * V.z); ctx.lineCap = 'round'; ctx.stroke();
+  for (const c of lay.far) drawCell(ctx, V, c);
+  for (const e of ac.engines) if (e.type === 'pod' && e.side < 0) drawPod(ctx, V, e, ac);
+  drawGear(ctx, V, ac);
+  for (const c of lay.fin) drawCell(ctx, V, c);
+  for (const c of lay.fus) drawCell(ctx, V, c);
+  // jet exhaust glow
+  for (const e of ac.engines) if (e.type === 'jet' && e.n > 0.3 && e.alive) {
+    const t = ac.tailN, o = t.axn; base(ctx, V);
+    const dx = t.x - o.x, dy = t.y - o.y, l = Math.hypot(dx, dy) || 1, len = (0.6 + e.n * 1.6);
+    const g = ctx.createLinearGradient(sx(V, t.x), sy(V, t.y), sx(V, t.x + dx / l * len), sy(V, t.y + dy / l * len));
+    g.addColorStop(0, `rgba(255,190,110,${0.5 * e.n})`); g.addColorStop(1, 'rgba(255,140,60,0)');
+    ctx.strokeStyle = g; ctx.lineWidth = 0.34 * V.z; ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(sx(V, t.x), sy(V, t.y)); ctx.lineTo(sx(V, t.x + dx / l * len), sy(V, t.y + dy / l * len)); ctx.stroke();
+  }
+  base(ctx, V);
+  for (const s of ac.stabs) if (s.side > 0 && !s.cell.dead && s.cell.skin < 2) { const n = s.nodes; flapPoly(ctx, V, n[1], n[3], n[0], n[2], 0.02, -ac.elev * 0.45, '#7d8690'); }
+  for (const c of lay.nearStab) drawCell(ctx, V, c);
+  for (const e of ac.engines) if (e.type === 'pod' && e.side > 0) drawPod(ctx, V, e, ac);
+  base(ctx, V);
+  if (ac.flap > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], 0.09 * ac.flap, 0.22 * ac.flap, '#8f98a2');
+  if (ac.spoil > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && c.j === 0) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], -0.16, -1.0 * ac.spoil, '#6f7882');
+  for (const c of lay.nearWing) drawCell(ctx, V, c);
+  for (const e of ac.engines) if (e.type === 'prop') drawProp(ctx, V, ac, e);
+  base(ctx, V);
+  void S;
+}
+
+function glow(ctx, x, y, r, rgb, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(0.25, `rgba(${rgb},${a * 0.45})`); g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+// emissive pass, drawn after the night tint
+export function drawLights(ctx, V, ac, night, t) {
+  if (ac.dead && ac.deadT > 1.5) return;
+  const top = ac.grid[ac.spec.rows - 1], mid = top[ac.ns >> 1], bot = ac.grid[0][ac.ns >> 1];
+  const k = 0.5 + night * 0.9, r = (6 + night * 10);
+  ctx.globalCompositeOperation = 'lighter';
+  base(ctx, V);
+  if (night > 0.05) for (const c of ac.layers.fus) {
+    if (!c.win || c.skin || c.dead) continue;
+    tf(ctx, V, c); ctx.fillStyle = `rgba(255,224,150,${0.75 * night})`;
+    for (const p of c.prims) if (p[0] === 'w') ctx.fillRect(p[1], p[2], p[3], p[4]);
+  }
+  base(ctx, V);
+  const beacon = (t % 1.2) < 0.12;
+  if (beacon) { glow(ctx, sx(V, mid.x), sy(V, mid.y) - 2, r * 1.3, '255,60,50', k); glow(ctx, sx(V, bot.x), sy(V, bot.y) + 2, r * 1.3, '255,60,50', k); }
+  const strobe = (t % 1.5) < 0.05 || ((t + 0.15) % 1.5) < 0.05;
+  for (const w of ac.wings) {
+    if (!w.ok[4]) continue;
+    const n = w.nd[2][0];
+    glow(ctx, sx(V, n.x), sy(V, n.y), r * 0.8, w.side > 0 ? '70,255,120' : '255,70,60', k * 0.8);
+    if (strobe) glow(ctx, sx(V, n.x), sy(V, n.y), r * 2, '255,255,255', k);
+  }
+  glow(ctx, sx(V, ac.tailN.x), sy(V, ac.tailN.y), r * 0.6, '255,255,255', k * 0.6);
+  if (night > 0.2 && ac.gearPos > 0.9 && !ac.gears[0].broken) {
+    const n = ac.gears[0].wheel, x = sx(V, n.x), y = sy(V, n.y) - ac.spec.gear.len * 0.6 * V.z, c = Math.cos(ac.pitch - 0.07), s = Math.sin(ac.pitch - 0.07), L = 90 * V.z;
+    const g = ctx.createLinearGradient(x, y, x + c * L, y - s * L);
+    g.addColorStop(0, `rgba(255,250,225,${0.5 * night})`); g.addColorStop(1, 'rgba(255,250,225,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ac.pitch + 0.03) * L, y - Math.sin(ac.pitch + 0.03) * L); ctx.lineTo(x + Math.cos(ac.pitch - 0.17) * L, y - Math.sin(ac.pitch - 0.17) * L); ctx.fill();
+    glow(ctx, x, y, r, '255,250,225', 0.9);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
