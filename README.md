@@ -11,4 +11,4 @@ A 2D side-view flight simulator sandbox for phones, with soft-body crash physics
 
 No build step: open `index.html` from any static host.
 
-Keyboard: arrow keys for pitch and throttle, G gear, F / V flaps, B brakes, E engine, T slow motion, Z / X zoom, M menu, R reset.
+Keyboard: Up / Down (or W / S) pitch, Shift / Ctrl throttle, G gear, F / V flaps, B brakes, E engine, T slow motion, Z / X zoom, M menu, R reset.
