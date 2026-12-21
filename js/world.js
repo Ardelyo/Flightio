@@ -1,3 +1,4 @@
+import {bays} from './structures.js';
 // Terrain, surfaces, obstacles and wind.
 const X0 = -9000, X1 = 40000, DX = 2;
 // [x, height, roughness]
@@ -21,11 +22,21 @@ export const TOWER={base:1.4,shaft:.56,deck:1.6,roof:1.5};
 function towerParts(o){
   const x=(o.x0+o.x1)/2,y=o.y0+1,h=o.y1-y;
   const part=(width,y0,y1)=>({x0:x-width/2,x1:x+width/2,y0,y1,parent:o});
-  return [part(TOWER.base*o.w,o.y0,y+3.5),
-    part(TOWER.shaft*o.w,y+3.5,y+h*.8),
+  const parts=[part(TOWER.base*o.w,o.y0,y+3.5),
+    ...Array.from({length:6},(_,i)=>{
+      const step=(h*.8-4)/6;
+      return part(TOWER.shaft*o.w,y+3.5+i*step,y+3.5+(i+1)*step);
+    }),
     part(TOWER.deck*o.w,y+h*.8-.5,y+h*.8),
     ...Array.from({length:7},(_,i)=>part(o.w*(1+.4*(i+.5)/7),y+h*(.8+i*.02),y+h*(.82+i*.02))),
     part(TOWER.roof*o.w,y+h*.94,o.y1),part(.6,o.y1,o.y1+6)];
+  o.cols=1;
+  o.parts=parts.map((b,id)=>{
+    const material=id<7?'column':id===7||id>=15?'roof':'glass';
+    return Object.assign(b,{id,material,damage:0,vy:0,state:0,base:b.y0,height:b.y1-b.y0,
+      capacity:material==='column'?1250000:material==='glass'?35000:85000});
+  });
+  return o.parts;
 }
 
 function rng(seed) {
@@ -56,7 +67,7 @@ export class World {
   }
 
   reset() {
-    this.obst = []; this.decor = []; this.buckets = new Map();
+    this.damaged=new Set(); this.falling=new Set(); this.obst = []; this.decor = []; this.buckets = new Map();
     this.populate();
   }
 
@@ -97,8 +108,8 @@ export class World {
 
   add(o) {
     o.gone = false; o.fall = 0;
-    this.obst.push(o);
-    for(const shape of o.kind==='tower'?towerParts(o):[o]) this.indexShape(shape);
+    o.index=this.obst.length; this.obst.push(o);
+    for(const shape of o.kind==='tower'?towerParts(o):['hangar','bldg'].includes(o.kind)?bays(o):[o]) this.indexShape(shape);
   }
   indexShape(o){
     for (let b = Math.floor((o.x0 - 2) / 64); b <= Math.floor((o.x1 + 2) / 64); b++) {

@@ -1,3 +1,4 @@
+import {strike} from './structures.js';
 // Soft-body structural physics: point masses joined by beams that bend, crush, stretch and tear.
 // Position-based dynamics with small substeps; plasticity changes a beam's rest length, tension tears it.
 export const G = 9.81;
@@ -264,6 +265,7 @@ export class Sim {
         if(Math.max(0,xEnter,yEnter)>Math.min(1,xExit,yExit) ||
            (xExit<=0 || yExit<=0)) continue;
         const sp = Math.hypot(n.vx, n.vy);
+        if(o.material && strike(this,o,n,Math.abs(xEnter>=yEnter?n.vx:n.vy))) continue;
         if (o.brk && sp * Math.sqrt(n.m) > o.brk) {
           o.hp -= 1;
           const j = o.jolt;

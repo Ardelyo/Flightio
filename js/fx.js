@@ -195,9 +195,15 @@ export class FX {
       if (q.life <= 0) { p[i] = p[p.length - 1]; p.pop(); continue; }
       const k = q.k;
       if (k === 0) {
-        const local=W.windAt(q.x,q.y,this.air ??= {});
+        // Gusts change over seconds. Stagger wind samples while
+        // integrating turbulence and particle motion every fixed tick.
+        if(q.windUntil==null || q.windUntil<=W.time){
+          const local=W.windAt(q.x,q.y,this.air ??= {});
+          q.windUntil=W.time+.09+.04*(q.max%1);
+          q.windX=local.x;q.windY=local.y;
+        }
         const eddy=Math.sin(q.x*.39+q.y*.46-W.time*1.8+q.max);
-        q.vx += (local.x+eddy*1.8 - q.vx) * Math.min(1, dt * 1.2); q.vy += (3.8 + local.y + eddy*.9 - q.vy) * Math.min(1, dt * 0.9); q.size += q.grow * dt; }
+        q.vx += (q.windX+eddy*1.8 - q.vx) * Math.min(1, dt * 1.2); q.vy += (3.8 + q.windY + eddy*.9 - q.vy) * Math.min(1, dt * 0.9); q.size += q.grow * dt; }
       else if (k === 1) { q.vx += (wind.x-q.vx) * Math.min(1, dt * 2.5); q.vy += (5 - q.vy) * Math.min(1, dt * 2.5); q.size = Math.max(0.1, q.size + q.grow * dt); }
       else if (k === 6) { q.vx += (wind.x + 1.2 * Math.sin(q.life * 3 + q.a) - q.vx) * Math.min(1, dt * 2); q.vy += (-.7 + .5 * Math.cos(q.life * 2.3 + q.a) - q.vy) * Math.min(1, dt * 2); if (q.y < W.height(q.x) + .03) { q.vx = q.vy = 0; q.y = Math.max(W.height(q.x), 0) + .03; } }
       else if (k === 4) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.5); q.vy -= q.vy * Math.min(1, dt * 1.5); q.size += q.grow * dt; }
@@ -285,7 +291,7 @@ export class FX {
       }
     }
     // Share the emission budget across long burning trails.
-    const emission=Math.min(1,this.maxP*(this.density??1)/(140*Math.max(1,this.gfires.length)));
+    const emission=Math.min(1,Math.min(this.maxP,2200)*(this.density??1)/(140*Math.max(1,this.gfires.length)));
     // fires on the ground
     for (let i = this.gfires.length - 1; i >= 0; i--) {
       const g = this.gfires[i];

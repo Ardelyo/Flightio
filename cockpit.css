@@ -236,3 +236,5 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
 @media(max-height:550px) and (max-width:680px){
   #response{left:38%;max-width:33vw;font-size:11px;padding:6px}
 }
+
+#frames{position:fixed;top:calc(52px + var(--st,0px));left:12px;pointer-events:none;background:#0b141dcc;color:#a5efdc;padding:4px 8px;font:14px Panel,monospace;border-radius:4px;z-index:3}

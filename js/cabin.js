@@ -1,3 +1,4 @@
+import {escapeRoute,laneAt} from './routes.js';
 import {airlift,drawHelicopter,smooth,spacing} from './airlift.js';
 import { initializeRigs, drawOccupant, REST } from './occupants.js';
 import { look, figure, fk, rig, gait, styleFor, strideLen, stand, slideSit, sitGround, crouch, kneel, hang, crawl, lerpRig, plant, seated, hash, clamp } from './people.js';
@@ -14,7 +15,23 @@ export function seatCabin(a) {
 }
 
 export function updateRescue(a) {
-  if(!a.dead || a.evacStart!=null) return;
+  if(!a.dead) return;
+  if(a.evacStart!=null){
+    const r=a.rescue;
+    if(a.ditched || !r.order.length) return;
+    // Re-evaluate after moving hazards settle or a new fire starts.
+    // Keep the original exit once the slide is in use.
+    if(a.t>=(a.routeCheck??0)){
+      a.routeCheck=a.t+.25;
+      const route=escapeRoute(a,r.exit,r.dir,r.length);
+      if(route) r.path=route.path;
+      r.waiting=!route && a.t-a.evacStart<r.length/1.25+2;
+    }
+    if(r.waiting) a.evacStart+=a.t-(a.lastRouteTick??a.t);
+    a.lastRouteTick=a.t;
+    return;
+  }
+  if(a.t<(a.routeRetry??0)) return;
   // Loose metal may keep the structural solver awake after the cabin stops.
   const slow=Math.hypot(a.cvx,a.cvy)<.5 && a.nodes.some(n=>n.comp===a.mainComp && n.contact)
     && a.seats.every(b=>b.dead || b.n[0].comp!==a.mainComp || b.n.every(n=>Math.hypot(n.vx,n.vy)<1));
@@ -31,25 +48,19 @@ export function updateRescue(a) {
   const left=exits.reduce((l,n)=>l.x<n.x?l:n);
   const right=exits.reduce((r,n)=>r.x>n.x?r:n);
   const heat=x=>a.fires.reduce((total,n)=>total+1/(1+Math.abs(x-n.x)),0);
-  const cost=(x,dir)=>{
-    if(a.ditched) return heat(x);
-    let risk=heat(x);
-    for(let i=0;i<8+reachable.length*spacing(a);i+=.5){
-      const at=x+dir*i;
-      if(a.world.blocked(at)) return Infinity;
-      if(a.fx.gfires.some(f=>Math.abs(f.x-at)<2+f.size*4)) risk+=5;
-      if(a.fx.debris.some(d=>d.rest && d.r>.75 && Math.abs(d.x-at)<d.r)) risk+=.2;
-    }
-    return risk;
+  const candidate=(node,dir)=>{
+    const clearance=Math.max(0,...a.nodes.filter(n=>n.comp===a.mainComp).map(n=>(n.x-node.x)*dir));
+    const staging=Math.max(4,clearance+1);
+    const length=staging+reachable.length*spacing(a)+1;
+    const route=a.ditched?{cost:0}:escapeRoute(a,node.x,dir,length);
+    return {dir,staging,length,path:route?.path,cost:route?route.cost+heat(node.x):Infinity};
   };
-  const forward=cost(right.x,1),back=cost(left.x,-1);
-  if(!Number.isFinite(Math.min(forward,back))) return;
-  const dir=forward<=back?1:-1;
+  const rightRoute=candidate(right,1),leftRoute=candidate(left,-1);
+  const {dir,staging,length,path,cost}=rightRoute.cost<=leftRoute.cost?rightRoute:leftRoute;
+  if(!Number.isFinite(cost)){a.routeRetry=a.t+.25;return;}
   const node=dir>0?right:left, exit=node.x;
   const base=Math.max(0,a.world.height(exit));
   const order=reachable.sort((u,v)=>dir*(v.n[0].x-u.n[0].x)).map(c=>c.seat);
-  const clearance=Math.max(0,...a.nodes.filter(n=>n.comp===a.mainComp).map(n=>(n.x-exit)*dir));
-  const staging=Math.max(4,clearance+1);
   // A steadier neighbour goes down first, then waits at the foot of
   // the slide. Keep the pair together without jumping the exit queue.
   const partner=order.map(()=>-1), departures=[];
@@ -67,11 +78,11 @@ export function updateRescue(a) {
     } else time+=.52+.3*need(u);
   }
   a.ctl.engine=false;
-  a.rescue={partner,departures,dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),order,
+  a.rescue={length,path,partner,departures,dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),order,
     need:order.map(id=>Math.min(1,need(id))),fear:order.map(id=>a.rigs[id].fear),
     // injuries come from the crushed bay around the seat, not from smoke or fright
     hurt:order.map(id=>Math.min(1,(a.seats[id].crumple||0)*3))};
-  a.evacStart=a.t;
+  a.lastRouteTick=a.evacStart=a.t;
 }
 export function evacuated(a) {
   if(a.evacStart==null) return 0;
@@ -326,6 +337,8 @@ export function drawRescue(c,V,a) {
       const f=info[i], tau=T-f.start;
       const free=end+.35+(tau>0?f.pv*(tau-.3*(1-Math.exp(-tau/.3))):0);
       let x=Math.min(free,target(i));
+      if(i>0 && !a.ditched && Math.abs(laneAt(R0.path,x)-laneAt(R0.path,xs[i-1]))<.55)
+        x=Math.min(x,xs[i-1]-.43);
       // side view: walkers pass each other on separate lanes, pairs stay linked
       if(f.helped) x=Math.min(x,xs[R0.partner[i]]-.42);
       xs.push(Math.max(x,end+.35));
@@ -413,7 +426,9 @@ export function drawRescue(c,V,a) {
         if(strop) {o.harness=1;R=stand(L,a.t,0);R.ua=[.3,.25];R.fa=[.9,.85];R=plant(R,L);}
       }
     }
-    c.save();c.translate(x,y);c.rotate(rot);figure(c,L,R,SIZE,face,o);c.restore();
+    const lane=x>end?laneAt(R0.path,x):0;
+    c.save();c.translate(x,y-lane*.14);c.rotate(rot);
+    figure(c,L,R,SIZE*(1-.065*lane),face,o);c.restore();
   }
   function winchHug(){const W=look('winch'),R=hang(W,a.t-h.arrival+1);R.ua=[1.2,1.3];R.fa=[1.75,1.85];R.th=[R.th[0]+.2,R.th[1]+.25];return R;}
   // winch cable, hook and the winchman riding it down

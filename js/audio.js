@@ -20,12 +20,22 @@ export class Sound {
       const b=this.buses[id]=c.createGain();
       b.connect(id==='warnings'?this.master:id==='impacts'?this.filter:this.pan);
     }
+    // Short, filtered first reflection from a nearby facade.
+    this.echo=c.createDelay(.45);
+    this.returnLevel=c.createGain();this.returnLevel.gain.value=0;
+    const wall=c.createBiquadFilter();wall.frequency.value=2200;
+    this.buses.impacts.connect(this.echo).connect(wall).connect(this.returnLevel).connect(this.filter);
     this.foley=new Foley(c,this.buses.impacts);
     this.configure(this.mix);
     const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
     const loop = (type, freq, q, bus='ambient') => { const s = c.createBufferSource(); s.buffer = buf; s.loop = true; const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = c.createGain(); g.gain.value = 0; s.connect(f); f.connect(g); g.connect(this.buses[bus]); s.start(); return { f, g }; };
+    this.rescueMotor=loop('lowpass',155,.85);
+    this.rotor=loop('bandpass',98,1.8);
+    this.siren=c.createOscillator();
+    this.sirenGain=c.createGain();this.sirenGain.gain.value=0;
+    this.siren.connect(this.sirenGain).connect(this.buses.ambient);this.siren.start();
     this.wind = loop('lowpass', 500, 0.5);
     this.jet = loop('bandpass', 900, 0.8,'engine');
     this.rumble = loop('lowpass', 120, 0.7,'engine');
@@ -62,6 +72,20 @@ export class Sound {
     for (const e of ac.engines) { n += e.n; cnt++; }
     n /= cnt || 1;
     this.listener=cam;
+    let distance=70;
+    for(const o of ac.world.obst){
+      if(!o.parts || o.x1<cam.x-distance || o.x0>cam.x+distance) continue;
+      distance=Math.min(distance,Math.hypot(Math.max(o.x0-cam.x,cam.x-o.x1,0),Math.max(0,cam.y-o.y1)));
+    }
+    this.set(this.echo.delayTime,.014+distance*2/343);
+    this.set(this.returnLevel.gain,(1-distance/70)*.19);
+    const rescue=ac.rescue,time=rescue?t-ac.evacStart:0;
+    const vehicle=rescue && !ac.ditched?Math.min(1,time/2,Math.max(0,(9-time)/3)):0;
+    this.set(this.rescueMotor.g.gain,.17*vehicle);
+    this.set(this.siren.frequency,670+170*Math.sin(time*4.2));
+    this.set(this.sirenGain.gain,vehicle*.014);
+    const helicopter=rescue && rescue.order.length?Math.max(0,Math.min(1,time/7,(rescue.staging+rescue.order.length+22-time)/6)):0;
+    this.set(this.rotor.g.gain,helicopter*(.09+.08*Math.sin(time*76)),.008);
     const dx=ac.cx-cam.x,d=Math.hypot(dx,ac.cy-cam.y);
     this.set(this.pan.pan,Math.tanh(dx/45));
     this.set(this.filter.frequency,cabin?(ac.breachT!=null?5800:1450):18000/(1+d/150));

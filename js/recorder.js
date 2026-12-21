@@ -1,3 +1,4 @@
+import {captureBays,restoreBays} from './structures.js';
 // Store rendering state instead of video. The live solver stays paused while
 // a separate drawing model is scrubbed, including through random failures.
 const channels = ['V','stall','cx','cy','cvx','cvy','pitch','agl','gearPos','flap','elev','spoil',
@@ -32,7 +33,7 @@ export class Recorder {
     // Exclude audio, terrain and aircraft construction functions.
     const {world,fx,sim,prof,...model}=a;
     this.view=structuredClone({...model,sim:{beams:sim.beams}});
-    this.view.world=Object.assign(Object.create(world),{obst:structuredClone(world.obst)});
+    this.view.world=Object.assign(Object.create(world),{changed:[],obst:structuredClone(world.obst)});
     this.view.fx={p:[],debris:[],rings:[],shakeAmt:0,flashAmt:0};
     this.capture(a);
   }
@@ -47,7 +48,7 @@ export class Recorder {
       rigs:a.rigs.map(r=>[r.fatal,r.out]),
       events:fx.events.splice(0), scrape:fx.scrapeLvl, flash:fx.flashAmt,
       weather:world.weather, tod:world.tod,
-      state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue},
+      state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue?{...a.rescue}:undefined},
       time:world.time, breaks:a.stats.breaks,
       pose:a.pose.slice(), mood:a.mood.slice(),
       dolls:(a.dolls||[]).map(d=>({id:d.id,t:d.t,state:d.state,S:d.S,face:d.face,mood:d.mood,wounds:d.wounds.map(w=>[...w]),pool:d.pool,poolX:d.poolX,cover:d.cover,dead:d.dead,pts:Float32Array.from(d.pts.flat())})),
@@ -58,6 +59,7 @@ export class Recorder {
       beams:Uint8Array.from(a.sim.beams,b=>b.broken),
       engines:pack(a.engines,['n','spin','alive','bent']),
       fires:a.fires.map(n=>[n.id,n.fire.size,n.fire.life,n.fire.t]),
+      bays:captureBays(world),
       obstacles:world.obst.flatMap((o,i)=>o.gone||o.fall||o.scars ? [[i,o.gone,o.fall,o.fallDir,o.scars?.slice()]]:[]),
       particles:pack(fx.p,particles,this.mobile?100:280),
       foam:pack(fx.foam,['x','size','life','max']),
@@ -116,6 +118,7 @@ export class Recorder {
     unpack(a.cells,['skin','dead','crumple','soot','stage'],f.cells);
     unpack(a.engines,['n','spin','alive','bent'],f.engines);
     a.sim.beams.forEach((b,i)=>{b.broken=f.beams[i]; b.def=f.def[i];});
+    restoreBays(a.world,f.bays);
     for (const o of a.world.obst) {o.gone=false;o.fall=0;o.scars=null;}
     for (const [i,gone,fall,fallDir,scars] of f.obstacles) Object.assign(a.world.obst[i],{gone,fall,fallDir,scars});
     for(const n of a.nodes) n.fire=null;

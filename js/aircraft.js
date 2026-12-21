@@ -1,3 +1,4 @@
+import {settleBays} from './structures.js';
 import {emit} from './events.js';
 // Aircraft: builds a soft-body airframe from a spec, then runs aerodynamics, engines, systems and damage.
 import { G, Sim } from './physics.js';
@@ -662,9 +663,17 @@ export class Aircraft {
       for (const w of this.wings) for (let k = 0; k < 4; k++) { const n = w.nodes[k]; n.m = n.dry + this.fuel / 8; n.w = 1 / n.m; }
     }
     if (this.fuel <= 0 && !this.fuelOut) { this.fuelOut = true; this.say('FUEL EXHAUSTED', 'warn'); }
+    settleBays(this,dt);
     // --- structural events
     for (const ev of sim.events) {
-      if (ev.type === 'break') this.onBreak(ev);
+      if(ev.type==='breach'){
+        const b=ev.part,n=ev.n,glass=b.material==='glass';
+        emit(this,glass?'shatter':'buckle',n,ev.sp,b.material);
+        fx.frag(n.x,n.y,n.vx*.23,3,glass?14:7,glass?'#95bec9':'#80858b',9);
+        fx.dust(n.x,n.y,n.vx*.15,2,2,2.5,2);
+        fx.shake(Math.min(.7,ev.sp/110));
+      }
+      else if (ev.type === 'break') this.onBreak(ev);
       else if (ev.type === 'hit') this.onHit(ev);
       else if (ev.type === 'splash') {
         emit(this,'splash',ev.n,ev.entry,'water');
@@ -803,7 +812,7 @@ export class Aircraft {
     const n = ev.n, fx = this.fx, sp = ev.sp, slip = Math.abs(ev.slip || 0), W = this.world;
     if(sp>2 || slip>12) emit(this,n.wheel?'tire':sp>5?'impact':'slide',n,sp+.15*slip,
       ev.wall?'concrete':W.surface(n.x).name);
-    if(ev.wall && ev.obstacle && sp>9) {
+    if(ev.wall && ev.obstacle && !ev.obstacle.parts && sp>9) {
       const o=ev.obstacle;
       o.scars ??= [];
       if(o.scars.length<14 && !o.scars.some(p=>Math.hypot(p.x-n.x,p.y-n.y)<1.5)){

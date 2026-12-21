@@ -251,9 +251,32 @@ function drawRemnant(ctx, V, c, reach = 1) {
   }
 }
 
+// A close inspection uses vector detail. At flight scale cache undamaged
+// rectangular panels in material coordinates and keep their live transforms.
+const skins=new WeakMap();
 function drawCell(ctx, V, c, people) {
   if (c.dead) { if (c.kind !== 'eng') drawRemnant(ctx, V, c); return; }
   const ns = c.n;
+  if(ns.length===4 && !c.skin && !c.glass && !c.soot && !c.ext?.length &&
+     c.kind==='fus' && c.crumple<.012 && V.z*V.dpr<19){
+    const [a,b,d,e]=ns;
+    const error=Math.abs(a.x+d.x-b.x-e.x)+Math.abs(a.y+d.y-b.y-e.y);
+    if(error*V.z<1){
+      let paint=skins.get(c.prims);
+      if(!paint){
+        paint=document.createElement('canvas');
+        paint.width=paint.height=96;
+        const brush=paint.getContext('2d');
+        brush.scale(96,96);
+        const g=brush.createLinearGradient(0,0,0,1);
+        g.addColorStop(0,c.col);g.addColorStop(1,c.colT);
+        brush.fillStyle=g;brush.fillRect(0,0,1,1);
+        const old=detailZ;detailZ=25;prims(brush,c.prims);detailZ=old;
+        skins.set(c.prims,paint);
+      }
+      ctx.save();tf(ctx,V,c);ctx.drawImage(paint,-.009,-.006,1.018,1.012);ctx.restore();return;
+    }
+  }
   ctx.save();
   base(ctx,V); poly(ctx,V,ns);
   ctx.clip();

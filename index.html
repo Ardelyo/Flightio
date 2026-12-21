@@ -59,36 +59,39 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=10c99ca2">
+<link rel="stylesheet" href="cockpit.css?v=ff21d4fd">
 <link rel="stylesheet" href="deck.css?v=d3d380a9">
 <script type="importmap" id="versions">
 {
  "imports": {
-  "./js/acdraw.js": "./js/acdraw.js?v=7a76d463",
-  "./js/aircraft.js": "./js/aircraft.js?v=848c5a77",
+  "./js/acdraw.js": "./js/acdraw.js?v=ed6d2603",
+  "./js/aircraft.js": "./js/aircraft.js?v=18e79f8f",
   "./js/airlift.js": "./js/airlift.js?v=9c38b8ef",
-  "./js/audio.js": "./js/audio.js?v=f7470286",
-  "./js/cabin.js": "./js/cabin.js?v=dd00afe6",
+  "./js/audio.js": "./js/audio.js?v=b6839381",
+  "./js/cabin.js": "./js/cabin.js?v=5ebbe90c",
   "./js/dolls.js": "./js/dolls.js?v=bf34bfbe",
   "./js/events.js": "./js/events.js?v=9ce83111",
   "./js/foley.js": "./js/foley.js?v=c2bdaa6a",
-  "./js/fx.js": "./js/fx.js?v=f1e602f1",
-  "./js/main.js": "./js/main.js?v=bb5dbd8a",
+  "./js/fx.js": "./js/fx.js?v=6dc2c9a5",
+  "./js/main.js": "./js/main.js?v=858c5146",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=d0c3c48c",
   "./js/people.js": "./js/people.js?v=1c936b1d",
-  "./js/physics.js": "./js/physics.js?v=cc2be2ce",
-  "./js/recorder.js": "./js/recorder.js?v=fb0e054c",
-  "./js/render.js": "./js/render.js?v=b2afa38c",
-  "./js/scenery.js": "./js/scenery.js?v=f28d9fd0",
+  "./js/physics.js": "./js/physics.js?v=6630049e",
+  "./js/recorder.js": "./js/recorder.js?v=810a2d08",
+  "./js/render.js": "./js/render.js?v=a6b549df",
+  "./js/routes.js": "./js/routes.js?v=a8c9a3c7",
+  "./js/scenery.js": "./js/scenery.js?v=7b793250",
+  "./js/structures.js": "./js/structures.js?v=0a7f19bd",
   "./js/util.js": "./js/util.js?v=1e621af8",
-  "./js/world.js": "./js/world.js?v=58e400f3"
+  "./js/world.js": "./js/world.js?v=d8038af8"
  }
 }
 </script>
 </head>
 <body>
 <canvas id="c"></canvas>
+<output hidden id="frames" aria-label="Frame rate" aria-live="off"></output>
 <header>
 <div id="brand"><svg viewBox="0 0 50 36"><path fill="white" d="M0 4H49L42 11H7ZM10 14H39L32 21H17ZM20 24H29L25 30Z"/></svg>FLIGHTIO</div>
 <span id="acName"></span>
@@ -171,6 +174,6 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=bb5dbd8a"></script>
+<script type="module" src="js/main.js?v=858c5146"></script>
 </body>
 </html>

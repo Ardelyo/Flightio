@@ -42,12 +42,13 @@ const STARTS = {
   water: S => ({ x: -5100, alt: S.R+3, speed: S.vapp*1.06, gamma: -.045, throttle: 0, flaps: 1 }),
   plunge: S => ({ x: -5100, alt: 26, speed: S.vapp*1.06, gamma: -.55, throttle: 0, flaps: 1 }),
   impact: S => ({ x: 310, alt: 28, speed: S.vapp * 1.48, gamma: -.48, gearDown: true, throttle: .2 }),
+  hangar: S => ({x:20648,alt:12,speed:S.vapp*1.1,gamma:-.04,throttle:0}),
   hillside: S => ({x:9460,alt:34,speed:S.vapp*1.20,gamma:-.19,throttle:.08}),
   slide: S => ({x:360,alt:34,speed:S.vapp*1.56,gamma:-.28,throttle:.12}),
   high: S => ({ x: 4000, alt: 3800, speed: S.vapp * 2.2, throttle: 0.7 }),
 };
 // Stored settings come from older versions too: keep only values this build understands.
-const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false };
+const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,fps:false,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false };
 for (const k of Object.keys(cfg)) {
   const d = DEFAULTS[k], v = cfg[k];
   if (d === undefined) delete cfg[k];
@@ -213,7 +214,7 @@ function drawView(a,dt) {
   try { R.draw(a,cam,{tod:a.world.tod??cfg.tod,quality:cfg.quality,flash:cfg.flash,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx}); }
   finally { R.world=world; R.fx=fx; }
   const status=$('response');
-  status.hidden=!a.dead;
+  if(status.hidden!==!a.dead) status.hidden=!a.dead;
   if(a.dead){
     const count=evacuated(a);
     const mission=rescue && airlift(a);
@@ -225,9 +226,10 @@ function drawView(a,dt) {
     const hurt=D.filter(d=>!d.dead&&d.state==='rest').length, dead=seatDead+D.filter(d=>d.dead).length;
     const tally=safe+' SAFE'+(hurt?' · '+hurt+' HURT':'')+(dead?' · '+dead+' DEAD':'');
     const queued=a.rescue?a.rescue.order.length-count:0;
-    status.textContent=phase ? phase+' · '+tally : a.evacStart==null?'SOS · '+tally:
+    const message=a.rescue?.waiting?'ROUTE BLOCKED · '+tally:phase ? phase+' · '+tally : a.evacStart==null?'SOS · '+tally:
       queued>0 ? (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+tally :
       safe+hurt+dead<a.seats.length ? 'SEARCH · '+tally : 'ALL ACCOUNTED · '+tally;
+    if(status.textContent!==message) status.textContent=message;
   }
 }
 function drawPlayback(dt){
@@ -267,24 +269,26 @@ function reset() {
   ac = new Aircraft(sim, world, fx, cfg.plane, STARTS[cfg.start](S));
   ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel;
   decorate(ac); seatCabin(ac); recorder=new Recorder(ac,cfg.quality===0);
-  if(['hillside','slide'].includes(cfg.start)) selectCamera('cinema');
+  if(['hillside','slide','hangar'].includes(cfg.start)) selectCamera('cinema');
   if (cfg.start === 'runway') { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
   cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
   $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
   $('acName').textContent = S.name;
   layout(); cam.z = cam.z0 * userZoom; syncButtons(); setThrottleUI();
-  if(xray || ['impact','plunge','water','hillside','slide'].includes(cfg.start)) warnPassengers();
+  if(xray || ['impact','plunge','water','hillside','slide','hangar'].includes(cfg.start)) warnPassengers();
   $('toasts').innerHTML = '';
   if (cfg.start === 'final') toast('On final for runway ALFA · follow the white/red lights', 'info', 5000);
 }
 
 function layout() {
+  const deck = document.body.classList.contains('focus') ? {top:window.innerHeight} : $('deck').getBoundingClientRect();
+  R.viewHeight=deck.top;
   R.resize();
   const W = R.W;
-  const deck = document.body.classList.contains('focus') ? {top:R.H} : $('deck').getBoundingClientRect();
+
   cam.cy = deck.top * .49;
-  R.viewHeight = deck.top;
+
   const L = ac ? ac.spec.Ln + ac.spec.Lt : 30;
   cam.z0 = clamp(Math.min(W * .61, deck.top * 1.34, 740) / L, 2.2, 74);
   for (const [cv, cx] of [[pfd, pctx],[map,mctx]]) {
@@ -431,7 +435,7 @@ function chips(id, items, get, set) {
 }
 function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
-  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['hillside','Hillside','Grass slope · gear up'], ['slide','Dusk slide','Belly landing at ALFA'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
+  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['hillside','Hillside','Grass slope · gear up'], ['slide','Dusk slide','Belly landing at ALFA'], ['hangar','Hangar','BRAVO · structural test'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
   chips('mTime', [[0, 'Day'], [3,'Golden hour'],[1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => {cfg.tod=v;world.tod=v});
   chips('mWeather',[['clear','Clear'],['overcast','Overcast'],['rain','Rain'],['fog','Fog']],()=>cfg.weather,v=>{cfg.weather=v;applyCfg()});
   chips('mQuality',[[0,'Mobile'],[1,'High'],[2,'Ultra']],()=>cfg.quality,v=>{cfg.quality=v;applyCfg()});
@@ -444,7 +448,7 @@ function buildMenu() {
     input.oninput=()=>{cfg[key]=+input.value;out.value=input.value+'%';sound.configure(cfg);save()};
     mix.append(l);
   }
-  const tg = [['flash','Impact flashes'],['quiet','Reduced audio peaks'],['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
+  const tg = [['fps','Frame rate','Live rendering speed'],['flash','Impact flashes'],['quiet','Reduced audio peaks'],['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');
@@ -467,6 +471,7 @@ function buildMenu() {
   }
 }
 function applyCfg() {
+  $('frames').hidden=!cfg.fps;
   world.weather=cfg.weather;
   fx.maxP=[800,3000,6000][cfg.quality];fx.maxDebris=[100,350,700][cfg.quality];
   if(fx.p.length>fx.maxP) fx.p.length=fx.maxP;
@@ -543,10 +548,10 @@ let frameAvg = 0.016, slowFor = 0, fastFor = 0;
 function adapt(raw) {
   if (raw > 0.25) return; // tab switch or stall, not a measure of drawing cost
   frameAvg += (raw - frameAvg) * 0.05;
-  slowFor = frameAvg > 0.028 ? slowFor + raw : 0;
+  slowFor = frameAvg > .018 ? slowFor + raw : 0;
   fastFor = frameAvg < 0.0175 ? fastFor + raw : 0;
   const q = R.quality ?? 1;
-  if (slowFor > .65 && q > 0.55) { R.quality = Math.max(.55,q-.15); R.resize(); slowFor = 0; }
+  if (slowFor > .23 && q > 0.55) { R.quality = Math.max(.55,q-.15); R.resize(); slowFor = 0; }
   else if (fastFor > 6 && q < 1) { R.quality = Math.min(1, q + 0.15); R.resize(); fastFor = 0; }
 }
 function frame(now) {
@@ -554,6 +559,10 @@ function frame(now) {
   if(document.hidden){last=now;return;}
   const raw = (now - last) / 1000 || 0.016, dt = Math.max(0,Math.min(.15,raw)); last = now;
   adapt(raw);
+  if(cfg.fps && now>=(R.nextFPS??0)){
+    $('frames').value=Math.round(1/frameAvg)+' FPS';
+    R.nextFPS=now+250;
+  }
   fx.density=R.quality??1;
   if(replay){drawPlayback(dt);return}
   // input
@@ -610,8 +619,11 @@ function frame(now) {
   }
   motion.render(ac,acc/tick,()=>drawView(ac,dt));
   const agl=ac.cy-Math.max(0,world.height(ac.cx));
-  if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
-  else R.pfd(pctx, pfd._w, pfd._h, ac);
+  if (!document.body.classList.contains('focus') && now>=(R.nextGauge??0)){
+    R.nextGauge=now+30;
+    if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
+    else R.pfd(pctx, pfd._w, pfd._h, ac);
+  }
   if (ac.dead && resultShown && !ac.ditched) {
     const cv = $('trail');
     if (cv.width !== cv.clientWidth || cv.height !== cv.clientHeight) {

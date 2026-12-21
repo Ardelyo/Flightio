@@ -12,7 +12,7 @@ export function cirrus(c,V,W,H,env,world) {
     g.addColorStop(0,night?'#10182c':'#485666');g.addColorStop(1,night?'#465066':'#c6d1d7');
     c.globalAlpha=.88;c.fillStyle=g;c.fillRect(0,0,W,H);c.globalAlpha=1;
   }
-  for(let j=0;j<38;j++){
+  for(let j=0;j<(V.dpr<.82?14:38);j++){
     const y=hash(j*7.74)*H*.51;
     const x=((hash(j)*W*2+env.time*world.wind.speed*.28-V.x*.035)%(W*2)+W*2)%(W*2)-.5*W;
     const w=W*(.09+hash(j+91)*.34);
@@ -104,20 +104,13 @@ export function atmosphere(c,V,W,H,world,env){
   c.stroke();
 }
 
-// Persistent combustion underneath the transient sprites. The luminous
-// foot stays on the source while hot gases curl in the relative airflow.
-export function combustion(c,V,X,Y,ac,W,H){
-  const t=ac.t,z=V.z;
-  function source(x,y,r,wind,seed){
-    const px=X(x),py=Y(y),size=r*z;
-    if(px<-size*5||px>W+size*5||py<-size||py>H+size*5||size<1) return;
-    const drift=clamp(wind*.11,-3,3);
-    c.save();c.translate(px,py);c.scale(size,size);
+const flames=new Map();
+function paintFlame(c,drift,phase){
     const glow=c.createRadialGradient(0,0,.06,0,0,2.9);
     glow.addColorStop(0,'#ffbf57a0');glow.addColorStop(.25,'#ff681c48');glow.addColorStop(1,'#ff391000');
     c.fillStyle=glow;c.fillRect(-3,-3,6,6);
     for(let i=-3;i<=3;i++){
-      const f=t*13+seed+i*14.9,x=i*.32;
+      const f=phase+i*14.9,x=i*.32;
       const h=(1.1+.55*Math.sin(f)+.31*Math.sin(f*1.88))*(1.5-Math.abs(x)*.6);
       const dx=drift*h*.58+Math.cos(f)*.38;
       for(let k=0;k<3;k++){
@@ -129,7 +122,30 @@ export function combustion(c,V,X,Y,ac,W,H){
         c.closePath();c.fill();
       }
     }
-    c.restore();
+}
+
+// Persistent combustion underneath the transient sprites. The luminous
+// foot stays on the source while hot gases curl in the relative airflow.
+export function combustion(c,V,X,Y,ac,W,H){
+  const t=ac.t,z=V.z;
+  function source(x,y,r,wind,seed){
+    const px=X(x),py=Y(y),size=r*z;
+    if(px<-size*5||px>W+size*5||py<-size||py>H+size*5||size<1) return;
+    const drift=clamp(wind*.11,-3,3);
+    const phase=((Math.floor((t*13+seed)*3)%38)+38)%38;
+    const lean=Math.round(drift*2);
+    const key=lean*100+phase;
+    let sprite=flames.get(key);
+    if(!sprite){
+      sprite=document.createElement('canvas');
+      sprite.width=192;sprite.height=128;
+      const brush=sprite.getContext('2d');
+      brush.setTransform(16,0,0,16,96,80);
+      paintFlame(brush,lean/2,phase/3);
+      flames.set(key,sprite);
+    }
+    c.drawImage(sprite,px-size*6,py-size*5,size*12,size*8);
+
   }
   for(const n of ac.fires) source(n.x,n.y,n.fire.size*.88*Math.min(1,(n.fire.life-n.fire.t)/3),ac.world.wind.speed-(n.vx||0),n.id);
   for(const f of ac.fx.gfires) source(f.x,ac.world.height(f.x),f.size*(1.3+.68*hash(f.x))*Math.min(1,(f.life-f.t)/3),ac.world.wind.speed,f.x);

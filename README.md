@@ -17,6 +17,8 @@ Keyboard: Up / Down (or W / S) pitch, Shift / Ctrl throttle, G gear, F / V flaps
 
 Choose **Meridian 220** in the flight menu, then **Dusk slide** for a gear-up runway emergency or **Hillside** for a grass slope impact. Start flight to load the scenario. The cinematic camera pulls back as debris spreads. Use the corner control to hide instruments or switch to **Runway** for a fixed ground view.
 
+Choose **Hangar** to start just west of the maintenance building at BRAVO. Switch to **Fixed** to watch the building settle or **Free** to inspect the wreck. Replay restores missing walls, falling floors, and settled rubble. The original city blocks, hangars and control towers are solid. Distant apron buildings remain scenery.
+
 The weather tab includes golden hour, overcast skies, rain and fog. Rain reduces braking traction and changes grass to mud. Options include Mobile, High and Ultra particle budgets, independent sound levels, reduced audio peaks, and separate switches for camera shake and flashes. The sound bank uses original synthesized samples generated in the browser. No external recordings or reference footage are bundled.
 
 Run `node tests/realism.mjs` to compare both scenarios with visual effects enabled and disabled. Use `CHROMIUM_PATH=/usr/bin/chromium npm test` with system Chromium or `npm test` with Playwright Chromium installed.
@@ -93,4 +95,10 @@ Run `node tools/standalone.mjs Flightio.html` to embed the code, styles, icons, 
 
 ## Simulation limits
 
-The side view models pitch and vertical and longitudinal motion. It cannot represent the full roll and yaw of a 3D aircraft. The force model and structural thresholds are game approximations. Damage on solid buildings leaves local marks and fragments. The main load-bearing building shapes remain in place. Exit choice accounts for nearby obstacles, heat and debris, with a simplified route along the ground. Performance depends on hardware, screen resolution and effect density.
+The side view models pitch and vertical and longitudinal motion. It cannot represent the full roll and yaw of a 3D aircraft. The force model and structural thresholds are game approximations. Buildings use a simplified structural grid. Vertical support and adjacent bays determine which floors fall after damage. Fallen sections collapse into lower collision shapes and remain in the scene. The simulation omits twisting and out-of-plane collapse. Evacuation uses a three-lane ground model. People can move around debris, queue and wait when every lane is blocked. They share an exit and the deployed slide stays in place.
+
+## Frame pacing
+
+Enable **Options → Frame rate** to see the moving average. For a repeatable test, run `node tools/benchmark.mjs` with Playwright Chromium installed. Set `CHROMIUM_PATH` to use a system browser. Optional arguments select starts, for example `node tools/benchmark.mjs air slide`. Each run loads the portable game with networking disabled, uses a fresh page, disables automatic slow motion and samples 5.5 seconds. The table reports average FPS, 95th percentile frame time in milliseconds, simulation seconds per real second and beam breaks. The smaller viewport is a browser test, not a physical phone benchmark.
+
+Run `node tests/structures.mjs` for hangar collapse, support, replay and evacuation checks. Performance depends on hardware, screen resolution and effect density.
