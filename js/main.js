@@ -250,7 +250,7 @@ function syncButtons() {
   $('flapSt').textContent = c.flaps;
   $('detent').dataset.n = c.flaps;
   $('detent').style.setProperty('--flap', ac.flap / 3 * 100 + '%');
-  for (const [id, on] of [['eng',c.engine],['brk',c.brake],['assist',cfg.assist],['vfx',cfg.vfx]]) {
+  for (const [id, on] of [['eng',c.engine],['brk',c.brake]]) {
     $(id).classList.toggle('on', !!on);
     $(id).setAttribute('aria-pressed', !!on);
     $(id).querySelector('b').textContent = on ? 'ON' : 'OFF';
@@ -261,28 +261,21 @@ function syncButtons() {
     $('eng').setAttribute('aria-pressed','false');
   }
   const fuel = Math.round(100 * ac.fuel / ac.spec.mass.fuelMax);
-  $('fuel').textContent = 'FUEL  ' + fuel + '%';
+  $('fuel').textContent = 'FUEL ' + fuel + '%';
+  $('fuel').classList.toggle('low', fuel < 15);
+  $('pwr').textContent = (ac.spec.id==='finch'?'RPM ':'N1 ') + Math.round(100*ac.engines.reduce((s,e)=>s+e.n,0)/ac.engines.length);
   $('fuel').style.setProperty('--amount',fuel+'%');
-  $('vs').textContent = 'V/S  ' + Math.round(ac.vs * 19.685) * 10 + ' FPM';
+  $('vs').textContent = 'V/S ' + Math.round(ac.vs * 19.685) * 10;
   const alert = ac.ditched ? (ac.waterEntry?.hard ? 'WATER IMPACT' : 'DITCHED') : ac.fires.length ? 'FIRE' : ac.dead ? 'IMPACT' : ac.spills.length ? 'FUEL LEAK' : ac.stall ? 'STALL' :
-    ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' :
+    ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' : !c.engine ? 'ENGINES OFF' :
     ac.airborne && ac.vs < -8 && ac.agl < -ac.vs*7 ? 'PULL UP' :
     ac.airborne && ac.agl < 150 && ac.gearPos < .5 && ac.vs < -1 ? 'GEAR' : fuel < 10 ? 'LOW FUEL' : '';
-  const lamp=(id,st)=>{const e=$(id);e.className=st||'';};
-  const gearBad=ac.gears.some(g=>g.broken)||ac.gearJam;
-  lamp('aStall',ac.stall&&!ac.dead?'x':'');
-  lamp('aGear',gearBad?'x':ac.spec.gear.fixed||ac.gearPos>.98?'g':ac.gearPos>.02||alert==='GEAR'?'w':'');
-  lamp('aBrk',c.brake?'w':'');
-  lamp('aFuel',ac.spills.length?'x':fuel<15?'w':'');
-  lamp('aEng',ac.engines.some(e=>!e.alive)?'x':!c.engine?'w':'');
-  lamp('aFire',ac.fires.length?'x':'');
   $('warn').disabled=!ac.dead;
   $('warn').classList.toggle('alert',!!alert);
+  $('warn').classList.toggle('red',/FIRE|IMPACT|STALL|PULL UP|ENG FAIL|LEAK|OVERSPEED/.test(alert));
   $('warn').textContent = ac.dead ? (ac.linked ? alert : 'LINK LOST')+' · REPORT' : alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr*1.944) + ' KT');
 }
 const act = {
-  vfx() { cfg.vfx = !cfg.vfx; save(); applyCfg(); },
-  assist() { cfg.assist = !cfg.assist; save(); applyCfg(); },
   eng() { ac.ctl.engine = !ac.ctl.engine && ac.canPower; },
   brk() { ac.ctl.brake = ac.ctl.brake > 0.5 ? 0 : 1; },
   gear() { if (!ac.spec.gear.fixed) ac.ctl.gear = !ac.ctl.gear; },
@@ -369,7 +362,7 @@ function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
   chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
   chips('mTime', [[0, 'Day'], [1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => cfg.tod = v);
-  const tg = [['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
+  const tg = [['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');

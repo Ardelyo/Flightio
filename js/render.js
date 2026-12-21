@@ -499,8 +499,7 @@ export class Renderer {
 
   pfd(c, w, h, ac) {
     c.clearRect(0,0,w,h);
-    const compact = w < 240 && h > w * .75;
-    const r = Math.min(w / (compact ? 4.25 : 6.4), h / (compact ? 3.85 : 2.2));
+    const r = Math.min(w / 4.3, h / 2.08);
     const dial = (x,y,size,label,value,max,step,unit,bands,display=value,redline) => {
       c.save();
       c.translate(x,y);
@@ -509,24 +508,11 @@ export class Renderer {
         c.beginPath(); c.arc(0,0,radius,start,end);
         c.strokeStyle=color; c.lineWidth=width; c.stroke();
       };
-      // square mounting plate with four screws
-      const plate=c.createLinearGradient(-104,-104,104,104);
-      plate.addColorStop(0,'#3b3f42');plate.addColorStop(.5,'#26292b');plate.addColorStop(1,'#17191a');
-      c.fillStyle=plate;c.beginPath();c.roundRect(-104,-104,208,208,14);c.fill();
-      c.strokeStyle='#ffffff14';c.lineWidth=1.5;c.beginPath();c.roundRect(-103,-103,206,206,13);c.stroke();
-      for(const [sx,sy] of [[-90,-90],[90,-90],[-90,90],[90,90]]){
-        const g=c.createRadialGradient(sx-1.5,sy-1.5,0,sx,sy,6);
-        g.addColorStop(0,'#c9cdcf');g.addColorStop(.6,'#6d7275');g.addColorStop(1,'#202224');
-        c.fillStyle=g;c.beginPath();c.arc(sx,sy,6,0,7);c.fill();
-        c.save();c.translate(sx,sy);c.rotate(sx*sy>0?.6:-.4);c.fillStyle='#1b1d1e';c.fillRect(-5,-1,10,2);c.restore();
-      }
       // bezel: machined ring with a knurled edge, then the recessed face
       c.fillStyle='#050606';c.beginPath();c.arc(0,0,99,0,7);c.fill();
       const rim=c.createLinearGradient(0,-100,0,100);
       rim.addColorStop(0,'#8c9194');rim.addColorStop(.35,'#3b3e40');rim.addColorStop(.7,'#141617');rim.addColorStop(1,'#5d6264');
       arc(93,rim,10);
-      c.strokeStyle='#00000055';c.lineWidth=1.2;
-      for(let i=0;i<72;i++){const a=i/72*Math.PI*2;c.beginPath();c.moveTo(Math.cos(a)*89,Math.sin(a)*89);c.lineTo(Math.cos(a)*97.5,Math.sin(a)*97.5);c.stroke();}
       const face=c.createRadialGradient(0,-10,10,0,0,88);
       face.addColorStop(0,'#1d2124');face.addColorStop(1,'#08090a');
       c.fillStyle=face;c.beginPath();c.arc(0,0,88,0,7);c.fill();
@@ -541,8 +527,8 @@ export class Renderer {
       }
       if(redline!==undefined){c.save();c.rotate(angle(redline));c.fillStyle='#ff4a3a';c.fillRect(66,-2,20,4);c.restore();}
       c.fillStyle='#d8d6cc';
-      c.font='18px Panel';c.fillText(label,0,-30);
-      c.font='12px Panel';c.fillStyle='#a9aba6';c.fillText(unit,0,22);
+      c.font='17px Panel';c.fillText(label,0,-34);
+      c.font='11px Panel';c.fillStyle='#a9aba6';c.fillText(unit,0,-18);
       // drum readout
       c.fillStyle='#000';c.beginPath();c.roundRect(-34,36,68,30,4);c.fill();
       c.strokeStyle='#3d4144';c.lineWidth=2;c.stroke();
@@ -571,13 +557,11 @@ export class Renderer {
       c.restore();
     };
     const speedMax=Math.ceil(ac.spec.vne*1.944/100)*100, vne=ac.spec.vne*1.944, vr=ac.spec.vr*1.944;
-    const cy=compact?h*.28:h/2, offset=compact?r*1.04:r*2.14;
+    const cy=h/2, offset=r*1.08;
     dial(w/2-offset,cy,r,'IAS',ac.ias*1.944,speedMax,speedMax/5,'KT',
       [[vr*.6,vr*1.3,'#e9e6dc',86,2.5],[vr*.9,vne*.82,'#55c46a'],[vne*.82,vne,'#e7c23a']],ac.ias*1.944,vne);
     const alt=ac.alt*3.281;
     dial(w/2+offset,cy,r,'ALT',((alt%1000)+1000)%1000,1000,100,'FT',[],alt);
-    const power=ac.engines.reduce((sum,e)=>sum+e.n,0)/ac.engines.length;
-    dial(w/2,compact?h*.755:cy,compact?r*.86:r,ac.spec.id==='finch'?'RPM':'N1',power*100,100,10,'%',[[20,90,'#55c46a'],[90,100,'#e7c23a']],power*100,100);
   }
   // strip map along the top: terrain profile, airfields and the aircraft
   map(ctx2, w, h, ac) {

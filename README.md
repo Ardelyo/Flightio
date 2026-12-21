@@ -55,7 +55,7 @@ Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards nei
 
 ## Instrument panel
 
-The panel is machined graphite with screws, a glareshield lip and engraved legends. Buttons are push-caps with a status light. The message window is a phosphor display that glows amber and pulses after an impact. A row of warning lamps shows stall, gear, brakes, fuel, engine and fire: green for gear down, amber for cautions and flashing red for failures. Each gauge sits on a screwed plate behind glass, with colored speed and power ranges, a red line, a counterweighted needle and a readout. Pitch is a T-grip in a slot, flaps a lever with four detents and throttle a lever in a quadrant.
+The panel shows only what you need to fly, ranked by how often you use it. Pitch grip on the left, throttle on the right, speed and altitude gauges in the middle with V/S and fuel under them, then flaps and brake. The top row has gear, one message window and the menu. The message window carries every warning: green for normal, amber for cautions such as ENGINES OFF or GEAR, flashing red for STALL, FIRE or IMPACT. Engines, flight assist and visual effects are in the Menu. In landscape the small controls stack to the right of the gauges.
 
 ![Instrument panel](docs/panel-preview.png)
 

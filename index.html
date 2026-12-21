@@ -59,15 +59,14 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=6">
-<link rel="stylesheet" href="panel.css?v=1">
+<link rel="stylesheet" href="cockpit.css?v=7">
+<link rel="stylesheet" href="deck.css?v=1">
 </head>
 <body>
 <canvas id="c"></canvas>
 <header>
 <div id="brand"><svg viewBox="0 0 50 36"><path fill="white" d="M0 4H49L42 11H7ZM10 14H39L32 21H17ZM20 24H29L25 30Z"/></svg>FLIGHTIO</div>
 <span id="acName"></span>
-<button id="vfx">VFX <b></b></button>
 <button id="bSlow" aria-label="Slow motion">¼×</button>
 <button id="bReset" aria-label="Restart flight"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5"/></svg></button>
 </header>
@@ -97,25 +96,23 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <input id="seek" type="range" min="0" step=".05" value="0" aria-label="Replay time">
 <div class="controls"><button id="playback">PAUSE</button><button id="speed">½×</button><button id="jump">IMPACT</button><button id="live">BACK TO LIVE</button></div>
 </div>
-<div id="deck">
-<section>
-<div id="rail">
-<button id="assist"><span class="lg">FLIGHT </span>ASSIST <b></b></button>
-<button id="warn" disabled></button>
+<div id="deck"><div id="pn">
+<div class="top">
 <button id="gear">GEAR <b id="gearSt"></b></button>
-<button id="bMenu" aria-haspopup="dialog">MENU ☰</button>
+<button id="warn" disabled></button>
+<button id="bMenu" aria-haspopup="dialog" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
 </div>
-<div id="console">
-<div class="pad" id="stick"><span>PITCH<br>DOWN</span><i>↑</i><div class="slot"></div><div class="knob"></div><i>↓</i><span>PITCH<br>UP</span></div>
-<div id="switches">
-<button id="eng">ENGINE<div></div><b></b></button>
-<button id="brk">BRK<b></b></button></div>
-<div id="mid"><div id="annun" aria-hidden="true"><i id="aStall">STALL</i><i id="aGear">GEAR</i><i id="aBrk">BRAKE</i><i id="aFuel">FUEL</i><i id="aEng">ENG</i><i id="aFire">FIRE</i></div><canvas id="pfd"></canvas>
-<div id="readings"><span id="fuel"></span><span id="vs"></span></div></div>
-<div id="flaps"><button id="flapUp" aria-label="Flaps up">−</button><div id="detent">FLAPS <b id="flapSt"></b><div class="fscale"><i>0</i><i>1</i><i>2</i><i>3</i><s></s></div></div><button id="flapDn" aria-label="Flaps down">+</button></div>
-<div class="pad" id="thr"><span>THR <b id="thrVal"></b>%</span><div class="track"><div class="knob"></div></div><span>IDLE</span></div>
+<div class="main">
+<div class="ctl" id="stick" aria-label="Pitch control"><span><i>▲</i>NOSE DOWN</span><div class="slot"></div><div class="knob"></div><span>NOSE UP<i>▼</i></span></div>
+<div id="mid">
+<canvas id="pfd"></canvas>
+<div id="readings"><span id="vs"></span><span id="fuel"></span></div>
+<div id="flaps"><button id="flapUp" aria-label="Flaps up">−</button><div id="detent"><em>FLAPS</em><div class="fscale"><i>0</i><i>1</i><i>2</i><i>3</i><s></s></div><b id="flapSt" hidden></b></div><button id="flapDn" aria-label="Flaps down">+</button></div>
+<button id="brk">BRAKE <b></b></button>
 </div>
-</section></div>
+<div class="ctl" id="thr"><span><b id="thrVal"></b>%</span><div class="track"><div class="knob"></div></div><span id="pwr"></span></div>
+</div>
+</div></div>
 <dialog id="menu" aria-label="Flight settings">
   <div id="tabs" aria-label="Settings sections">
     <button data-page="flight">Flight</button><button data-page="weather">Weather</button>
@@ -123,6 +120,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
   <div class="in">
     <div id="flight" class="page">
+    <h2>Engines</h2><div class="grid"><button class="chip" id="eng"><i>Tap to switch on or off</i><b></b></button></div>
     <h2>Aircraft</h2><div class="grid" id="mPlane"></div>
     <h2>Start</h2><div class="grid" id="mStart"></div>
     </div><div class="page" hidden id="weather">
@@ -140,11 +138,11 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
     <h2>Replay and rescue</h2>
     <p class="help">Choose <b>Impact test</b> or <b>Ditching</b> to try a crash. Tap <b>Replay</b> to pause the flight, then drag the timeline or jump to first contact. Restarting clears the recording. Switch cameras and toggle <b>X-ray</b> during flight or replay. Use <b>Rescue</b> to follow the evacuation after the aircraft slows. SOS is simulated.</p>
     <h2>How to fly</h2>
-    <p class="help">Release <b>BRK</b> and move the right lever to full throttle. At the indicated rotation speed, drag the left stick <b>down</b> to pull the nose up; holding it also re-trims. <b>BRK</b> holds the wheels and raises spoilers; on the airliner it adds reverse thrust at idle above 16 kt. Pinch or use +/− to zoom.<br>Keyboard: <b>↑ ↓</b> pitch · <b>Shift / Ctrl</b> thrust · <b>G</b> gear · <b>F / V</b> flaps · <b>B</b> brake · <b>E</b> engines · <b>T</b> slow motion · <b>R</b> restart · <b>M</b> menu.</p>
+    <p class="help">Release <b>BRAKE</b> and move the right lever to full throttle. At the indicated rotation speed, drag the left grip <b>down</b> (NOSE UP) to lift the nose; holding it also re-trims. <b>BRAKE</b> holds the wheels and raises spoilers; on the airliner it adds reverse thrust at idle above 16 kt. Pinch or use +/− to zoom.<br>Keyboard: <b>↑ ↓</b> pitch · <b>Shift / Ctrl</b> thrust · <b>G</b> gear · <b>F / V</b> flaps · <b>B</b> brake · <b>E</b> engines · <b>T</b> slow motion · <b>R</b> restart · <b>M</b> menu.</p>
     </div>
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=6"></script>
+<script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>
