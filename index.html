@@ -59,32 +59,35 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=ff21d4fd">
+<link rel="stylesheet" href="cockpit.css?v=40cfec2f">
 <link rel="stylesheet" href="deck.css?v=d3d380a9">
 <script type="importmap" id="versions">
 {
  "imports": {
   "./js/acdraw.js": "./js/acdraw.js?v=ed6d2603",
-  "./js/aircraft.js": "./js/aircraft.js?v=18e79f8f",
+  "./js/aircraft.js": "./js/aircraft.js?v=47b78178",
   "./js/airlift.js": "./js/airlift.js?v=9c38b8ef",
   "./js/audio.js": "./js/audio.js?v=b6839381",
+  "./js/blackbox.js": "./js/blackbox.js?v=7c6b2e46",
   "./js/cabin.js": "./js/cabin.js?v=5ebbe90c",
   "./js/dolls.js": "./js/dolls.js?v=bf34bfbe",
   "./js/events.js": "./js/events.js?v=9ce83111",
   "./js/foley.js": "./js/foley.js?v=c2bdaa6a",
   "./js/fx.js": "./js/fx.js?v=6dc2c9a5",
-  "./js/main.js": "./js/main.js?v=858c5146",
+  "./js/main.js": "./js/main.js?v=eefd6e2c",
+  "./js/modes.js": "./js/modes.js?v=8d50f539",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=d0c3c48c",
   "./js/people.js": "./js/people.js?v=1c936b1d",
-  "./js/physics.js": "./js/physics.js?v=6630049e",
+  "./js/physics.js": "./js/physics.js?v=99957a7c",
   "./js/recorder.js": "./js/recorder.js?v=810a2d08",
-  "./js/render.js": "./js/render.js?v=a6b549df",
+  "./js/render.js": "./js/render.js?v=5b36f20d",
   "./js/routes.js": "./js/routes.js?v=a8c9a3c7",
+  "./js/save.js": "./js/save.js?v=942e1335",
   "./js/scenery.js": "./js/scenery.js?v=7b793250",
   "./js/structures.js": "./js/structures.js?v=0a7f19bd",
   "./js/util.js": "./js/util.js?v=1e621af8",
-  "./js/world.js": "./js/world.js?v=d8038af8"
+  "./js/world.js": "./js/world.js?v=fc4b7db0"
  }
 }
 </script>
@@ -113,11 +116,17 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <button id="center">CENTER</button><span id="wind"></span><span id="info"></span>
 </div>
 <div id="toasts"></div>
+<div id="coach" hidden role="status"><b id="coachTitle"></b><span id="coachText"></span><div><button id="coachNext" hidden>Next lesson</button><button id="coachRetry" hidden>Retry</button><button id="coachExit">Exit</button></div></div>
+<aside id="parts" hidden aria-label="Damage inspector"></aside>
+<dialog id="bbox" aria-label="Black box">
+  <div class="bbhead"><b>Black box</b><span id="bbGrade"></span><button id="bbClose" aria-label="Close black box">✕</button></div>
+  <canvas id="bbChart" aria-label="Flight data charts. Drag to read values."></canvas>
+</dialog>
 <div id="result">
   <div id="resTitle"></div><div id="inspect">Drag to inspect · Pinch to zoom</div>
   <div id="resBody"></div>
   <canvas hidden id="trail" aria-label="Wreckage positions. Select a location to inspect. Amber marks the first contact."></canvas>
-  <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="backDeck">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
+  <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="bbOpen">Black box</button><button class="btn ghost" id="backDeck">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
 </div>
 <div id="transport" hidden>
 <div class="tape"><span>● REPLAY</span><output id="stamp"></output><span id="recordInfo"></span></div>
@@ -148,9 +157,13 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
   <div class="in">
     <div id="flight" class="page">
+    <h2>Mode</h2><div class="grid" id="mMode"></div>
+    <div id="mLessonBox"><h2>Lesson</h2><div class="grid" id="mLesson"></div></div>
     <h2>Engines</h2><div class="grid"><button class="chip" id="eng"><i>Tap to switch on or off</i><b></b></button></div>
     <h2>Aircraft</h2><div class="grid" id="mPlane"></div>
-    <h2>Start</h2><div class="grid" id="mStart"></div>
+    <div id="mStartBox"><h2>Start</h2><div class="grid" id="mStart"></div>
+    <div id="mSandbox"><h2>Custom start</h2><div class="grid" id="mAirport"></div><div id="mSb"></div></div></div>
+    <h2>Flight data</h2><div class="grid"><button class="chip" id="mBox"><b>Black box</b><i>charts of this flight</i></button></div>
     </div><div class="page" hidden id="weather">
     <h2>Time of day</h2><div class="grid" id="mTime"></div>
     <h2>Conditions</h2><div class="grid" id="mWeather"></div>
@@ -159,11 +172,18 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
     <label class="sl">Turbulence<input type="range" id="mGust" min="0" max="1" step="0.05"><output id="mGustV"></output></label>
     </div><div class="page" hidden id="options">
     <h2>Graphics</h2><div class="grid three" id="mQuality"></div>
+    <h2>Camera</h2><div id="mCam"></div>
     <h2>Options</h2><div id="mToggles"></div>
     <h2>Sound mix</h2><div id="mMix"></div>
     </div><div class="page" hidden id="failures">
     <h2>Failures</h2><div class="grid" id="mFail"></div>
     </div><div class="page" hidden id="guide">
+    <h2>Modes</h2>
+    <p class="help"><b>Flight School</b> walks you through a takeoff, then a landing, one step at a time. <b>Precision landing</b> scores how close to the yellow AIM marker you touch down, how softly, and whether you stop on the runway. <b>Emergency landing</b> fails something at random on the way in. Best scores are kept for each aircraft.</p>
+    <h2>Black box and damage</h2>
+    <p class="help">After any flight, tap <b>Black box</b> to see airspeed, height, vertical speed, load, engine, fuel and structural stress over time, with touchdowns, failures and first contact marked. Drag across the charts to read values. With <b>X-RAY</b> on, or after a crash, a panel shows the health of each part of the aircraft.</p>
+    <h2>Custom start</h2>
+    <p class="help">Choose <b>Custom</b> under Start to set the airport, distance, altitude, speed, fuel, payload and gravity. Set altitude to 0 to start on the runway.</p>
     <h2>Inside the cabin</h2>
     <p class="help">Select <b>Cabin</b> in the camera selector. Drag along the seats and pinch to zoom. Passenger motion can be sudden during impacts, and passengers can be injured or killed. Turn off <b>Injuries and blood</b> to hide wounds and blood. Turn off <b>Show people</b> in Options to hide the figures. Use the corner icon to clear the screen, then tap it again to restore controls.</p>
     <h2>Replay and rescue</h2>
@@ -174,6 +194,6 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=858c5146"></script>
+<script type="module" src="js/main.js?v=eefd6e2c"></script>
 </body>
 </html>

@@ -88,13 +88,13 @@ export class Sim {
   }
 
   step(h) {
-    const nodes = this.nodes, beams = this.beams, W = this.world;
+    const nodes = this.nodes, beams = this.beams, W = this.world, g = W?.g ?? G;
     this.time += h;
     // integrate
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
       if (n.sleeping) { n.fx=n.fy=0; continue; }
-      let ax = n.fx * n.w, ay = n.fy * n.w - G;
+      let ax = n.fx * n.w, ay = n.fy * n.w - g;
       n.fx = 0; n.fy = 0;
       if (!n.stowed && n.y < 0 && W.height(n.x) < 0) {
         const depth = -n.y, draft = n.draft || .6;
@@ -118,7 +118,7 @@ export class Sim {
         n.vy /= 1+h*(k*(.65*Math.abs(vy)+.09*speed)+wet*1.8);
         n.flood = Math.min(1,n.flood+h*wet*(breach ? .22 : .012));
         const displaced = (n.volume ?? n.m/rho)*wet*(1-.97*n.flood);
-        ay += G*rho*displaced*n.w + lift*liftScale;
+        ay += g*rho*displaced*n.w + lift*liftScale;
         if (!n.wet) {
           n.wet = 1;
           if (entry>10) this.impact(n,0,.8*entry,h);

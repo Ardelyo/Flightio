@@ -13,6 +13,24 @@ No build step: open `index.html` from any static host.
 
 Keyboard: Up / Down (or W / S) pitch, Shift / Ctrl throttle, G gear, F / V flaps, B brakes, E engine, T slow motion, Z / X zoom, M menu, R reset.
 
+## Modes and custom starts
+
+- **Free flight** with any aircraft and start. **Custom** start sets the airport (ALFA or BRAVO), distance out, altitude (0 starts on the runway), speed, fuel, payload and an experimental gravity setting (Moon, Mars, Earth or anything from 1.6 to 20 m/s²).
+- **Flight School:** Lesson 1 takes you through a takeoff step by step and waits for each action; Lesson 2 is a landing from final.
+- **Precision landing:** touch down on the yellow AIM marker 400 m past the ALFA threshold. Scored on distance (40), touchdown quality (50) and stopping on the runway (10).
+- **Emergency landing:** an engine failure, engine fire, gear jam or empty tanks at a random moment on the way in.
+- Best scores are kept per aircraft. Settings and scores are saved with a version number and a backup copy, restored automatically if the save is damaged.
+
+## Black box, touchdown grade and damage inspector
+
+- **Black box** (after a flight, or Menu → Flight → Black box): 10 Hz charts of airspeed, height, vertical speed, load, throttle and engine, fuel and structural stress, with touchdowns, stalls, failures and first contact marked. Drag across the charts to read values.
+- **Touchdown grade** A–F from sink rate, load and bounces of more than 25 cm.
+- **Damage inspector:** with X-ray on, in the cabin view or after a crash, a panel lists the health of the nose, forward and aft cabin, tail cone, each wing, the tail, each engine and each gear leg.
+
+## Predictive camera
+
+Follow mode moves the aircraft toward the back of the screen as speed rises, frames more of the runway on approach, and (with automatic zoom) widens at speed, for high ground ahead and with the engines gone. Options → Camera sets look-ahead, smoothing and shake strength, and can draw the projected flight path for the next 10 seconds with a mark where it meets the ground.
+
 ## Cinematic incidents
 
 Choose **Meridian 220** in the flight menu, then **Dusk slide** for a gear-up runway emergency or **Hillside** for a grass slope impact. Start flight to load the scenario. The cinematic camera pulls back as debris spreads. Use the corner control to hide instruments or switch to **Runway** for a fixed ground view.

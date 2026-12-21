@@ -256,7 +256,10 @@ export class Aircraft {
   constructor(sim, world, fx, key, o = {}) {
     this.seed=o.seed ?? 0x6129;
     this.recent=new Map(); this.sequence=0;
-    const S = this.spec = SPECS[key];
+    // a sandbox start can change fuel and payload: keep a private copy of the spec
+    const base = SPECS[key], S = this.spec = (o.fuel != null || o.payload != null) ? { ...base, mass: { ...base.mass,
+      fuel: base.mass.fuelMax * clamp(o.fuel ?? base.mass.fuel / base.mass.fuelMax, 0.02, 1),
+      payload: base.mass.payload * clamp(o.payload ?? 1, 0, 1.5) } } : base;
     this.sim = sim; this.world = world; this.fx = fx;
     // place the wing so the centre of lift sits just ahead of the centre of gravity
     let wx = S.wing.x0, gx = wx - S.gear.aft;
@@ -266,6 +269,8 @@ export class Aircraft {
       gx = P.cgx - S.gear.aft;
     }
     Object.assign(this, build(sim, S, wx, gx));
+    // remember where each point sat on the undamaged airframe, for the damage inspector
+    for (const n of this.nodes) n.lx0 = n.x - this.cgx;
     this.tailC = Math.cos(this.tailAng); this.tailS = Math.sin(this.tailAng);
     this.fuel = this._fuelM = S.mass.fuel; this.totalMass = this.mass;
     this.ctl = { stick: 0, throttle: 0, flaps: 0, gear: true, brake: 0, engine: true };
@@ -307,7 +312,7 @@ export class Aircraft {
   }
 
   trimFor(V, y, flaps = 0) {
-    const S = this.spec, rho = 1.225 * Math.exp(-y / 8500), q = 0.5 * rho * V * V, Wt = this.mass * G;
+    const S = this.spec, rho = 1.225 * Math.exp(-y / 8500), q = 0.5 * rho * V * V, Wt = this.mass * (this.world?.g ?? G);
     const alpha = Wt / (q * S.wing.S) / S.wing.cla + S.wing.a0 - S.flap.da * flaps;
     const xw = this.acx - this.cgx, xt = this.tcx - this.cgx, T = S.tail;
     const CLt = (-Wt * xw / xt) / (q * T.S);
@@ -717,7 +722,7 @@ export class Aircraft {
     this.alt = this.cy; this.agl = Math.max(0, this.cy - Math.max(0,W.height(this.cx)) - S.R);
     this.vs = this.cvy; this.ias = (this.dead ? Math.hypot(this.cvx-this.wind.x,this.cvy-this.wind.y) : this.V) * Math.sqrt((this.rho || 1.2) / 1.225);
     // Compare the same mass elements across a split.
-    let ax=0,ay=G;
+    let ax=0,ay=this.world.g ?? G;
     for(const n of this.nodes) {
       if(n.comp===this.mainComp) {
         ax+=(n.vx-(n.lastVX ?? this._pv.x))*n.m/(dt*this.mainMass);

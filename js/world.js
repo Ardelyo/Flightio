@@ -60,6 +60,7 @@ export class World {
     this.n = ((X1 - X0) / DX | 0) + 1;
     this.h = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) this.h[i] = gen(X0 + i * DX);
+    this.g = 9.81;
     this.runways = [{ x0: 0, x1: 2800, y: 20, name: 'ALFA' }, { x0: 18000, x1: 20400, y: 60, name: 'BRAVO' }];
     this.wind = { speed: 3, gust: 0.3 };
     this.time = 0;

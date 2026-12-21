@@ -141,6 +141,30 @@ try {
       assert.ok(range<.1,hz+' Hz camera drifted '+range+' pixels');
     await page.close();
   }
+  // ---- modes, custom start and black box from the menu
+  {
+    const page = await browser.newPage({viewport: {width: 390, height: 844}});
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    await page.click('#bMenu');
+    await page.locator('#mMode button').filter({hasText: 'Flight School'}).click();
+    assert.ok(await page.isHidden('#mStartBox') && await page.isVisible('#mLessonBox'));
+    await page.click('#mFly');
+    await page.waitForTimeout(300);
+    assert.match(await page.textContent('#coach'), /Release the brakes/);
+    await page.click('#coachExit');
+    await page.click('#bMenu');
+    await page.locator('#mStart button').filter({hasText: 'Custom'}).click();
+    assert.ok(await page.isVisible('#mSb'));
+    await page.click('#mFly');
+    await page.waitForTimeout(500);
+    assert.ok(await page.evaluate(() => __game.ac.airborne && __game.world.g === 9.81));
+    await page.click('#bMenu'); await page.click('#mBox');
+    assert.ok(await page.isVisible('#bbChart'));
+    await page.click('#bbClose');
+    assert.ok(await page.evaluate(() => __game.box.rows.length > 0));
+    await page.close();
+  }
   // ---- stored settings from another version never break the start
   {
     const ctx = await browser.newContext({viewport: {width: 600, height: 400}});
