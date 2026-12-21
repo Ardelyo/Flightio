@@ -18,6 +18,7 @@ const world = new World(), fx = new FX(world), sound = new Sound();
 fx.audio = sound;
 const R = new Renderer($('c'), world, fx);
 let sim, ac, acc = 0, last = 0, slow = false, cineT = 0, timeScale = 1, paused = false, userZoom = 1, resultShown = false, lastBreaks = 0, landedT = 0, hudT = 0;
+let panX = 0, panY = 0, bounds = null;
 const cam = { x: 0, y: 0, z: 6, cy: 300 };
 const input = { stick: 0, keyStick: 0, thrKey: 0 };
 const pfd = $('pfd'), pctx = pfd.getContext('2d'), map = $('map'), mctx = map.getContext('2d');
@@ -28,6 +29,8 @@ const STARTS = {
   runway: () => ({ x: 260 }),
   air: S => ({ x: -3000, alt: 900, speed: S.vapp * 1.7, throttle: 0.55 }),
   final: S => ({ x: -5200, alt: 285, speed: S.vapp * 1.12, throttle: 0.42, gamma: -0.052, gearDown: true, flaps: 3 }),
+  water: S => ({ x: -5100, alt: S.R+3, speed: S.vapp*1.06, gamma: -.045, throttle: 0, flaps: 1 }),
+  plunge: S => ({ x: -5100, alt: 26, speed: S.vapp*1.06, gamma: -.55, throttle: 0, flaps: 1 }),
   impact: S => ({ x: 310, alt: 28, speed: S.vapp * 1.48, gamma: -.48, gearDown: true, throttle: .2 }),
   high: S => ({ x: 4000, alt: 3800, speed: S.vapp * 2.2, throttle: 0.7 }),
 };
@@ -42,6 +45,8 @@ function toast(text, kind = 'info', ms = 3200) {
 }
 
 function reset() {
+  panX = panY = 0; bounds = null;
+  document.body.classList.remove('wreck','report');
   world.reset(); fx.clear();
   world.wind.speed = cfg.wind; world.wind.gust = cfg.gust;
   sim = new Sim(world); fx.sim = sim;
@@ -51,7 +56,7 @@ function reset() {
   decorate(ac);
   if (cfg.start === 'runway') { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
   cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
-  $('result').classList.remove('show'); $('bSlow').classList.remove('on');
+  $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
   $('acName').textContent = S.name;
   layout(); cam.z = cam.z0 * userZoom; syncButtons(); setThrottleUI();
@@ -90,10 +95,12 @@ const setStickUI = v => { stickKnob.style.top = (50 + v * 38) + '%'; };
 pad($('stick'), f => { let v = clamp((f - 0.5) * 2.3, -1, 1); if (Math.abs(v) < 0.06) v = 0; input.stick = cfg.invert ? -v : v; setStickUI(v); }, () => { input.stick = 0; setStickUI(0); });
 const thrKnob = $('thr').querySelector('.knob');
 function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; $('thrVal').textContent = Math.round(t * 100); }
-pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
+pad($('thr').querySelector('.track'), f => { if (ac.dead) return; ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
 
 function syncButtons() {
   const c = ac.ctl;
+  if (ac.dead) setThrottleUI();
+  document.body.classList.toggle('wreck',ac.dead);
   $('gear').classList.toggle('on', c.gear && !ac.gears.some(g=>g.broken));
   $('gearSt').textContent = ac.gears.some(g=>g.broken) ? 'FAIL' : ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·';
   $('flapSt').textContent = c.flaps;
@@ -111,7 +118,7 @@ function syncButtons() {
   $('fuel').textContent = 'FUEL  ' + fuel + '%';
   $('fuel').style.setProperty('--amount',fuel+'%');
   $('vs').textContent = 'V/S  ' + Math.round(ac.vs * 19.685) * 10 + ' FPM';
-  const alert = ac.fires.length ? 'FIRE' : ac.dead ? 'AIRFRAME' : ac.stall ? 'STALL' :
+  const alert = ac.ditched ? (ac.waterEntry?.hard ? 'WATER IMPACT' : 'DITCHED') : ac.fires.length ? 'FIRE' : ac.dead ? 'IMPACT' : ac.spills.length ? 'FUEL LEAK' : ac.stall ? 'STALL' :
     ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' :
     ac.airborne && ac.vs < -8 && ac.agl < -ac.vs*7 ? 'PULL UP' :
     ac.airborne && ac.agl < 150 && ac.gearPos < .5 && ac.vs < -1 ? 'GEAR' : fuel < 10 ? 'LOW FUEL' : '';
@@ -127,18 +134,34 @@ const act = {
   flapUp() { ac.ctl.flaps = Math.max(0, ac.ctl.flaps - 1); },
   flapDn() { ac.ctl.flaps = Math.min(3, ac.ctl.flaps + 1); },
 };
-for (const k in act) $(k).addEventListener('click', () => { sound.start(); act[k](); syncButtons(); });
+for (const k in act) $(k).addEventListener('click', () => { sound.start(); if (!ac.dead || k==='vfx' || k==='assist') act[k](); syncButtons(); });
 $('bReset').addEventListener('click', () => { sound.start(); reset(); });
 $('bZin').addEventListener('click', () => { userZoom = clamp(userZoom * 1.35, 0.12, 4); });
 $('bZout').addEventListener('click', () => { userZoom = clamp(userZoom / 1.35, 0.12, 4); });
 $('bSlow').addEventListener('click', () => { slow = !slow; $('bSlow').classList.toggle('on', slow); });
+$('center').addEventListener('click', () => { panX = panY = 0; userZoom = 1; });
+function seekWreck(e) {
+  if (!bounds) return;
+  const rect = $('trail').getBoundingClientRect();
+  const x = bounds.left + clamp((e.clientX-rect.left)/rect.width,0,1)*(bounds.right-bounds.left);
+  panX=x-ac.cx;
+  panY=Math.max(0,world.height(x))-Math.max(0,world.height(ac.cx));
+}
+$('trail').onpointerdown = e => { $('trail').setPointerCapture(e.pointerId); seekWreck(e); };
+$('trail').onpointermove = e => { if ($('trail').hasPointerCapture(e.pointerId)) seekWreck(e); };
 $('again').addEventListener('click', reset);
 $('resMenu').addEventListener('click', () => openMenu(true));
 
 // pinch / wheel zoom on the view
 const touches = new Map(); let pinch0 = 0, zoom0 = 1;
-$('c').addEventListener('pointerdown', e => { sound.start(); touches.set(e.pointerId, e); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); zoom0 = userZoom; } });
-$('c').addEventListener('pointermove', e => { if (!touches.has(e.pointerId)) return; touches.set(e.pointerId, e); if (touches.size === 2 && pinch0 > 10) { const [a, b] = [...touches.values()]; userZoom = clamp(zoom0 * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch0, 0.12, 4); } });
+$('c').addEventListener('pointerdown', e => { sound.start(); $('c').setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); zoom0 = userZoom; } });
+$('c').addEventListener('pointermove', e => { if (!touches.has(e.pointerId)) return;
+  if (ac.dead && touches.size===1) {
+    const prev = touches.get(e.pointerId);
+    panX = clamp(panX+(prev.clientX-e.clientX)/cam.z,-1200,1200);
+    panY = clamp(panY+(e.clientY-prev.clientY)/cam.z,-100,100);
+  }
+  touches.set(e.pointerId, e); if (touches.size === 2 && pinch0 > 10) { const [a, b] = [...touches.values()]; userZoom = clamp(zoom0 * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch0, 0.12, 4); } });
 for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('c').addEventListener(ev, e => touches.delete(e.pointerId));
 $('c').addEventListener('wheel', e => { userZoom = clamp(userZoom * (e.deltaY < 0 ? 1.12 : 0.89), 0.12, 4); e.preventDefault(); }, { passive: false });
 
@@ -146,6 +169,7 @@ const keys = new Set();
 window.addEventListener('keydown', e => {
   if (e.repeat || (paused && !['Escape','m','M'].includes(e.key))) return; sound.start();
   const k = e.key.toLowerCase(); keys.add(k);
+  if (ac.dead && ['g','f','v','b',' ','e'].includes(k)) return;
   if (k === 'g') act.gear(); else if (k === 'f') act.flapDn(); else if (k === 'v') act.flapUp(); else if (k === 'b' || k === ' ') act.brk();
   else if (k === 'e') act.eng(); else if (k === 'r') reset(); else if (k === 'm' || k === 'escape') openMenu(!$('menu').classList.contains('show'));
   else if (k === 'z') userZoom = clamp(userZoom * 1.35, 0.12, 4); else if (k === 'x') userZoom = clamp(userZoom / 1.35, 0.12, 4);
@@ -168,7 +192,7 @@ function chips(id, items, get, set) {
 }
 function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
-  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
+  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
   chips('mTime', [[0, 'Day'], [1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => cfg.tod = v);
   const tg = [['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
@@ -198,7 +222,7 @@ function applyCfg() {
   map.hidden = !cfg.digital;
   if (ac && cfg.digital && !map._w) layout();
   fx.enabled = cfg.vfx;
-  if (!cfg.vfx) fx.flashAmt = fx.shakeAmt = fx.p.length = fx.rings.length = fx.decals.length = 0;
+  if (!cfg.vfx) fx.flashAmt = fx.shakeAmt = fx.foam.length = fx.p.length = fx.rings.length = fx.decals.length = 0;
   if (!cfg.cine) cineT = 0;
   sound.mute(!cfg.sound);
 }
@@ -211,8 +235,17 @@ $('mFly').addEventListener('click', () => { sound.start(); openMenu(false); rese
 function showResult() {
   resultShown = true;
   const st = ac.stats, lost = Math.round((1 - ac.mainMass / ac.totalMass) * 100);
-  $('resTitle').textContent = ac.exploded ? 'Destroyed' : 'Wrecked';
-  $('resBody').innerHTML = `<span><b>${Math.round(st.impactIas * 1.944)}</b> kt at impact</span><span><b>${Math.min(999, Math.round(st.maxG))}</b> G peak</span><span><b>${st.breaks}</b> members failed</span><span><b>${lost}%</b> airframe separated</span>`;
+  document.body.classList.add('report');
+  $('trail').hidden = ac.ditched;
+  $('resTitle').textContent = ac.ditched ? (ac.waterEntry?.hard ? 'Water impact' : 'Water landing') : ac.exploded ? 'Destroyed' : 'Wreckage';
+  $('resBody').innerHTML = `<span><b>${Math.round(st.impactIas * 1.944)}</b> kt at impact</span><span><b>${Math.min(999, Math.round(st.maxG))}</b> G estimated peak</span><span><b>${st.breaks}</b> members failed</span><span><b>${lost}%</b> mass separated</span>`;
+  if (ac.ditched && ac.waterEntry) {
+    const water = ac.waterEntry;
+    $('resBody').innerHTML = `<span><b>${Math.round(water.speed*1.944)}</b> kt at entry</span>
+      <span><b>${water.sink.toFixed(1)}</b> m/s descent</span>
+      <span><b id="distance">${Math.round(water.travel)}</b> m travelled</span>
+      <span><b>${st.breaks}</b> members failed</span>`;
+  }
   $('result').className = 'show bad';
 }
 function frame(now) {
@@ -222,7 +255,7 @@ function frame(now) {
   const ks = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0);
   input.keyStick += clamp(ks - input.keyStick, -dt * 5, dt * 5);
   const kt = (keys.has('shift') || keys.has('=') || keys.has('pageup') ? 1 : 0) - (keys.has('control') || keys.has('-') || keys.has('pagedown') ? 1 : 0);
-  if (kt && !paused) { ac.ctl.throttle = clamp(ac.ctl.throttle + kt * dt * 0.6, 0, 1); setThrottleUI(); }
+  if (kt && !paused && !ac.dead) { ac.ctl.throttle = clamp(ac.ctl.throttle + kt * dt * 0.6, 0, 1); setThrottleUI(); }
   ac.ctl.stick = clamp(input.stick + input.keyStick, -1, 1);
   if (!input.stick) setStickUI(input.keyStick * (cfg.invert ? -1 : 1));
   // time
@@ -247,21 +280,37 @@ function frame(now) {
     for (const m of ac.msgs) toast(m.text, m.kind); ac.msgs.length = 0;
     if (ac.stats.breaks - lastBreaks >= 3 && cineT <= 0 && ac.V > 12 && cfg.cine) cineT = 2.6;
     lastBreaks += (ac.stats.breaks - lastBreaks) * Math.min(1, sdt * 2);
-    if (ac.dead && !resultShown && ac.deadT > 3.2 && Math.hypot(ac.cvx, ac.cvy) < 6) showResult();
+    if (ac.dead && $('result').classList.contains('good')) {
+      resultShown = false; $('result').classList.remove('show');
+    }
+    if (ac.dead && !resultShown && ac.settledTime > .8 && ac.deadT > 1.5) showResult();
     if (ac.touched) { ac.touched = false; const f = Math.round(ac.stats.touchdown * 196.85); if (!ac.dead && ac.stats.breaks < 3 && f > -1500) toast(`Touchdown ${f} fpm · ${f > -200 ? 'smooth' : f > -500 ? 'firm' : 'hard'}`, f > -500 ? 'good' : 'warn'); }
-    if (!ac.dead && !ac.airborne && ac.stats.touchdown && ac.V < 1.5 && !resultShown) {
+    if (ac.airborne || Math.abs(ac.cvx)>1.5) {
+      landedT=0;
+      if ($('result').classList.contains('good')) {
+        $('result').className=''; resultShown=false;
+      }
+    }
+    if (!ac.dead && !ac.airborne && ac.stats.touchdown && Math.hypot(ac.cvx,ac.cvy) < 1.5 && !resultShown) {
       landedT += sdt;
-      if (landedT > 1.2) { resultShown = true; $('resTitle').textContent = 'Landed'; $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * 196.85)}</b> fpm touchdown</span><span><b>${ac.stats.maxG.toFixed(1)}</b> G peak</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
+      if (landedT > 1.2) { resultShown = true; $('resTitle').textContent = 'Landed'; $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * 196.85)}</b> fpm touchdown</span><span><b>${ac.stats.maxG.toFixed(1)}</b> G estimated peak</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
     }
   }
   // camera
-  const z = cam.z0 * userZoom; cam.z += (z - cam.z) * Math.min(1, dt * 6);
+  const z = cam.z0 * userZoom * (ac.dead ? .82 : 1); cam.z += (z - cam.z) * Math.min(1, dt * 6);
   const viewH = cam.cy / cam.z, agl = ac.cy - Math.max(0, world.height(ac.cx));
-  const tx = ac.cx + clamp(ac.cvx * 0.25, -R.W * 0.11 / cam.z, R.W * 0.11 / cam.z), ty = ac.cy + viewH * 0.3 * (1 - clamp(agl / (viewH * 1.5), 0, 1)) - viewH * 0.12;
-  cam.x += ac.cvx * sdt + (tx - cam.x) * Math.min(1, dt * 4); cam.y += ac.cvy * sdt + (ty - cam.y) * Math.min(1, dt * 4);
+  const tx = ac.cx + panX + clamp(ac.cvx * 0.25, -R.W * 0.11 / cam.z, R.W * 0.11 / cam.z), ty = panY + (ac.ditched ? Math.max(-viewH*.3,ac.cy) : ac.cy) + viewH * 0.3 * (1 - clamp(agl / (viewH * 1.5), 0, 1)) - viewH * 0.12;
+  cam.x += ac.cvx * sdt + (tx - cam.x) * Math.min(1, dt * 4); cam.y += (ac.ditched ? 0 : ac.cvy * sdt) + (ty - cam.y) * Math.min(1, dt * 4);
   R.draw(ac, cam, { tod: cfg.tod, time: world.time, shake: cfg.shake && cfg.vfx });
   if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
   else R.pfd(pctx, pfd._w, pfd._h, ac);
+  if (ac.dead && resultShown && !ac.ditched) {
+    const cv = $('trail');
+    if (cv.width !== cv.clientWidth || cv.height !== cv.clientHeight) {
+      cv.width = cv.clientWidth; cv.height = cv.clientHeight;
+    }
+    bounds = R.wreckMap(cv.getContext('2d'),cv.width,cv.height,ac,cam);
+  }
   sound.frame(ac, fx.fireLevel + fx.gfires.length * 3, now / 1000);
   hudT -= dt;
   if (hudT <= 0) {
@@ -270,7 +319,11 @@ function frame(now) {
     let best = null;
     for (const r of world.runways) { const d = ac.cx < r.x0 ? r.x0 - ac.cx : ac.cx > r.x1 ? ac.cx - r.x1 : 0; if (!best || d < best.d) best = { d, r, dir: ac.cx < r.x0 ? '→' : ac.cx > r.x1 ? '←' : '' }; }
     $('wind').textContent = 'WIND ' + (ac.wind.x < 0 ? '← ' : '→ ') + Math.abs(Math.round(ac.wind.x * 1.944)) + ' KT';
-    $('info').textContent = best.r.name + (best.d ? ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : ' RWY') + '  ·  ' + Math.round(Math.max(0, agl - ac.spec.R - ac.spec.gear.len * ac.gearPos) * 3.281) + ' FT AGL';
+    $('info').textContent = ac.dead && ac.strike && !ac.ditched ? Math.round(Math.abs(cam.x-ac.strike.x)) + ' M FROM IMPACT' : best.r.name + (best.d ? ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : ' RWY') + '  ·  ' + Math.round(Math.max(0, agl - ac.spec.R - ac.spec.gear.len * ac.gearPos) * 3.281) + ' FT AGL';
+    if (ac.waterEntry) {
+      if (resultShown && $("distance")) $("distance").textContent=Math.round(ac.waterEntry.travel || 0);
+      $('info').textContent = Math.round(Math.abs(ac.cvx)*1.944)+' KT  ·  '+Math.round(ac.waterEntry.travel || 0)+' M ON WATER';
+    }
     $('bSlow').classList.toggle('auto', cineT > 0 && !slow);
   }
 }

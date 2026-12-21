@@ -17,7 +17,7 @@ export class Sim {
     const n = {
       id: this.nodes.length, x, y, px: x, py: y, vx: 0, vy: 0, m, w: 1 / m,
       r: o.r ?? 0.2, fx: 0, fy: 0, wheel: !!o.wheel, brake: 0, stowed: false,
-      contact: 0, cnx: 0, cny: 1, slip: 0, impact: 0, surf: 0, muK: o.muK ?? 1,
+      sleeping: false, contact: 0, cnx: 0, cny: 1, slip: 0, impact: 0, surf: 0, muK: o.muK ?? 1,
       buoy: o.buoy ?? 1, flood: 0, wet: 0, comp: 0, cda: o.cda ?? 0, cdn: o.cdn ?? 0,
       axn: null, aero: false, spin: 0, tag: o.tag || '', fxT: 0, links: [], fire: null,
     };
@@ -54,9 +54,34 @@ export class Sim {
   breakBeam(bm, v = 0) {
     if (bm.broken) return;
     bm.broken = 1;
+    if (bm.a.sleeping || bm.b.sleeping) this.wake();
     for (const face of bm.faces) face.on = false;
     this.compDirty = true;
     this.events.push({ type: 'break', beam: bm, x: (bm.a.x + bm.b.x) / 2, y: (bm.a.y + bm.b.y) / 2, v });
+  }
+
+  wake() {
+    for (const n of this.nodes) n.sleeping = false;
+  }
+
+  // Sleep grounded islands independently. A loose strut should not keep the
+  // entire crash site moving. Use mass-weighted energy, including rotation.
+  settle(dt) {
+    for (const g of this.groups) {
+      if (g.nodes[0].sleeping) continue;
+      let speed2 = 0, mass = 0, supported = false;
+      for (const n of g.nodes) {
+        speed2 += n.m * (n.vx*n.vx+n.vy*n.vy);
+        mass += n.m;
+        if (n.contact && !n.wet && Math.abs(this.world.slope(n.x)) < .38) supported = true;
+      }
+      g.quiet = supported && speed2 < mass*.25 ? g.quiet+dt : 0;
+      if (g.quiet < .65) continue;
+      for (const n of g.nodes) {
+        n.sleeping = true;
+        n.fx = n.fy = n.vx = n.vy = n.slip = 0;
+      }
+    }
   }
 
   step(h) {
@@ -65,17 +90,37 @@ export class Sim {
     // integrate
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
+      if (n.sleeping) { n.fx=n.fy=0; continue; }
       let ax = n.fx * n.w, ay = n.fy * n.w - G;
       n.fx = 0; n.fy = 0;
-      if (n.y < 0 && W.height(n.x) < 0) {
-        // water: buoyancy that fades as the piece floods, and heavy drag
-        const sub = Math.min(1, -n.y / 0.9 + 0.15);
-        n.flood = Math.min(1, n.flood + h * 0.12);
-        ay += G * (1.7 - 1.25 * n.flood) * n.buoy * sub;
-        const sp = Math.hypot(n.vx, n.vy);
-        const k = Math.min(0.5, (1.1 * sp + 2.5) * h * sub);
-        n.vx -= n.vx * k; n.vy -= n.vy * k;
-        if (!n.wet) { n.wet = 1; if (sp > 6) this.events.push({ type: 'splash', n, sp }); }
+      if (!n.stowed && n.y < 0 && W.height(n.x) < 0) {
+        const depth = -n.y, draft = n.draft || .6;
+        const wet = Math.min(1,depth/draft);
+        const rho = 1000;
+        const area = n.waterArea ?? n.m/rho;
+        const vx = n.vx, vy = n.vy, speed = Math.abs(vx);
+        // Pressure drag F = 1/2 rho Cd A v². Integrate each velocity
+        // component implicitly to prevent reversing even a tiny fragment.
+        const breach = n.links.some(b=>b.broken);
+        const entry = Math.max(0,-vy);
+        const incidence = entry/(speed+entry+1);
+        const drag = (n.waterCd ?? .03) + incidence*.15 + (breach ? .06 : 0);
+        const k = .5*rho*area*wet*n.w;
+        const planing = (n.planeLift || 0) * Math.max(0,1-wet*.9);
+        const lift = k*planing*speed*speed;
+        // Pressure lift is paid for by horizontal resistance. Suppress lift
+        // on exit, where the surface can no longer push on the hull.
+        const liftScale = Math.max(0,1-Math.max(0,vy)/3);
+        n.vx /= 1+h*(k*drag*speed + wet*.36);
+        n.vy /= 1+h*(k*(.65*Math.abs(vy)+.09*speed)+wet*1.8);
+        n.flood = Math.min(1,n.flood+h*wet*(breach ? .22 : .012));
+        const displaced = (n.volume ?? n.m/rho)*wet*(1-.97*n.flood);
+        ay += G*rho*displaced*n.w + lift*liftScale;
+        if (!n.wet) {
+          n.wet = 1;
+          if (entry>10) this.impact(n,0,.8*entry,h);
+          if (speed+entry>6) this.events.push({ type:'splash',n,sp:Math.hypot(vx,vy),entry });
+        }
       } else n.wet = 0;
       n.vx += ax * h; n.vy += ay * h;
       n.px = n.x; n.py = n.y;
@@ -85,7 +130,7 @@ export class Sim {
     for (let it = 0; it < 2; it++) {
       for (let i = 0; i < beams.length; i++) {
         const bm = beams[i];
-        if (bm.broken) continue;
+        if (bm.broken || bm.a.sleeping) continue;
         const a = bm.a, b = bm.b;
         const dx = b.x - a.x, dy = b.y - a.y;
         const len = Math.hypot(dx, dy) || 1e-6;
@@ -118,7 +163,7 @@ export class Sim {
     const tris = this.tris;
     for (let i = 0; i < tris.length; i++) {
       const t = tris[i];
-      if (!t.on) continue;
+      if (!t.on || t.a.sleeping) continue;
       const a = t.a, b = t.b, c = t.c;
       const A = 0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
       const min = t.A0 * 0.12;
@@ -138,6 +183,7 @@ export class Sim {
     const ih = 1 / h;
     for (let i = 0; i < nodes.length; i++) {
       const n = nodes[i];
+      if (n.sleeping) continue;
       n.contact = 0;
       if (!n.stowed) this.collide(n, h);
       n.vx = (n.x - n.px) * ih; n.vy = (n.y - n.py) * ih;
@@ -146,7 +192,7 @@ export class Sim {
     // damping along beams
     for (let i = 0; i < beams.length; i++) {
       const bm = beams[i];
-      if (bm.broken) continue;
+      if (bm.broken || bm.a.sleeping) continue;
       const a = bm.a, b = bm.b;
       let dx = b.x - a.x, dy = b.y - a.y;
       const len = Math.hypot(dx, dy) || 1e-6;
@@ -162,7 +208,7 @@ export class Sim {
   // Resolve the local change of velocity along the connected load paths.
   // Specific impact energy scales with delta-v squared. Transverse loads
   // bend a joint, while axial compression shortens its stress-free length.
-  impact(n, dvx, dvy) {
+  impact(n, dvx, dvy, h) {
     const speed = Math.hypot(dvx, dvy);
     if (speed < 7 || n.wheel) return;
     for (const b of n.links) {
@@ -171,13 +217,14 @@ export class Sim {
       const dx = other.x - n.x, dy = other.y - n.y;
       const axial = (dx*dvx + dy*dvy) / (Math.hypot(dx,dy) || 1);
       const transverse2 = Math.max(0, speed*speed - axial*axial);
-      const resistance = 30 * Math.sqrt(b.yC / .01);
+      const resistance = (b.tag === 'fus' ? 39 : 30) * Math.sqrt(b.yC / .01);
       const work = (axial*axial + .32*transverse2) / (resistance*resistance);
       b.damage += Math.max(0, work - .08);
       if (b.damage >= 1) {
         this.breakBeam(b, speed);
       } else if (axial > 6 && work > .08) {
-        const crush = Math.min(.08, (work-.08)*.13) * axial/speed;
+        // Bound shortening by the distance actually travelled during contact.
+        const crush = Math.min(.38*axial*h/b.rest, (work-.08)*.13);
         b.rest = Math.max(b.rest0*b.minC, b.rest*(1-crush));
         b.def = b.rest/b.rest0 - 1;
       }
@@ -212,7 +259,7 @@ export class Sim {
           d = (o.y1 + n.r) - n.y; n.y = o.y1 + n.r;
           const dx = n.x - n.px, f = Math.min(Math.abs(dx), 0.5 * d); n.x -= Math.sign(dx) * f;
         }
-        this.impact(n, (n.x-beforeX)/h, (n.y-beforeY)/h);
+        this.impact(n, (n.x-beforeX)/h, (n.y-beforeY)/h,h);
         n.contact = 2;
         if (sp > 4 && n.fxT <= 0) { n.fxT = 0.06; this.events.push({ type: 'hit', n, sp, slip: sp, surf: 0, wall: 1 }); }
       }
@@ -230,7 +277,7 @@ export class Sim {
       else maxf = S.mu * n.muK * d + S.plough * Math.abs(dt);
       const f = Math.min(Math.abs(dt), maxf), sg = dt < 0 ? -1 : 1;
       n.x -= tx * sg * f; n.y -= ty * sg * f;
-      if (d > 7*h) this.impact(n, (nx*d-tx*sg*f)/h, (ny*d-ty*sg*f)/h);
+      if (d > 7*h) this.impact(n, (nx*d-tx*sg*f)/h, (ny*d-ty*sg*f)/h,h);
       n.contact = 1; n.cnx = nx; n.cny = ny; n.surf = S.id;
       n.slip = (dt - sg * f) / h;
       n.impact = -(n.vx * nx + n.vy * ny);
@@ -261,6 +308,8 @@ export class Sim {
       }
       c++;
     }
+    this.groups = Array.from({length:c},()=>({nodes:[],quiet:0}));
+    for (const n of nodes) this.groups[n.comp].nodes.push(n);
     this.compDirty = false;
     return c;
   }

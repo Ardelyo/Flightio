@@ -10,18 +10,32 @@ export class FX {
     this.clear();
   }
   clear() {
-    this.p = []; this.debris = []; this.decals = []; this.gfires = []; this.smolders = []; this.falls = []; this.rings = [];
+    this.foam = []; this.p = []; this.debris = []; this.decals = []; this.gfires = []; this.smolders = []; this.falls = []; this.rings = [];
     this.shakeAmt = 0; this.flashAmt = 0; this.fireLevel = 0; this.scrapeLvl = 0; this.snapT = 0;
   }
   add(o) {
     if (!this.enabled) return;
     if (this.p.length >= this.maxP) this.p[Math.random() * this.maxP | 0] = o; else this.p.push(o);
   }
-  smoke(x, y, vx, vy, size, life, shade = 0, a = 0.6) { this.add({ k: 0, x, y, vx, vy, size, life, max: life, grow: size * 0.9, a, c: shade }); }
+  smoke(x, y, vx, vy, size, life, shade = 0, a = 0.6) { this.add({ k: 0, x, y, vx, vy, size, life, max: life, grow: size * 0.52, a, c: shade }); }
   fire(x, y, vx, vy, size, life) { this.add({ k: 1, x, y, vx, vy, size, life, max: life, grow: -size * 0.5, a: 1, c: 0 }); }
   spark(x, y, vx, vy, life) { this.add({ k: 2, x, y, vx, vy, size: 0.06, life, max: life, grow: 0, a: 1, c: 0 }); }
   dirt(x, y, vx, vy, size, c = 0) { this.add({ k: 3, x, y, vx, vy, size, life: 3, max: 3, grow: 0, a: 1, c }); }
   dust(x, y, vx, vy, size, life, c = 0) { this.add({ k: 4, x, y, vx, vy, size, life, max: life, grow: size * 1.2, a: 0.45, c }); }
+  wake(bow,stern,vx,radius) {
+    if (!this.enabled) return;
+    const magnitude = Math.min(1,Math.abs(vx)/55);
+    const life = 1.5 + 2*magnitude;
+    this.foam.push({x:stern, size:radius*(.7+magnitude), life, max:life});
+    for (let i=0;i<5;i++) {
+      const x = i<3 ? bow : stern;
+      const t = rnd(.25,.8);
+      this.add({k:5,x:x+rnd(-.4,.4)*radius,y:.08,vx:vx*rnd(.12,.64),
+        vy:rnd(1,3+6*magnitude),size:rnd(.04,.15),life:t,max:t,a:.85});
+    }
+    this.smoke(stern,.2,vx*.32,1,radius*(.32+.45*magnitude),.58,1,.34*magnitude);
+  }
+
   splash(x, y, sp, vx) {
     const n = Math.min(26, 4 + sp * 0.5 | 0);
     for (let i = 0; i < n; i++) this.add({ k: 5, x: x + rnd(-1, 1), y: 0.1, vx: vx * 0.25 + rnd(-6, 6), vy: rnd(2, 4 + sp * 0.35), size: rnd(0.1, 0.35), life: 3, max: 3, grow: 0, a: 0.9, c: 0 });
@@ -45,6 +59,7 @@ export class FX {
     this.trim();
   }
   frag(x, y, vx, vy, n, col, spread = 6) {
+    if (!this.enabled) return;
     for (let i = 0; i < n; i++) {
       const s = rnd(0.08, 0.4), a = rnd(6.28);
       const pts = [[-s, -s * rnd(0.2, 0.6)], [s * rnd(0.5, 1), -s * 0.3], [s * rnd(0.2, 0.9), s * rnd(0.2, 0.7)], [-s * rnd(0.4, 1), s * 0.3]];
@@ -71,7 +86,9 @@ export class FX {
     const l = this.decals;
     for (let i = l.length - 1, c = 0; i >= 0 && c < 8; i--, c++) {
       const d = l[i];
-      if (d.kind === kind && Math.abs(d.x - x) < (d.w + w) * 0.5) { d.a = Math.min(0.9, d.a + a * 0.25); d.w = Math.max(d.w, w); return; }
+      if (d.kind === kind && Math.abs(d.x - x) < (d.w + w) * 0.5) { d.a = Math.min(0.9, d.a + a * 0.25); const left = Math.min(d.x-d.w/2,x-w/2), right = Math.max(d.x+d.w/2,x+w/2);
+        if (right-left > 14) break;
+        d.x = (left+right)/2; d.w = right-left; return; }
     }
     l.push({ x, w, kind, a: Math.min(0.9, a) });
     if (l.length > 500) l.splice(0, 60);
@@ -80,6 +97,7 @@ export class FX {
   smolder(n, life) { if (this.smolders.length < 30) this.smolders.push({ n, t: 0, life }); }
 
   explosion(x, y, pw, vx = 0, vy = 0) {
+    this.sim?.wake();
     const nf = 24 * pw | 0;
     for (let i = 0; i < nf; i++) {
       const a = rnd(6.28), s = rnd(2, 16) * pw;
@@ -131,7 +149,7 @@ export class FX {
       q.life -= dt;
       if (q.life <= 0) { p[i] = p[p.length - 1]; p.pop(); continue; }
       const k = q.k;
-      if (k === 0) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.2); q.vy += (1.6 + wind.y - q.vy) * Math.min(1, dt * 0.9); q.size += q.grow * dt; }
+      if (k === 0) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.2); q.vy += (3.8 + wind.y - q.vy) * Math.min(1, dt * 0.9); q.size += q.grow * dt; }
       else if (k === 1) { q.vx -= q.vx * Math.min(1, dt * 2.5); q.vy += (5 - q.vy) * Math.min(1, dt * 2.5); q.size = Math.max(0.1, q.size + q.grow * dt); }
       else if (k === 4) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.5); q.vy -= q.vy * Math.min(1, dt * 1.5); q.size += q.grow * dt; }
       else {
@@ -143,6 +161,11 @@ export class FX {
         }
       }
       q.x += q.vx * dt; q.y += q.vy * dt;
+    }
+    for(let i=this.foam.length-1;i>=0;i--) {
+      const f = this.foam[i];
+      f.life -= dt;
+      if (f.life<=0) this.foam.splice(i,1);
     }
     // debris
     for (const d of this.debris) {
@@ -159,14 +182,28 @@ export class FX {
       d.vx += ax * dt; d.vy += ay * dt;
       d.x += d.vx * dt; d.y += d.vy * dt; d.a += d.va * dt;
       const gh = W.height(d.x);
+      // Support the rotated outline at its lowest corner, including slopes.
+      const support = () => {
+        const cs = Math.cos(d.a), sn = Math.sin(d.a);
+        if (!d.pts) return d.kind === 2 ? .53 : .2;
+        let bottom = -Infinity;
+        for (const [x,y] of d.pts) {
+          bottom = Math.max(bottom, W.height(d.x+cs*x-sn*y)-sn*x-cs*y);
+        }
+        return bottom-gh;
+      };
       if (gh < 0 && d.y < 0) {
-        d.vx *= 1 - Math.min(1, dt * 4); d.vy *= 1 - Math.min(1, dt * 6); d.vy += 12 * dt;
+        d.vx *= 1 - Math.min(1, dt * 4); d.vy *= 1 - Math.min(1, dt * 6); d.vy += (d.kind === 1 ? 5 : 12) * dt;
         if (Math.abs(d.vy) < 0.5 && d.y > -0.4) { d.rest = 2; d.y = -0.05; d.a = 0; }
-      } else if (d.y - d.r * 0.35 < gh) {
-        d.y = gh + d.r * 0.35;
+      } else if (d.y - d.r*1.3 < gh && d.y < gh + support()) {
+        d.y = gh + support();
         const sl = W.slope(d.x);
-        if (Math.hypot(d.vx, d.vy) < 2.5) { d.rest = 1; d.a = Math.atan(sl) + (Math.cos(d.a) < 0 ? Math.PI : 0); d.y = gh + 0.06; }
-        else { d.vy = Math.abs(d.vy) * 0.28; d.vx *= 0.62; d.va = -d.vx / Math.max(0.3, d.r) * 0.5 + rnd(-3, 3); }
+        if (Math.hypot(d.vx, d.vy) < 2.5) { d.rest = 1; d.a = Math.atan(sl) + (Math.cos(d.a) < 0 ? Math.PI : 0); d.y = gh + support(); d.vx = d.vy = d.va = 0; }
+        else { const norm = Math.hypot(1,sl);
+          const vn = (d.vy-sl*d.vx)/norm, vt = (d.vx+sl*d.vy)/norm;
+          const bounce = Math.max(0,-vn) * (d.kind === 0 ? .15 : .28);
+          const slide = Math.sign(vt)*Math.max(0,Math.abs(vt)-W.surface(d.x).mu*Math.abs(vn)*1.3);
+          d.vy = (bounce+sl*slide)/norm; d.vx = (slide-sl*bounce)/norm; d.va = -d.vx / Math.max(0.3, d.r) * 0.5 + rnd(-3, 3); }
       }
     }
     // fires on the ground

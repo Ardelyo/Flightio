@@ -60,7 +60,7 @@ export class Renderer {
     g.addColorStop(0, sk.top); g.addColorStop(hz * 0.72, sk.mid); g.addColorStop(hz, sk.low); g.addColorStop(1, sk.low);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     if (env.tod === 2) { ctx.fillStyle = '#fff'; for (const s of this.stars) { ctx.globalAlpha = 0.35 + 0.5 * hash(s[0] * 90 + Math.floor(env.time * 2 + s[2] * 7)); ctx.fillRect(s[0] * W, s[1] * H, s[2], s[2]); } ctx.globalAlpha = 1; }
-    const sunX = W * 0.69, sunY = env.tod === 1 ? clamp(Y(0) - 46 + V.y * V.z * 0.9, 40, H) - V.y * V.z * 0.9 * 0 : H * 0.245;
+    const sunX = W * .69, sunY = H * .245;
     { const sy2 = env.tod === 1 ? clamp(V.ch + V.y * V.z * 0.04 - 40, 30, H * 0.8) : sunY, r = env.tod === 2 ? 15 : 24;
       const sg = ctx.createRadialGradient(sunX, sy2, 0, sunX, sy2, r * 6); sg.addColorStop(0, sk.sun); sg.addColorStop(0.16, sk.sun); sg.addColorStop(0.17, env.tod === 2 ? 'rgba(200,215,255,0.12)' : 'rgba(255,230,170,0.4)'); sg.addColorStop(1, 'rgba(255,220,160,0)');
       ctx.fillStyle = sg; ctx.fillRect(sunX - r * 6, sy2 - r * 6, r * 12, r * 12); }
@@ -118,17 +118,37 @@ export class Renderer {
     }
     // ---- background airport buildings
     const xl = V.x - V.cw / V.z - 20, xr = V.x + V.cw / V.z + 20;
-    ctx.globalAlpha = 0.55;
     for (const d of world.decor) {
-      if (d.x + d.w < xl || d.x > xr) continue;
-      const gy = world.height(d.x), x0 = X(d.x), y0 = Y(gy), w = d.w * V.z, h = d.h * V.z;
-      ctx.fillStyle = env.tod === 2 ? '#1a2434' : '#9fb0bd'; ctx.fillRect(x0, y0 - h, w, h);
-      ctx.fillStyle = env.tod === 2 ? '#151d2b' : '#8799a6'; ctx.fillRect(x0, y0 - h, w, h * 0.12);
-      ctx.fillStyle = env.tod === 0 ? 'rgba(60,90,120,0.55)' : 'rgba(255,214,140,0.8)';
-      if (d.kind === 'terminal') for (let i = 0; i < d.w / 14; i++) ctx.fillRect(x0 + (i * 14 + 3) * V.z, y0 - h * 0.62, 9 * V.z, h * 0.3);
-      else for (let i = 0; i < d.w / 80; i++) { ctx.fillStyle = env.tod === 2 ? '#0f1622' : '#6f808d'; ctx.fillRect(x0 + (i * 80 + 12) * V.z, y0 - h * 0.7, 56 * V.z, h * 0.7); }
+      const scale = Math.min(3.2,V.z*.19), x0 = V.cw + (d.x-V.x)*scale;
+      const width = d.w*scale;
+      if (x0+width<0 || x0>W) continue;
+      const y=Y(world.height(d.x));
+      ctx.save();
+      ctx.translate(x0,y);
+      ctx.scale(scale,scale);
+      const terminal = d.kind==='terminal';
+      const wall=ctx.createLinearGradient(0,-d.h,0,0);
+      wall.addColorStop(0,night?'#384551':'#adbcbd');
+      wall.addColorStop(1,night?'#1c2935':'#71878e');
+      ctx.fillStyle=wall;ctx.fillRect(0,-d.h,d.w,d.h);
+      ctx.fillStyle=night?'#17202a':'#536a73';ctx.fillRect(-1,-d.h,d.w+2,1.5);
+      for(let x=0;x<d.w;x+=terminal?24:80){
+        ctx.fillStyle=night?'#242c35':'#617781';ctx.fillRect(x,-d.h,1,d.h);
+        if(terminal){
+          for(let k=0;k<4;k++){
+            ctx.fillStyle=night ? (hash(x+k)>.55?'#f0bf7b':'#2f3d4d') : '#405f71';
+            ctx.fillRect(x+1+k*5.6,-d.h*.79,5.25,d.h*.32);
+          }
+          ctx.fillStyle='#314a57';ctx.fillRect(x+4,-6,15,6);
+          ctx.fillStyle='#bac5c5';ctx.fillRect(x,-8,24,1);
+        } else {
+          ctx.fillStyle='#455763';ctx.fillRect(x+10,-13,60,13);
+          ctx.fillStyle='#879aa0';
+          for(let k=0;k<8;k++) ctx.fillRect(x+11+k*7,-12,6.6,12);
+        }
+      }
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
     // ---- terrain
     const step = Math.max(2, Math.ceil(3 / V.z / 2) * 2), xs = Math.floor(xl / step) * step;
         {
@@ -186,11 +206,7 @@ export class Renderer {
     for (const o of world.obst) { if (o.x1 < xl - 30 || o.x0 > xr + 30) continue; this.obstacle(ctx, o, X, Y, V.z, env); }
     // ---- shadow
     if (ac) {
-      const gh = Math.max(0, world.height(ac.cx)), agl = ac.cy - gh, L = (ac.spec.Ln + ac.spec.Lt);
-      if (agl < 160 && env.tod !== 2) {
-        const k = 1 - agl / 160;
-        ctx.fillStyle = `rgba(0,0,0,${0.3 * k * k})`; ctx.beginPath(); ctx.ellipse(X(ac.cx), Y(gh) + 1, L * 0.5 * V.z * (0.6 + 0.4 * k), Math.max(1.2, 0.16 * V.z), 0, 0, 6.2832); ctx.fill();
-      }
+      this.shadows(ctx,ac,X,Y,V.z,env.tod);
       drawAircraft(ctx, V, ac);
     }
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
@@ -203,7 +219,19 @@ export class Renderer {
       if (d.kind < 2) {
         const p = d.pts; ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath();
         ctx.fillStyle = d.col; ctx.fill();
-        if (d.kind === 0) { ctx.lineWidth=.04;ctx.strokeStyle='#798590';ctx.stroke();ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fill(); ctx.fillStyle = d.col; ctx.save(); ctx.scale(0.86, 0.8); ctx.fill(); ctx.restore(); if (d.win) { ctx.fillStyle = '#1a2531'; ctx.fillRect(-0.15, -0.2, 0.3, 0.4); } }
+        if (d.kind === 0) {
+          ctx.save(); ctx.clip();
+          const sheen = ctx.createLinearGradient(0,-d.r,0,d.r);
+          sheen.addColorStop(0,'#101a2880'); sheen.addColorStop(.7,'#faffff30');
+          sheen.addColorStop(1,'#28374366'); ctx.fillStyle=sheen;ctx.fill();
+          ctx.lineWidth=.055;ctx.strokeStyle='#798590';ctx.stroke();
+          ctx.fillStyle='#39455288';ctx.fillRect(-d.r,-.04,d.r*2,.04);
+          if (d.win) {
+            ctx.fillStyle='#95a1aa';ctx.fillRect(-.18,-.23,.36,.46);
+            ctx.fillStyle='#1a2531';ctx.fillRect(-.15,-.2,.3,.4);
+          }
+          ctx.restore();
+        }
       } else if (d.kind === 2) { ctx.fillStyle = d.col; ctx.fillRect(-0.2, -0.1, 0.13, 0.62); ctx.fillRect(-0.2, -0.1, 0.5, 0.16); ctx.fillStyle = '#d9dde2'; ctx.fillRect(-0.2, 0.42, 0.13, 0.1); }
       else { ctx.fillStyle = d.col; ctx.fillRect(-0.28, -0.18, 0.56, 0.36); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-0.28, -0.02, 0.56, 0.04); }
     }
@@ -217,15 +245,26 @@ export class Renderer {
           if (wet && a === null) a = x;
           if ((!wet || x + step > xr + step) && a !== null) {
             const x0 = X(a - step), x1 = X(wet ? x : x), wg = ctx.createLinearGradient(0, wy, 0, wy + 30 * V.z);
-            const c = env.tod === 2 ? '8,20,44' : env.tod === 1 ? '70,60,110' : '32,104,168';
-            wg.addColorStop(0, `rgba(${c},0.62)`); wg.addColorStop(1, `rgba(${c},0.93)`);
+            const c = env.tod === 2 ? '8,20,44' : env.tod === 1 ? '70,60,110' : '20,89,153';
+            wg.addColorStop(0, `rgba(${c},0.48)`);
+            wg.addColorStop(.16, `rgba(${c},0.79)`); wg.addColorStop(1, `rgba(${c},0.93)`);
             ctx.fillStyle = wg; ctx.fillRect(x0, wy, x1 - x0, H - wy);
-            ctx.fillStyle = 'rgba(255,255,255,0.35)';
-            for (let k = Math.floor((a - step) / 9); k * 9 < x; k++) { const wx = k * 9 + Math.sin(env.time * 0.8 + k) * 2; if (wx > a - step && wx < x - 4) ctx.fillRect(X(wx), wy + (k % 3) * 0.25 * V.z, 3.5 * V.z, Math.max(1, 0.08 * V.z)); }
+            ctx.fillStyle = 'rgba(200,237,255,0.48)';
+            ctx.fillRect(x0,wy,x1-x0,1);
+            for (let k = Math.floor((a - step) / 9); k * 9 < x; k++) { const wx = k * 9 + Math.sin(env.time * 0.8 + k) * 2; if (wx > a - step && wx < x - 4) ctx.fillRect(X(wx), wy + (1 + Math.abs(k % 3)) * 0.25 * V.z, 3.5 * V.z, Math.max(1, 0.08 * V.z)); }
             a = null;
           }
         }
       } }
+    if (fx.enabled) for (const f of fx.foam) {
+      const t=f.life/f.max, x=X(f.x), width=f.size*V.z*(1.5-t*.6);
+      if(x < -width || x>W+width || world.height(f.x)>0) continue;
+      ctx.fillStyle = `rgba(215,245,255,${.52*t})`;
+      ctx.beginPath();
+      ctx.ellipse(x,Y(0)+1,width,Math.max(1,width*.08*t),0,0,Math.PI*2);
+      ctx.fill();
+      ctx.fillRect(x-width*.48,Y(0)+width*.14,width*.6,1);
+    }
     // ---- soft particles
     const P = fx.p, spr = this.spr;
     for (let i = 0; i < P.length; i++) {
@@ -237,7 +276,7 @@ export class Renderer {
       if (k === 0) { ctx.globalAlpha = q.a * Math.min(1, t * 1.6) * Math.min(1, (1 - t) * 8 + 0.2); ctx.drawImage(spr.smoke[q.c < 0.25 ? 0 : q.c < 0.75 ? 1 : 2], x - r, y - r, r * 2, r * 2); }
       else if (k === 4) { ctx.globalAlpha = q.a * t; ctx.drawImage(spr.dust[q.c], x - r, y - r, r * 2, r * 2); }
       else if (k === 3) { ctx.globalAlpha = 1; ctx.fillStyle = DIRTC[q.c]; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s); }
-      else { ctx.globalAlpha = 0.8; ctx.fillStyle = '#d6ebff'; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s * 1.4); }
+      else { ctx.globalAlpha = .8*t; ctx.fillStyle = '#e0f5ff'; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s * 1.4); }
     }
     ctx.globalAlpha = 1;
     cloudPass(true);
@@ -246,20 +285,32 @@ export class Renderer {
     ctx.globalCompositeOperation = 'lighter';
     for (let i = 0; i < P.length; i++) {
       const q = P[i];
+      if (q.y < 0 && world.height(q.x) < 0) continue;
       if (q.k === 1) {
         const x = X(q.x), y = Y(q.y), r = Math.max(1.5, q.size * V.z), t = q.life / q.max;
         if (x < -r || x > W + r || y < -r || y > H + r) continue;
-        ctx.globalAlpha = Math.min(1, t * 2.2) * 0.42;
+        ctx.globalAlpha = Math.min(1, t * 2.2) * 0.22;
         ctx.drawImage(spr.fire[t > 0.62 ? 2 : t > 0.3 ? 1 : 0], x - r, y - r, r * 2, r * 2);
       } else if (q.k === 2) {
         const x = X(q.x), y = Y(q.y);
-        ctx.globalAlpha = Math.min(1, q.life * 4); ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = Math.max(1, 0.07 * V.z);
-        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - q.vx * 0.035 * V.z, y + q.vy * 0.035 * V.z); ctx.stroke();
+        ctx.globalAlpha = .58*Math.min(1, q.life * 4); ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = Math.max(1, 0.07 * V.z);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - q.vx * 0.018 * V.z, y + q.vy * 0.018 * V.z); ctx.stroke();
       }
     }
     ctx.globalAlpha = 1;
     // fire light on the scene
-    if (fx.enabled && fx.fireLevel > 0 && ac) { const x = X(ac.cx), y = Y(ac.cy), r = (20 + Math.min(40, fx.fireLevel * 3)) * V.z, fg = ctx.createRadialGradient(x, y, 0, x, y, r); const a = (0.05 + night * 0.12) * Math.min(1, fx.fireLevel / 6) * (0.85 + Math.random() * 0.3); fg.addColorStop(0, `rgba(255,140,50,${a})`); fg.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = fg; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
+    if (fx.enabled) {
+      const illuminate = (x,y,size) => {
+        const r = size * V.z, px = X(x), py = Y(y);
+        if (px < -r || px > W+r || py < -r || py > H+r) return;
+        const glow = ctx.createRadialGradient(px,py,0,px,py,r);
+        glow.addColorStop(0, `rgba(255,116,32,${.07+night*.14})`);
+        glow.addColorStop(1,'rgba(255,88,12,0)');
+        ctx.fillStyle=glow; ctx.fillRect(px-r,py-r,r*2,r*2);
+      };
+      for (const n of ac.fires) illuminate(n.x,n.y,4*n.fire.size);
+      for (const f of fx.gfires) illuminate(f.x,world.height(f.x),7*f.size);
+    }
     for (const r of fx.rings) { ctx.strokeStyle = `rgba(255,235,200,${r.a * 0.5})`; ctx.lineWidth = Math.max(1, 0.5 * V.z); ctx.beginPath(); ctx.arc(X(r.x), Y(r.y), r.r * V.z, 0, 6.2832); ctx.stroke(); }
     // airfield lighting
     const la = 0.35 + night * 0.65, lr = Math.max(2.5, Math.min(4,0.155 * V.z)) * (1 + night);
@@ -341,6 +392,71 @@ export class Renderer {
       case 'light': { ctx.fillStyle = dk ? '#2a313b' : '#f1f3f5'; ctx.beginPath(); ctx.moveTo(x0 - w * 0.15, yb + 2); ctx.lineTo(x0 + w * 0.15, yt + h * 0.14); ctx.lineTo(x1 - w * 0.15, yt + h * 0.14); ctx.lineTo(x1 + w * 0.15, yb + 2); ctx.fill(); ctx.fillStyle = '#c63d2f'; ctx.fillRect(x0, yt + h * 0.4, w, h * 0.14); ctx.fillRect(x0 - w * 0.1, yt + h * 0.72, w * 1.2, h * 0.14); ctx.fillStyle = '#26313c'; ctx.fillRect(x0, yt + h * 0.02, w, h * 0.12); ctx.fillStyle = '#c63d2f'; ctx.beginPath(); ctx.moveTo(x0 - 1, yt + h * 0.02); ctx.lineTo(cx, yt - h * 0.05); ctx.lineTo(x1 + 1, yt + h * 0.02); ctx.fill(); break; }
     }
     if (o.fall) ctx.restore();
+  }
+
+  // Project intact members separately so torn sections cast distinct shadows.
+  // Stroke one path per layer to avoid double-darkening overlapping members.
+  shadows(ctx,ac,X,Y,z,tod) {
+    const world = this.world;
+    const slope = [.33,1.1,0][tod];
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const contact of [false,true]) {
+      if (!contact && tod === 2) continue;
+      const limit = contact ? 1.2 : 90;
+      ctx.beginPath();
+      for (const n of ac.nodes) {
+        const height = n.y - world.height(n.x) - n.r;
+        if (n.stowed || height > limit || height < -.5) { n.shadowX = null; continue; }
+        const x = n.x - (contact ? 0 : slope*height);
+        if (world.height(x)<0) { n.shadowX=null; continue; }
+        n.shadowX = X(x); n.shadowY = Y(world.height(x))+1;
+        ctx.moveTo(n.shadowX-n.r*z,n.shadowY);
+        ctx.lineTo(n.shadowX+n.r*z,n.shadowY);
+      }
+      for (const b of ac.sim.beams) {
+        if (b.broken || b.a.shadowX == null || b.b.shadowX == null) continue;
+        ctx.moveTo(b.a.shadowX,b.a.shadowY); ctx.lineTo(b.b.shadowX,b.b.shadowY);
+      }
+      for (const d of this.fx.debris) {
+        if (d.kind===1 || d.rest===2) continue;
+        const h = d.y-world.height(d.x);
+        if (h>limit || h<0) continue;
+        const x = d.x - (contact ? 0 : h*slope);
+        if (world.height(x)<0) continue;
+        ctx.moveTo(X(x-d.r),Y(world.height(x-d.r))+1);
+        ctx.lineTo(X(x+d.r),Y(world.height(x+d.r))+1);
+      }
+      const fade = contact ? 1 : clamp(1-ac.agl/limit,.08,1);
+      ctx.strokeStyle = `rgba(8,14,22,${(contact ? .45 : .23)*fade})`;
+      ctx.lineWidth = Math.max(1.6,z*(contact ? .13 : .32));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // A compact locator for debris scattered beyond the current camera view.
+  wreckMap(c,w,h,ac,cam) {
+    c.clearRect(0,0,w,h);
+    const points = ac.nodes.concat(this.fx.debris.filter(d=>d.kind!==1));
+    const left = Math.min(...points.map(n=>n.x),ac.strike?.x ?? ac.cx)-8;
+    const right = Math.max(...points.map(n=>n.x),ac.cx)+8;
+    const px = x => (x-left)*w/(right-left);
+    const span = this.W/cam.z;
+    c.fillStyle='#ffffff1c';
+    c.fillRect(px(cam.x-span/2),0,px(span)-px(0),h);
+    c.fillStyle='#687375'; c.fillRect(0,h*.7,w,1);
+    for (const n of points) {
+      const size=n.comp===ac.mainComp?10:5;
+      c.fillStyle=n.fire?'#ff743a':n.comp===ac.mainComp?'#ebedea':'#87969e';
+      c.fillRect(px(n.x),h*.7-size,2,size);
+    }
+    if(ac.strike){
+      const x=px(ac.strike.x);
+      c.fillStyle='#ffb943';c.fillRect(x,2,2,h-4);
+    }
+    c.strokeStyle='#fff';c.strokeRect(px(cam.x-span/2),.5,px(span)-px(0),h-1);
+    return {left,right};
   }
 
   pfd(c, w, h, ac) {

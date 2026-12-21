@@ -24,3 +24,11 @@ Choose **Menu → Impact test → Start flight** for a steep descent onto ALFA. 
 The model runs six structural substeps per 10 ms control update. Collision velocity changes load local joints, compression shortens members permanently, and fractured edges release their triangle constraints. This is a stylized 2D model. It cannot simulate out-of-plane rotation or predict real aircraft crash outcomes.
 
 Run `node tests/flight.mjs` with Node 22.12+ to check takeoffs, touchdowns, steep impacts and gear cycling. Barlow Condensed is distributed under the [SIL Open Font License](fonts/OFL.txt).
+
+## Water and wreckage
+
+Under **Menu → Start**, try **Ditching** for a shallow water entry or **Water impact** for a steep descent. Use **Start flight** to apply the selection. The water readout gives horizontal speed and distance travelled from first contact. For a lower-drag approach, keep retractable landing gear up. The Finch has fixed gear.
+
+After a ground crash, drag the scene or pinch to zoom. Once the wreck settles, tap or drag the strip in the cockpit report to jump along the debris field. Amber marks initial contact, white marks the main wreck and the outlined area shows the camera view. **Center** returns to the largest section.
+
+See [the realism audit](AUDIT.md) for the scenarios, changes and model limitations.

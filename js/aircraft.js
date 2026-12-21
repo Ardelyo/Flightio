@@ -223,6 +223,19 @@ function build(sim, S, wx, gx) {
   for (const n of P.nodes) if (n.axn) { const l = Math.hypot(n.axn.x - n.x, n.axn.y - n.y); n.axc = (n.axn.x - n.x) / l; n.axs = (n.axn.y - n.y) / l; }
   P.mass = 0; P.cgx = 0; P.cgy = 0;
   for (const n of P.nodes) { P.mass += n.m; P.cgx += n.x * n.m; P.cgy += n.y * n.m; }
+  // Lumped hydrodynamic areas for a side projection. Distribute the hull
+  // footprint over its keel, narrowing towards the nose and tail.
+  for (const n of P.nodes) {
+    const hull = n.tag === 'fus', keel = hull && grid[0].includes(n);
+    const depth = hull ? R : Math.max(n.r*2, R*.35);
+    const area = keel ? S.ds*2*R*clamp(-n.ly/R,.12,1) : n.m/1000/depth;
+    n.draft = depth;
+    n.waterArea = area;
+    n.keel = keel;
+    n.volume = keel ? area*R*.42 : n.m/1000*(hull ? .9 : n.tag==='wing' ? 1.4 : .35);
+    n.waterCd = n.wheel ? .48 : n.tag==='eng' ? .10 : hull ? .008 : .018;
+    n.planeLift = keel ? .024 : n.tag==='wing' ? .012 : 0;
+  }
   P.cgx /= P.mass; P.cgy /= P.mass;
   P.acx = 0;
   for (const w of P.wings) w.nodes.forEach((n, k) => { P.acx += n.x * w.wt[k] * 0.5; });
@@ -249,7 +262,7 @@ export class Aircraft {
     this.stick = 0; this.trim = 0; this.flap = 0; this.gearPos = 1; this.elev = 0; this.omegaF = 0;
     this.wind = { x: 0, y: 0 };
     this.V = 0; this.ias = 0; this.alpha = 0; this.pitch = 0; this.alt = 0; this.agl = 0; this.vs = 0; this.gN = 1; this.gTot = 1;
-    this.fires = []; this.spill = 0; this.dead = false; this.deadT = 0; this.airborne = false; this.airT = 0;
+    this.fires = []; this.spills = []; this.ditched = false; this.bellyTime = 0; this.settledTime = 0; this.dead = false; this.deadT = 0; this.airborne = false; this.airT = 0;
     this.stall = false; this.aeroOK = true; this.assist = true; this.unlimitedFuel = false;
     this.stats = { maxImpact: 0, maxG: 1, breaks: 0, touchdown: 0, impactIas: 0 };
     this.msgs = []; this.spoil = 0; this.overG = 0; this.t = 0; this.shedBudget = 0; this.fireT = 0;
@@ -262,11 +275,11 @@ export class Aircraft {
     let pitch = 0, V = 0, e = 0;
     if (air) {
       V = o.speed;
-      const t = this.trimFor(V, o.alt + gy, o.flaps || 0);
+      const t = this.trimFor(V, o.alt + Math.max(0, gy), o.flaps || 0);
       pitch = t.alpha + (o.gamma || 0); e = t.e;
     }
     if (air && !S.gear.fixed && !o.gearDown) for (const g of this.gears) g.wheel.y = g.upY;
-    const cp = Math.cos(pitch), sp = Math.sin(pitch), oy = air ? gy + o.alt : gy - yg + 0.01;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch), oy = air ? Math.max(0, gy) + o.alt : gy - yg + 0.01;
     const gam = o.gamma || 0;
     for (const n of this.nodes) {
       const lx = n.x - this.cgx, ly = n.y - (air ? this.cgy : 0);
@@ -296,7 +309,7 @@ export class Aircraft {
     const S = this.spec, A = this.boxA, B = this.boxB, wx = this.wind.x, wy = this.wind.y;
     const rho = 1.225 * Math.exp(-Math.max(0, A.y) / 8500), hr = 0.5 * rho;
     for (const n of this.nodes) {
-      if (n.aero || !n.cdn || n.stowed) continue;
+      if (n.sleeping || n.aero || !n.cdn || n.stowed) continue;
       const rx = n.vx - wx, ry = n.vy - wy, o = n.axn;
       if (!o || o.comp !== n.comp) { const k = -hr * n.cdn * Math.hypot(rx, ry); n.fx += k * rx; n.fy += k * ry; continue; }
       let ax = o.x - n.x, ay = o.y - n.y;
@@ -315,14 +328,14 @@ export class Aircraft {
     const alpha = Math.atan2(-(rvx * ux + rvy * uy), rvx * fx + rvy * fy);
     this.V = V; this.alpha = alpha; this.rho = rho; this.fwd = fx; this.fwdY = fy;
     const sas = this.assist ? clamp(-this.omegaF * 1.6, -0.45, 0.45) : 0;
-    let cmd = this.stick * 0.75 + this.trim;
+    let cmd = this.dead ? 0 : this.stick * 0.75 + this.trim;
     if (this.assist) {
       // soft stall protection: fade out nose-up authority near the critical angle
       const m = (S.wing.as - 0.025 - alpha) / 0.07;
       if (m < 1 && cmd > 0 && V > 12) cmd = Math.max(cmd * Math.max(m, 0), m < 0 ? Math.max(-0.35, m * 0.5) : 0);
     }
-    const e = this.elev = clamp(cmd + sas, -1, 1);
-    if (this.aeroOK && V > 0.5) {
+    const e = this.elev = this.dead ? 0 : clamp(cmd + sas, -1, 1);
+    if (this.aeroOK && !this.dead && V > 0.5) {
       const W = S.wing, F = S.flap, q = hr * V * V;
       const st = 1 / (1 + Math.exp(-(Math.abs(alpha) - (W.as - this.flap * 0.008)) / 0.028));
       const brk = this.spoil;
@@ -357,7 +370,7 @@ export class Aircraft {
       }
     }
     for (const en of this.engines) {
-      if (!en.T) continue;
+      if (!en.T || !en.alive || this.dead) continue;
       if (en.type === 'pod') {
         const q = en.nodes; let ax = q[1].x - q[0].x, ay = q[1].y - q[0].y;
         const l = Math.hypot(ax, ay) || 1; ax *= en.T / (4 * l); ay *= en.T / (4 * l);
@@ -392,31 +405,47 @@ export class Aircraft {
 
   addFire(n, life, size) {
     if (n.fire) { n.fire.life = Math.max(n.fire.life, n.fire.t + life); n.fire.size = Math.max(n.fire.size, size); return; }
-    if (this.fires.length > 15) return;
+    if (this.fires.length > 15 || n.wet) return;
     n.fire = { t: 0, life, size, sp: rnd(0.3) };
     this.fires.push(n);
   }
 
-  ruptureTank(w, x, y, force) {
+  ruptureTank(w, x, y) {
     if (w.leak >= 2 || this.fuel <= 1) return;
     w.leak = 2;
-    const share = this.fuel * 0.45, n = w.nodes[0], sp = Math.hypot(n.vx, n.vy);
-    this.spill += share; this.fuel -= share * 0.8;
-    if (sp > 16 || force || this.fires.length) {
-      const pw = clamp(Math.cbrt(share) / 9, 0.45, 2.6);
-      this.fx.explosion(x, y, pw, n.vx * 0.6, n.vy * 0.6);
-      for (const m of this.nodes) {
-        const d = Math.hypot(m.x - x, m.y - y);
-        if (d < 5 + pw * 6 && Math.random() < 0.75) this.addFire(m, rnd(12, 40) * pw, rnd(0.6, 1.3) * Math.min(1.6, pw));
+    const mass = this.fuel * .45;
+    this.fuel -= mass;
+    this.spills.push({ source: w.nodes[0], mass, age: 0, x, y });
+    this.say('FUEL LEAK', 'warn');
+  }
+
+  // A torn tank is a leak. Ignition needs nearby heat or a hard scrape.
+  updateSpills(dt) {
+    for (let i = this.spills.length - 1; i >= 0; i--) {
+      const pool = this.spills[i], n = pool.source;
+      pool.age += dt;
+      if (n.wet || pool.age > 8) { this.spills.splice(i,1); continue; }
+      const radius = 1.5 + this.spec.R;
+      const nearby = m => Math.hypot(m.x-n.x,m.y-n.y) < radius;
+      const spark = this.nodes.find(m => m.contact && !m.wheel &&
+        (m.surf === 0 || m.surf === 3) && Math.abs(m.slip) > 18 && nearby(m));
+      if (!spark && !this.fires.some(nearby)) continue;
+      const power = clamp(Math.cbrt(pool.mass) / 13, .35, 1.35);
+      this.addFire(n, 12 + power*18, power);
+      if (spark) {
+        this.fx.groundFire(spark.x, 8 + power*14, power);
+        this.addFire(spark, 8 + power*8, power);
       }
-      if (y - this.world.height(x) < 8) this.fx.groundFire(x, 25 + 30 * pw, pw);
-      this.exploded = true;
-    } else this.say('FUEL LEAK', 'warn');
+      // Flash fire without the radial impulse of the cargo blast.
+      for (let j=0; j<12; j++) this.fx.fire(n.x,n.y,n.vx*.5+rnd(-4,4),
+        rnd(2,9),power*rnd(1,3),rnd(.25,.7));
+      this.spills.splice(i,1);
+    }
   }
 
   killEngine(en, fire) {
-    if (en.alive) { en.alive = false; this.say('ENGINE FAILURE', 'bad'); }
-    if (fire && this.fuel > 0) { en.fire = 1; this.addFire(en.nodes[0], rnd(15, 35), 0.9); this.addFire(en.nodes[en.nodes.length - 1], rnd(10, 30), 0.8); }
+    if (en.alive) { en.alive = false; en.T = 0; this.say('ENGINE FAILURE', 'bad'); }
+    if (fire && !en.nodes[0].wet && this.fuel > 0) { en.fire = 1; this.addFire(en.nodes[0], rnd(15, 35), 0.9); this.addFire(en.nodes[en.nodes.length - 1], rnd(10, 30), 0.8); }
   }
 
   fail(kind) {
@@ -429,6 +458,7 @@ export class Aircraft {
       for (const c of this.cells) if (c.kind === 'fus' && c.i === i) for (const bm of c.beams) this.sim.breakBeam(bm, 30);
     } else if (kind === 'gear') { this.gearJam = true; this.say('GEAR JAMMED', 'warn'); }
     else if (kind === 'bomb') {
+      this.exploded = true;
       const c = this.cockpit, n = this.boxA;
       this.fx.explosion(n.x, n.y, 1.6, n.vx * 0.7, n.vy * 0.7);
       for (const m of this.nodes) { const d = Math.hypot(m.x - n.x, m.y - n.y); if (d < 7) this.addFire(m, rnd(10, 30), 1); }
@@ -449,16 +479,17 @@ export class Aircraft {
       this.aeroOK = this.boxB.comp === mc;
       for (const w of this.wings) {
         w.on = false;
-        w.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && w.nodes[0].comp === mc; w.ok[k] = ok; n.aero = ok; if (ok) w.on = true; });
+        w.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && w.nodes[0].comp === mc; w.ok[k] = ok; n.aero = ok && !this.dead; if (ok) w.on = true; });
       }
       for (const s of this.stabs) {
         s.on = false;
-        s.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && s.nodes[0].comp === mc && this.tailA.comp === mc; s.ok[k] = ok; n.aero = ok; if (ok) s.on = true; });
+        s.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && s.nodes[0].comp === mc && this.tailA.comp === mc; s.ok[k] = ok; n.aero = ok && !this.dead; if (ok) s.on = true; });
       }
-      for (const en of this.engines) if (en.alive && en.nodes[0].comp !== mc) this.killEngine(en, Math.random() < 0.5);
+      for (const en of this.engines) if (en.alive && en.nodes.some(n=>n.comp !== mc)) this.killEngine(en, false);
     }
     let cx = 0, cy = 0, vx = 0, vy = 0, m = 0;
     for (const n of this.nodes) if (n.comp === this.mainComp) { cx += n.x * n.m; cy += n.y * n.m; vx += n.vx * n.m; vy += n.vy * n.m; m += n.m; }
+    this.mainMass = m;
     this.cx = cx / m; this.cy = cy / m; this.cvx = vx / m; this.cvy = vy / m;
   }
 
@@ -471,9 +502,42 @@ export class Aircraft {
     this.trim = clamp(this.trim + c.stick * 0.28 * dt, -0.75, 0.75);
     this.flap += clamp(c.flaps - this.flap, -dt * 0.5, dt * 0.5);
     let wow = false;
-    for (const g of this.gears) if (g.wheel.contact && !g.broken) wow = true;
-    const onGround = wow || this.nodes.some(n => n.contact === 1 && n.comp === this.mainComp);
-    if (!S.gear.fixed && !this.gearJam) {
+    for (const g of this.gears) if (g.wheel.contact && !g.broken && g.wheel.comp === this.mainComp) wow = true;
+    const hullContact = this.nodes.some(n => !n.wheel && n.contact && n.comp === this.mainComp);
+    const water = this.nodes.some(n => n.wet && n.tag === 'fus' && n.comp === this.mainComp);
+    const onGround = wow || hullContact || water;
+    this.bellyTime = hullContact ? this.bellyTime + dt : 0;
+    // Momentary contact can skip back out. Commit to ditching only after
+    // sustained hull immersion, or a severe vertical strike.
+    this.wetTime = water ? (this.wetTime || 0)+dt : 0;
+    if (water && (this.wetTime > .16 || this.cvy < -10)) this.ditched = true;
+    const immersed = this.nodes.some(n => n.wet && n.comp===this.mainComp);
+    if (immersed && !this.waterEntry) {
+      this.waterEntry = {x:this.cx, speed:Math.abs(this.cvx), sink:Math.max(0,-this.cvy), time:this.t};
+    }
+    if (this.waterEntry && !immersed && !this.ditched) this.waterEntry = null;
+    if (immersed && this.waterEntry) {
+      const entry = this.waterEntry;
+      entry.travel = Math.abs(this.cx-entry.x);
+      entry.hard = entry.hard || entry.sink>8 || this.stats.breaks>4 || Math.abs(this.pitch)>1;
+      if (fx.enabled && this.t >= (this.wakeAt || 0) && Math.abs(this.cvx)>2) {
+        this.wakeAt = this.t+.04;
+        let bow = null, stern = null;
+        for (const n of this.nodes) {
+          if (!n.wet || n.comp!==this.mainComp || n.y < -this.spec.R*1.8) continue;
+          if (!bow || (n.x-bow.x)*this.cvx>0) bow=n;
+          if (!stern || (n.x-stern.x)*this.cvx<0) stern=n;
+        }
+        if (bow) fx.wake(bow.x,stern.x,this.cvx,this.spec.R);
+      }
+    }
+    if (onGround && this.airborne && !this.strike) {
+      const first = this.nodes.find(n => n.comp === this.mainComp && (n.contact || n.wet));
+      this.strike = { x:first?.x ?? this.cx, time:this.t, ias:this.ias, vs:this.vs };
+      if (this.dead) this.stats.impactIas = this.ias;
+    }
+    if (this.airT > 2 && !onGround && !this.dead) this.strike = null;
+    if (!this.dead && !S.gear.fixed && !this.gearJam) {
       const want = (c.gear || wow) ? 1 : 0;
       if (want !== this.gearPos) { this.gearPos = clamp(this.gearPos + Math.sign(want - this.gearPos) * dt * 0.28, 0, 1); this.applyGear(); }
     }
@@ -484,7 +548,7 @@ export class Aircraft {
     const E = S.engine, rr = (this.rho || 1.2) / 1.225;
     let burn = 0;
     for (const en of this.engines) {
-      const on = c.engine && en.alive && this.fuel > 0;
+      const on = !this.dead && c.engine && en.alive && this.fuel > 0;
       const rev = on && E.reverse && wow && this.cvx > 8 && c.brake > 0.5 && c.throttle < 0.15;
       en.rev += ((rev ? 1 : 0) - en.rev) * Math.min(1, dt * 1.5) || 0;
       if (!(en.rev >= 0)) en.rev = 0;
@@ -496,13 +560,14 @@ export class Aircraft {
       else T = E.T * f * Math.pow(rr, 0.75) * (1 - 0.3 * Math.min(1, this.V / 320));
       if (!on) T *= 0.2 * (en.alive ? 1 : 0);
       if (en.rev > 0.05) T *= 1 - 1.45 * en.rev;
-      en.T = T;
+      en.T = this.dead ? 0 : T;
       en.spin += en.n * dt * (E.type === 'prop' ? 42 : 30);
       if (on) burn += E.type === 'prop' ? E.burn * (0.15 + 0.85 * f) : Math.abs(T) * E.burn + E.T * E.burn * 0.03;
       if (en.fire > 0 && !en.nodes[0].fire) en.fire = 0;
     }
     if (!this.unlimitedFuel) this.fuel = Math.max(0, this.fuel - burn * dt);
     if (Math.abs(this.fuel - this._fuelM) > S.mass.fuelMax * 0.005) {
+      this.totalMass += this.fuel - this._fuelM;
       this._fuelM = this.fuel;
       for (const w of this.wings) for (let k = 0; k < 4; k++) { const n = w.nodes[k]; n.m = n.dry + this.fuel / 8; n.w = 1 / n.m; }
     }
@@ -511,62 +576,83 @@ export class Aircraft {
     for (const ev of sim.events) {
       if (ev.type === 'break') this.onBreak(ev);
       else if (ev.type === 'hit') this.onHit(ev);
-      else if (ev.type === 'splash') { fx.splash(ev.n.x, 0, ev.sp, ev.n.vx); if (ev.sp > 20) fx.shake(Math.min(1, ev.sp / 60)); for (const en of this.engines) if (en.alive && en.nodes.includes(ev.n)) this.killEngine(en, false); }
+      else if (ev.type === 'splash') {
+        if (this.t >= (this.sprayAt || 0)) {
+          this.sprayAt = this.t+.075;
+          fx.splash(ev.n.x,0,Math.min(65,ev.entry*1.6+ev.sp*.13),ev.n.vx);
+          if (ev.entry > 4) fx.shake(Math.min(1,ev.entry/24));
+        }
+        for (const en of this.engines) if (en.alive && en.nodes.includes(ev.n)) this.killEngine(en,false);
+      }
       else if (ev.type === 'obst') { fx.obstHit(ev.o, ev.n, ev.sp); this.stats.maxImpact = Math.max(this.stats.maxImpact, ev.sp * 0.3); }
       else if (ev.type === 'obstGone') fx.obstFall(ev.o, ev.n);
     }
     sim.events.length = 0;
     this.refresh();
     this.updateCells(dt);
+    this.updateSpills(dt);
     this.updateFires(dt);
     // --- flight data
     const A = this.boxA, B = this.boxB;
     this.pitch = Math.atan2(B.y - A.y, B.x - A.x);
-    this.alt = this.cy; this.agl = Math.max(0, A.y - Math.max(0, W.height(A.x)) - S.R - S.gear.len * 0.0);
-    this.vs = this.cvy; this.ias = this.V * Math.sqrt((this.rho || 1.2) / 1.225);
+    this.alt = this.cy; this.agl = Math.max(0, this.cy - Math.max(0,W.height(this.cx)) - S.R);
+    this.vs = this.cvy; this.ias = (this.dead ? Math.hypot(this.cvx-this.wind.x,this.cvy-this.wind.y) : this.V) * Math.sqrt((this.rho || 1.2) / 1.225);
     const ax = (this.cvx - this._pv.x) / dt, ay = (this.cvy - this._pv.y) / dt + G;
     this._pv.x = this.cvx; this._pv.y = this.cvy;
     const gt = Math.hypot(ax, ay) / G, gn = (ax * -Math.sin(this.pitch) + ay * Math.cos(this.pitch)) / G;
     this.gN += (gn - this.gN) * Math.min(1, dt * 8); this.gTot += (gt - this.gTot) * Math.min(1, dt * 14);
-    if (this.t > 0.5) this.stats.maxG = Math.max(this.stats.maxG, this.gTot);
+    if (!this.dead || this.deadT < .35) this.stats.maxG = Math.max(this.stats.maxG, this.gTot);
     const wasAir = this.airborne;
     this.airborne = !onGround;
     if (this.airborne) this.airT += dt;
     else {
-      if (wasAir && this.airT > 1.5 && !this.dead) { this.stats.touchdown = this._lastVs; this.touched = true; }
+      if (wasAir && this.airT > 1.5 && Math.abs(this._lastVs)<8 && wow && !hullContact && !water && !this.dead) { this.stats.touchdown = this._lastVs; this.touched = true; }
       this.airT = 0;
     }
     this._lastVs = this.vs;
-    this.stall = this.aeroOK && this.airborne && this.V > 8 && (this.stallF || 0) > 0.25;
+    this.stall = !this.dead && this.aeroOK && this.airborne && this.V > 8 && (this.stallF || 0) > 0.25;
     // --- overstress and flutter
     const intact = this.wings[0].on && this.wings[1].on;
-    if (this.airborne && intact && Math.abs(this.gN) > S.gLimit * 1.3) {
+    if (!this.dead && this.airborne && intact && Math.abs(this.gN) > S.gLimit * 1.3) {
       this.overG += dt;
       if (this.overG > 0.25) {
-        const w = this.wings[Math.random() * 2 | 0];
+        const strain = w => w.attach.reduce((load,b) => load + (b.broken ? 1 : b.damage + Math.abs(b.def)),0);
+        const w = strain(this.wings[0]) > strain(this.wings[1]) ? this.wings[0] : this.wings[1];
         for (const bm of w.attach) sim.breakBeam(bm, 30);
         this.say('STRUCTURAL FAILURE · ' + this.gN.toFixed(1) + ' G', 'bad');
       }
     } else this.overG = Math.max(0, this.overG - dt);
-    if (this.airborne && this.ias > S.vne * 1.1 && Math.random() < dt * (this.ias / S.vne - 1.08) * 6) {
+    if (!this.dead && this.airborne && this.ias > S.vne * 1.1 && Math.random() < dt * (this.ias / S.vne - 1.08) * 6) {
       const s = this.stabs[Math.random() * 2 | 0];
       if (s.on) { for (const bm of s.attach) sim.breakBeam(bm, 30); this.say('FLUTTER · TAILPLANE LOST', 'bad'); }
     }
     // --- prop strike
     for (const en of this.engines) if (en.type === 'prop' && !en.bent && en.n > 0.1) {
       const n = this.nose;
-      if (n.y - W.height(n.x) < E.rad * 0.92 && !(Math.abs(this.pitch) < 0.2 && wow && n.y - W.height(n.x) > E.rad * 0.8)) {
-        en.bent = 1; en.alive = false; this.say('PROP STRIKE', 'bad');
-        for (let i = 0; i < 14; i++) fx.spark(n.x, W.height(n.x) + 0.1, n.vx * 0.5 + rnd(-8, 8), rnd(2, 12), rnd(0.2, 0.6));
+      if (n.y - Math.max(0,W.height(n.x)) < E.rad * 0.92 && !(Math.abs(this.pitch) < 0.2 && wow && n.y - W.height(n.x) > E.rad * 0.8)) {
+        en.bent = 1; en.alive = false; en.T = 0; this.say('PROP STRIKE', 'bad');
+        if (W.height(n.x) < 0) fx.splash(n.x,0,10,n.vx);
+        else for (let i = 0; i < 14; i++) fx.spark(n.x, W.height(n.x) + 0.1, n.vx * 0.5 + rnd(-8, 8), rnd(2, 12), rnd(0.2, 0.6));
       }
     }
     // --- wreck state
     if (!this.dead) {
       const ck = this.cockpit, ckGone = ck.comp !== this.boxA.comp;
-      if (this.exploded || !this.aeroOK || ckGone || this.mainMass < this.totalMass * 0.6 || this.stats.breaks > 14) {
-        this.dead = true; this.stats.impactIas = this._ias1 || this.ias;
+      const crushed = hullContact && (this.stats.maxImpact > 10 || this.gears.some(g=>g.broken));
+      if (this.ditched || crushed || this.bellyTime > .2 || this.exploded || !this.aeroOK || ckGone || this.mainMass < this.totalMass * 0.6 || (!this.wings.some(w=>w.on) && hullContact)) {
+        this.dead = true;
+        c.engine = false; c.throttle = 0;
+        for (const en of this.engines) en.T = 0;
+        for (const n of this.nodes) n.aero = false;
+        this.stats.impactIas = this.strike?.ias ?? this._ias1 ?? this.ias;
       }
     } else this.deadT += dt;
+    if (this.dead) {
+      sim.settle(dt);
+      const settled = this.ditched ? Math.abs(this.cvx) < 1.5 && Math.abs(this.cvy) < 1.5 :
+        sim.groups[this.mainComp].nodes[0].sleeping;
+      this.settledTime = settled ? this.settledTime + dt : 0;
+    }
     this._ias1 = this.ias;
   }
 
@@ -578,13 +664,13 @@ export class Aircraft {
     if (this.shedBudget < 40) { this.shedBudget += 2; fx.frag(ev.x, ev.y, a.vx, a.vy, tag === 'gear' ? 2 : 3, tag === 'gear' ? '#444' : '#cfd4da', 5 + sp * 0.12); }
     if (tag === 'attach') {
       const w = bm.ref;
-      if (w.attach.filter(j => j.broken).length >= 3) this.ruptureTank(w, ev.x, ev.y, false);
+      if (w.attach.filter(j => j.broken).length >= 3) this.ruptureTank(w, ev.x, ev.y);
       else if (!w.leak) w.leak = 1;
     }
-    else if (tag === 'wing') { const w = bm.ref; if (!w.leak) { w.leak = 1; } if (sp > 30 && w.cells[0].beams.filter(j=>j.broken).length >= 2) this.ruptureTank(w, ev.x, ev.y, false); }
+    else if (tag === 'wing') { const w = bm.ref; if (!w.leak) { w.leak = 1; } if (sp > 30 && w.cells[0].beams.filter(j=>j.broken).length >= 2) this.ruptureTank(w, ev.x, ev.y); }
     else if (tag === 'pylon') {
       const e = bm.ref;
-      if (e.pylons.filter(p => p.broken).length >= 2) this.killEngine(e, Math.random() < 0.6);
+      if (e.pylons.filter(p => p.broken).length >= 2) this.killEngine(e, a.contact && sp > 25);
       for (let i = 0; i < 6; i++) fx.spark(ev.x, ev.y, a.vx + rnd(-10, 10), a.vy + rnd(-6, 10), rnd(0.2, 0.7));
     } else if (tag === 'gear') { const g = bm.ref; if (!g.broken) { g.broken = true; g.wheel.stowed = false; this.say('GEAR COLLAPSE', 'bad'); } }
     else if (tag === 'fus' && this.airborne && this.agl > 30 && Math.random() < 0.4) fx.smoke(ev.x, ev.y, a.vx * 0.8, a.vy * 0.8, 1.5, 0.8, 1, 0.5);
@@ -611,10 +697,10 @@ export class Aircraft {
     const hard = ev.surf === 0 || ev.surf === 3 || ev.wall;
     if (hard) {
       if (slip > 6 || sp > 6) {
-        const c = 1 + (k * 4 | 0);
-        for (let i = 0; i < c; i++) fx.spark(n.x, gy, n.vx * rnd(0.3, 0.8) + rnd(-3, 3), rnd(1, 6 + sp * 0.4), rnd(0.25, 0.9));
+        const c = 1 + (k * 1.5 | 0);
+        for (let i = 0; i < c; i++) fx.spark(n.x, gy, n.vx * rnd(0.3, 0.8) + rnd(-3, 3), rnd(1, 6 + sp * 0.4), rnd(0.12, 0.42));
         if (!ev.wall) fx.decal(n.x, 0.8 + slip * 0.02, 'scrape', 0.2 + 0.3 * k);
-        if (this.spill > 0 && Math.random() < 0.06) this.addFire(n, rnd(10, 25), 0.8);
+
       }
       if (ev.surf === 3) fx.dust(n.x, gy, n.vx * 0.2 + rnd(-2, 2), rnd(1, 4), 1.2 + k * 2, 1.2, 2);
     } else if (ev.surf !== 5) {
@@ -624,7 +710,7 @@ export class Aircraft {
       fx.dust(n.x, gy + 0.3, n.vx * 0.25 + rnd(-1, 1), rnd(0.5, 3), 1 + k * 3.5, 1 + k * 1.6, col);
       if (slip > 4 || sp > 4) fx.decal(n.x, 0.9 + slip * 0.025, 'gouge', 0.3 + 0.5 * k);
     }
-    if (n.tag === 'eng' && (sp > 3 || slip > 25)) for (const en of this.engines) if (en.alive && en.nodes.includes(n)) this.killEngine(en, Math.random() < 0.55);
+    if (n.tag === 'eng' && (sp > 3 || slip > 25)) for (const en of this.engines) if (en.alive && en.nodes.includes(n)) this.killEngine(en, sp > 12 && slip > 20);
   }
 
   updateCells(dt) {
@@ -641,9 +727,9 @@ export class Aircraft {
       if (c.n.some(n => n.comp !== c.n[0].comp) || broken >= nb - 2) { c.dead = true; for (const t of c.tris) t.on = false; }
       else if (broken >= 2) for (const t of c.tris) t.on = false;
       // torn skin peels away in the slipstream
-      if (c.skin === 1 && this.V > 50 && Math.random() < dt * 0.25) { this.shed(c, true); c.skin = 2; }
+      if (c.skin === 1 && Math.hypot(c.n[0].vx - this.wind.x,c.n[0].vy - this.wind.y) > 50 && Math.random() < dt * 0.25) { this.shed(c, true); c.skin = 2; }
     }
-    for (const w of this.wings) if (w.leak && this.fuel > 0) {
+    for (const w of this.wings) if (w.leak === 1 && this.fuel > 0) {
       const n = w.nodes[2];
       if (w.leak === 1 && !this.unlimitedFuel) this.fuel = Math.max(0, this.fuel - dt * this.spec.mass.fuelMax * 0.004);
       if (Math.random() < dt * 20) fx.smoke(n.x, n.y, n.vx * 0.7 + rnd(-1, 1), n.vy * 0.7 - 1, 0.5, 0.9, 1, 0.3);
@@ -698,10 +784,10 @@ export class Aircraft {
       const fade = Math.min(1, (f.life - f.t) / 4, f.t * 3 + 0.3), sz = f.size * fade * this.spec.R * 0.55 + 0.3;
       const rate = (22 * scale + 4) * dt;
       if (Math.random() < rate) fx.fire(n.x + rnd(-0.4, 0.4) * sz, n.y + rnd(-0.2, 0.4) * sz, n.vx * 0.85 + this.wind.x * 0.2 + rnd(-1, 1), n.vy * 0.85 + rnd(1.5, 4), sz * rnd(0.8, 1.5), rnd(0.35, 0.8));
-      if (Math.random() < rate * 0.6) fx.smoke(n.x + rnd(-0.5, 0.5), n.y + sz * 0.6, n.vx * 0.6 + this.wind.x * 0.5 + rnd(-1, 1), n.vy * 0.5 + rnd(2, 5), sz * rnd(1.2, 2.2), rnd(2.5, 5.5), rnd(0, 0.18), 0.5);
+      if (Math.random() < rate * 0.6) fx.smoke(n.x + rnd(-0.5, 0.5), n.y + sz * 0.6, n.vx * 0.6 + this.wind.x * 0.5 + rnd(-1, 1), n.vy * 0.5 + rnd(2, 5), sz * rnd(.7, 1.3), rnd(2.5, 5.5), rnd(0, 0.36), 0.25);
       if (spread) {
         const bm = n.links[Math.random() * n.links.length | 0], o = bm.a === n ? bm.b : bm.a;
-        if (!bm.broken && !o.fire && Math.random() < (this.spill > 0 ? 0.1 : 0.03)) this.addFire(o, rnd(8, 30), f.size * rnd(0.6, 1));
+        if (!bm.broken && !o.fire && Math.random() < (this.spills.length ? 0.1 : 0.03)) this.addFire(o, rnd(8, 30), f.size * rnd(0.6, 1));
       }
     }
     if (list.length) for (const c of this.cells) {

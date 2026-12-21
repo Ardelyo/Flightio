@@ -75,12 +75,13 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <canvas id="map" hidden></canvas>
 <div id="strip">
 <button id="bZout" aria-label="Zoom out">−</button><button id="bZin" aria-label="Zoom in">+</button>
-<span id="wind"></span><span id="info"></span>
+<button id="center">CENTER</button><span id="wind"></span><span id="info"></span>
 </div>
 <div id="toasts"></div>
 <div id="result">
-  <div id="resTitle"></div>
+  <div id="resTitle"></div><div id="inspect">Drag to inspect · Pinch to zoom</div>
   <div id="resBody"></div>
+  <canvas hidden id="trail" aria-label="Wreckage positions. Select a location to inspect. Amber marks the first contact."></canvas>
   <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="resMenu">Hangar</button></div>
 </div>
 <div id="deck">
