@@ -1,4 +1,5 @@
 import {Foley} from './foley.js';
+import {alarmTone} from './alarms.js';
 // Synthesised sound: engine, wind, scraping metal, impacts and explosions. No audio files.
 export class Sound {
   constructor() { this.listener={x:0,y:0};this.mix={};this.ctx = null; this.muted = false; }
@@ -49,7 +50,7 @@ export class Sound {
     this.oscF = c.createBiquadFilter(); this.oscF.type = 'lowpass'; this.oscF.frequency.value = 400;
     this.oscG = c.createGain(); this.oscG.gain.value = 0;
     this.osc.connect(this.oscF); this.oscF.connect(this.oscG); this.oscG.connect(this.buses.engine); this.osc.start();
-    this.beep = c.createOscillator(); this.beep.type = 'square'; this.beep.frequency.value = 900;
+    this.beep = c.createOscillator(); this.beep.type = 'square'; this.beep.frequency.value = 520;
     this.beepG = c.createGain(); this.beepG.gain.value = 0; this.beep.connect(this.beepG); this.beepG.connect(this.buses.warnings); this.beep.start();
   }
   // a hidden tab stops the frame loop; stop the sound with it, iOS 'interrupted' included
@@ -65,7 +66,7 @@ export class Sound {
   }
   event(e,rate=1){ if(!this.muted) this.foley?.play(e,this.listener,rate); }
   clear(){ this.foley?.clear();this.setScrape(0); }
-  frame(ac, fireLevel, t,cam,cabin=false) {
+  frame(ac, fireLevel, t,cam,cabin=false,alarm='') {
     if (!this.ctx) return;
     const type = ac.spec.engine.type;
     let n = 0, cnt = 0;
@@ -108,8 +109,13 @@ export class Sound {
     const flame=Math.min(.5,fireLevel*.05*far);
     this.set(this.fireN.g.gain,flame);
     this.set(this.crackle.g.gain,flame*.12*Math.pow(Math.max(0,Math.sin(t*29)*Math.cos(t*19)),3),.018);
-    const warn = ac.stall && !ac.dead ? ((t * 6 % 1) < 0.5 ? 0.05 : 0) : 0;
-    this.set(this.beepG.gain, warn, 0.005);
+    // cockpit warnings keep real time, whatever the slow motion
+    const now=this.ctx.currentTime;
+    if(alarm!==this.alarm){this.alarm=alarm;this.alarmAt=now;}
+    const tone=alarmTone(alarm.split('|')[0],now-this.alarmAt);
+    if(tone.type && this.beep.type!==tone.type) this.beep.type=tone.type;
+    if(tone.f) this.set(this.beep.frequency,tone.f,.004);
+    this.set(this.beepG.gain,tone.g,tone.soft?.09:.004);
   }
   setScrape(k) { if (this.ctx) this.set(this.scr.g.gain, Math.min(0.5, k * 0.5), 0.03); }
 }

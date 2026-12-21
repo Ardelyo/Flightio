@@ -14,8 +14,9 @@ function read(store, key) {
 // Version 1 stored the settings object itself.
 export function migrate(data) {
   if (!data) return null;
-  if (data.v === VERSION && data.cfg && typeof data.cfg === 'object') return { v: VERSION, cfg: data.cfg, best: data.best && typeof data.best === 'object' ? data.best : {} };
-  if (data.v == null) return { v: VERSION, cfg: data, best: {} };
+  if (data.v === VERSION && data.cfg && typeof data.cfg === 'object') return { v: VERSION, cfg: data.cfg, best: data.best && typeof data.best === 'object' ? data.best : {},
+    career: data.career && typeof data.career === 'object' ? data.career : {} };
+  if (data.v == null) return { v: VERSION, cfg: data, best: {}, career: {} };
   return null; // from a newer build: do not guess
 }
 export function load(store = globalThis.localStorage) {
@@ -24,11 +25,11 @@ export function load(store = globalThis.localStorage) {
     data = migrate(read(store, KEY));
     if (!data) { data = migrate(read(store, BACKUP)); recovered = !!data && !!store.getItem(KEY); }
   } catch { /* storage blocked */ }
-  return { ...(data || { v: VERSION, cfg: {}, best: {} }), recovered };
+  return { ...(data || { v: VERSION, cfg: {}, best: {}, career: {} }), recovered };
 }
 export function store(data, storage = globalThis.localStorage) {
   try {
-    const text = JSON.stringify({ v: VERSION, cfg: data.cfg, best: data.best });
+    const text = JSON.stringify({ v: VERSION, cfg: data.cfg, best: data.best, career: data.career });
     // keep the previous good copy until the new one is written and reads back
     const prev = storage.getItem(KEY);
     if (prev && migrate(read(storage, KEY))) storage.setItem(BACKUP, prev);

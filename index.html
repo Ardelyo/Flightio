@@ -55,35 +55,37 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
 <link rel="stylesheet" href="cockpit.css?v=9b6bde58">
-<link rel="stylesheet" href="deck.css?v=0453bbd7">
+<link rel="stylesheet" href="deck.css?v=d5bcc9ea">
 <script type="importmap" id="versions">
 {
  "imports": {
   "./js/acdraw.js": "./js/acdraw.js?v=ed6d2603",
+  "./js/aftermath.js": "./js/aftermath.js?v=52bef662",
   "./js/aircraft.js": "./js/aircraft.js?v=47b78178",
   "./js/airlift.js": "./js/airlift.js?v=9c38b8ef",
-  "./js/audio.js": "./js/audio.js?v=b6839381",
+  "./js/alarms.js": "./js/alarms.js?v=3b40c920",
+  "./js/audio.js": "./js/audio.js?v=cba8c759",
   "./js/blackbox.js": "./js/blackbox.js?v=7c6b2e46",
   "./js/cabin.js": "./js/cabin.js?v=5ebbe90c",
-  "./js/career.js": "./js/career.js?v=a6fcd421",
+  "./js/career.js": "./js/career.js?v=2089d4de",
   "./js/dolls.js": "./js/dolls.js?v=bf34bfbe",
   "./js/events.js": "./js/events.js?v=9ce83111",
   "./js/foley.js": "./js/foley.js?v=c2bdaa6a",
-  "./js/fx.js": "./js/fx.js?v=6dc2c9a5",
-  "./js/main.js": "./js/main.js?v=05cfc90b",
-  "./js/modes.js": "./js/modes.js?v=e1122774",
+  "./js/fx.js": "./js/fx.js?v=e214f451",
+  "./js/main.js": "./js/main.js?v=9df637f9",
+  "./js/modes.js": "./js/modes.js?v=f433871a",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=d0c3c48c",
   "./js/people.js": "./js/people.js?v=1c936b1d",
   "./js/physics.js": "./js/physics.js?v=99957a7c",
   "./js/recorder.js": "./js/recorder.js?v=810a2d08",
-  "./js/render.js": "./js/render.js?v=6767b4ed",
+  "./js/render.js": "./js/render.js?v=9004e6d1",
   "./js/routes.js": "./js/routes.js?v=a8c9a3c7",
-  "./js/save.js": "./js/save.js?v=942e1335",
+  "./js/save.js": "./js/save.js?v=68f38537",
   "./js/scenery.js": "./js/scenery.js?v=7b793250",
   "./js/structures.js": "./js/structures.js?v=0a7f19bd",
   "./js/util.js": "./js/util.js?v=4d777d61",
-  "./js/world.js": "./js/world.js?v=fc4b7db0"
+  "./js/world.js": "./js/world.js?v=b57f7c47"
  }
 }
 </script>
@@ -103,12 +105,12 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   <div id="resTitle"></div><div id="inspect">Drag to inspect · Pinch to zoom</div>
   <div id="resBody"></div>
   <canvas hidden id="trail" aria-label="Wreckage positions. Select a location to inspect. Amber marks the first contact."></canvas>
-  <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="bbOpen">Black box</button><button class="btn ghost" id="backDeck">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
+  <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="retry" hidden>Fly again</button><button class="btn ghost" id="bbOpen">Black box</button><button class="btn ghost" id="backDeck">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
 </div>
 <div id="transport" hidden>
 <div class="tape"><span>● REPLAY</span><output id="stamp"></output><span id="recordInfo"></span></div>
 <datalist id="cues"></datalist><input list="cues" id="seek" type="range" min="0" step=".05" value="0" aria-label="Replay time">
-<div class="controls"><button id="playback">PAUSE</button><button id="speed">½×</button><button id="jump">IMPACT</button><button id="live">BACK TO LIVE</button></div>
+<div class="controls"><button id="prev" aria-label="Back one frame">◀ 1</button><button id="playback">PAUSE</button><button id="next" aria-label="Forward one frame">1 ▶</button><button id="speed">½×</button><button id="jump">IMPACT</button><button id="live">BACK TO LIVE</button></div>
 </div>
 <nav id="views" aria-label="View tools">
 <p><span id="info"></span><span id="wind"></span></p>
@@ -149,13 +151,17 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   <div class="in">
     <div id="flight" class="page">
     <h2>Mode</h2><div class="grid" id="mMode"></div>
+    <div id="mCareerBox"><h2>Jobs <span id="mStars"></span></h2><p class="help" id="mBrief"></p><div class="grid" id="mJobs"></div></div>
     <div id="mLessonBox"><h2>Lesson</h2><div class="grid" id="mLesson"></div></div>
     <h2>Engines</h2><div class="grid"><button class="chip" id="eng"><i>Tap to switch on or off</i><b></b></button></div>
-    <h2>Aircraft</h2><div class="grid" id="mPlane"></div>
+    <div id="mPlaneBox"><h2>Aircraft</h2><div class="grid" id="mPlane"></div></div>
     <div id="mStartBox"><h2>Start</h2><div class="grid" id="mStart"></div>
-    <div id="mSandbox"><h2>Custom start</h2><div class="grid" id="mAirport"></div><div id="mSb"></div></div></div>
+    <div id="mSandbox"><h2>Custom start</h2><div class="grid" id="mAirport"></div><div id="mSb"></div></div>
+    <h2>World</h2><button class="tog" id="mKeep"><span><b>Keep damage</b><i>wrecks, broken buildings and debris stay for the next flight</i></span><em></em></button>
+    <div class="grid"><button class="chip" id="mClean"><b>Repair the world</b><i>clears all damage and restarts the flight</i></button></div></div>
     <h2>Flight data</h2><div class="grid"><button class="chip" id="mBox"><b>Black box</b><i>charts of this flight</i></button></div>
     </div><div class="page" hidden id="weather">
+    <p class="help" id="mEnvNote">Career jobs set their own weather and time of day. These settings apply to every other mode.</p>
     <h2>Time of day</h2><div class="grid" id="mTime"></div>
     <h2>Conditions</h2><div class="grid" id="mWeather"></div>
     <h2>Weather</h2>
@@ -170,21 +176,25 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
     <h2>Failures</h2><div class="grid" id="mFail"></div>
     </div><div class="page" hidden id="guide">
     <h2>Modes</h2>
-    <p class="help"><b>Flight School</b> walks you through a takeoff, then a landing, one step at a time. <b>Precision landing</b> scores how close to the yellow AIM marker you touch down, how softly, and whether you stop on the runway. <b>Emergency landing</b> fails something at random on the way in. Best scores are kept for each aircraft.</p>
+    <p class="help"><b>Flight School</b> walks you through a takeoff, then a landing, one step at a time. <b>Career</b> is ten jobs with set aircraft, loads and weather; softer landings on the right runway earn up to three stars, and there is no clock. <b>Precision landing</b> scores how close to the yellow AIM marker you touch down, how softly, and whether you stop on the runway. <b>Emergency landing</b> fails something at random on the way in. Best scores are kept for each aircraft.</p>
     <h2>Black box and damage</h2>
     <p class="help">After any flight, tap <b>Black box</b> to see airspeed, height, vertical speed, load, engine, fuel and structural stress over time, with touchdowns, failures and first contact marked. Drag across the charts to read values. After a crash, tap <b>Damage</b> to colour the aircraft by health: green, amber, red.</p>
+    <h2>A world that remembers</h2>
+    <p class="help">In Free flight, broken buildings, scorch marks, loose pieces and wrecks stay for your next flight. Wrecks off the runway are solid. Crews tow the hull clear of a runway, but loose pieces can burst a tyre. Tap <b>Repair the world</b> to clear it all, or turn <b>Keep damage</b> off.</p>
+    <h2>Warning sounds</h2>
+    <p class="help">A steady horn is a stall. Two rising whoops mean pull up. A fast clacker is overspeed, a bell is fire, and a slow low horn means the gear is still up. Anything else is one soft chime. Set the level under Sound mix.</p>
     <h2>Custom start</h2>
     <p class="help">Choose <b>Custom</b> under Start to set the airport, distance, altitude, speed, fuel, payload and gravity. Set altitude to 0 to start on the runway.</p>
     <h2>Inside the cabin</h2>
     <p class="help">Select <b>Cabin</b> in the camera selector. Drag along the seats and pinch to zoom. Passenger motion can be sudden during impacts, and passengers can be injured or killed. Turn off <b>Injuries and blood</b> to hide wounds and blood. Turn off <b>Show people</b> in Options to hide the figures. Tap the eye button, then <b>Hide all</b>, to clear the screen; the corner icon brings the controls back.</p>
     <h2>Replay and rescue</h2>
-    <p class="help">Choose <b>Impact test</b> or <b>Ditching</b> to try a crash. Tap <b>Replay</b> to pause the flight, then drag the timeline or jump to first contact. Restarting clears the recording. Switch cameras and toggle <b>X-ray</b> during flight or replay. Use <b>Rescue</b> to follow the evacuation after the aircraft slows. SOS is simulated.</p>
+    <p class="help">Choose <b>Impact test</b> or <b>Ditching</b> to try a crash. Tap <b>Replay</b> to pause the flight, then drag the timeline, jump to first contact, or step one frame at a time with <b>◀ 1</b> and <b>1 ▶</b> (hold to keep stepping). Restarting clears the recording. Switch cameras and toggle <b>X-ray</b> during flight or replay. Use <b>Rescue</b> to follow the evacuation after the aircraft slows. SOS is simulated.</p>
     <h2>How to fly</h2>
     <p class="help">Release <b>BRAKE</b> and move the right lever to full throttle. At the indicated rotation speed, drag the left grip <b>down</b> (NOSE UP) to lift the nose; holding it also re-trims. <b>BRAKE</b> holds the wheels and raises spoilers; on the airliner it adds reverse thrust at idle above 16 kt. Pinch to zoom. The eye button holds the cameras, X-ray, replay, slow motion and restart. The cockpit shows the brake on the ground and the gear in the air; a control glows blue when it is time to use it.<br>Keyboard: <b>↑ ↓</b> pitch · <b>Shift / Ctrl</b> thrust · <b>G</b> gear · <b>F / V</b> flaps · <b>B</b> brake · <b>E</b> engines · <b>T</b> slow motion · <b>R</b> restart · <b>M</b> menu.</p>
     </div>
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=05cfc90b"></script>
+<script type="module" src="js/main.js?v=9df637f9"></script>
 </body>
 </html>

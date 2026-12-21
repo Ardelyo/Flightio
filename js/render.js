@@ -284,6 +284,7 @@ export class Renderer {
     }
     // ---- obstacles
     for (const o of world.obst) { if (o.x1 < xl - 30 || o.x0 > xr + 30) continue; this.obstacle(ctx, o, X, Y, V.z, env); }
+    this.aftermath?.draw(ctx,V,W);
     // ---- shadow
     if (ac) {
       this.shadows(ctx,ac,X,Y,V.z,env.tod);
@@ -618,7 +619,7 @@ export class Renderer {
   // A compact locator for debris scattered beyond the current camera view.
   wreckMap(c,w,h,ac,cam) {
     c.clearRect(0,0,w,h);
-    const points = ac.nodes.concat(this.fx.debris.filter(d=>d.kind!==1));
+    const points = ac.nodes.concat(this.fx.debris.filter(d=>d.kind!==1 && !d.old));
     const left = Math.min(...points.map(n=>n.x),ac.strike?.x ?? ac.cx)-8;
     const right = Math.max(...points.map(n=>n.x),ac.cx)+8;
     const px = x => (x-left)*w/(right-left);

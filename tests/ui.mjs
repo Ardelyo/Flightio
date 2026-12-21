@@ -168,6 +168,50 @@ try {
     assert.ok(await page.evaluate(() => __game.box.rows.length > 0));
     await page.close();
   }
+  // ---- career: pick a job, get its aircraft and weather, earn stars, go on to the next;
+  // then damage that stays between free flights, the repair button and frame stepping
+  {
+    const ctx = await browser.newContext({viewport: {width: 390, height: 844}}), page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    await page.waitForFunction(() => window.__game?.ac);
+    await page.click('#bMenu');
+    await page.locator('#mMode button').filter({hasText: 'Career'}).click();
+    assert.ok(await page.isHidden('#mPlaneBox') && await page.locator('#mJobs button:enabled').count() === 2, 'two jobs open');
+    await page.locator('#mJobs button').nth(1).click();
+    await page.click('#mFly');
+    const got = await page.evaluate(() => ({plane: __game.ac.spec.id, wind: __game.world.wind.speed, tod: __game.world.tod, own: [__game.cfg.plane, __game.cfg.wind, __game.cfg.tod]}));
+    assert.deepEqual(got, {plane: 'finch', wind: -5, tod: 3, own: ['meridian', 3, 0]}, 'the job sets the flight, not the saved settings');
+    await page.evaluate(() => { __game.cfg.job = 'hop'; __game.reset(); __game.mode.done = true; __game.mode.result = {stars: 2, summary: 'Landed'}; });
+    await page.waitForSelector('#result.show');
+    assert.equal(await page.textContent('#again'), 'Next job');
+    await page.click('#again');
+    assert.equal(await page.evaluate(() => __game.mode.job.id), 'mail');
+    await page.reload(); await page.waitForFunction(() => window.__game?.ac);
+    assert.deepEqual(await page.evaluate(() => __game.career), {hop: 2}, 'stars survive a reload');
+
+    await page.evaluate(() => { Object.assign(__game.cfg, {mode: 'free', start: 'impact', cine: false, seenMotion: true}); __game.reset(); });
+    await page.waitForFunction(() => document.body.dataset.phase === 'crash', null, {timeout: 30000});
+    await page.evaluate(() => { __game.cfg.start = 'runway'; __game.reset(); });
+    const left = await page.evaluate(() => [__game.aftermath.wrecks.length, __game.fx.decals.length > 0]);
+    assert.deepEqual(left, [1, true], 'the wreck and the marks are still there');
+    await page.evaluate(() => { __game.cfg.mode = 'school'; __game.reset(); });
+    assert.equal(await page.evaluate(() => __game.fx.decals.length), 0, 'lessons get a clean world');
+    await page.evaluate(() => { __game.cfg.mode = 'free'; __game.reset(); });
+    assert.equal(await page.evaluate(() => __game.aftermath.wrecks.length), 1, 'and the damaged one comes back');
+    await page.click('#bMenu'); await page.click('#mClean');
+    assert.ok(await page.evaluate(() => __game.aftermath.empty && !__game.fx.decals.length && !__game.world.obst.some(o => o.kind === 'wreck')));
+
+    await page.waitForFunction(() => __game.recorder.frames.length > 12);
+    await page.click('#bView'); await page.click('#replay'); await page.click('#playback');
+    const at = () => page.evaluate(() => Math.round(__game.replay.position * 1000));
+    await page.click('#next'); const a = await at();
+    await page.click('#next'); assert.equal(await at(), a + 50, 'one frame forward');
+    await page.click('#prev'); assert.equal(await at(), a, 'one frame back');
+    await page.keyboard.press('.'); assert.equal(await at(), a + 50);
+    await ctx.close();
+    console.log('career, lasting damage and frame stepping passed');
+  }
   // ---- the world stays clear, controls are big enough and text is readable, in every phase
   await Promise.all([[390, 844], [844, 390], [320, 568], [568, 320]].map(async ([w, h]) => {
     const page = await browser.newPage({viewport: {width: w, height: h}});

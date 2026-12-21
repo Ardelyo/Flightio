@@ -229,7 +229,7 @@ export class FX {
     // debris
     let plumeBudget=2, wisp=3;
     for (const d of this.debris) {
-      if (d.char > 0.3 && d.rest && wisp > 0 && Math.random() < dt * 1.5 * d.char) { wisp--; this.smoke(d.x, d.y + 0.2, wind.x * 0.3, 1, 0.4 + d.r * 0.5, rnd(3, 6), rnd(0, 0.4), 0.35); }
+      if (d.char > 0.3 && d.rest && !d.old && wisp > 0 && Math.random() < dt * 1.5 * d.char) { wisp--; this.smoke(d.x, d.y + 0.2, wind.x * 0.3, 1, 0.4 + d.r * 0.5, rnd(3, 6), rnd(0, 0.4), 0.35); }
       if (d.rest) { d.age += dt; continue; }
       const rx = d.vx - wind.x, ry = d.vy - wind.y, sp = Math.hypot(rx, ry);
       let ax = -d.drag * sp * rx, ay = -d.drag * sp * ry - 9.81;

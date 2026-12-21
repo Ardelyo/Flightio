@@ -5,6 +5,7 @@ import { clamp, KT, FPM, heightFt as ftAgl } from './util.js';
 export const MODES = [
   ['free', 'Free flight', 'any aircraft, any start'],
   ['school', 'Flight School', 'learn takeoff and landing'],
+  ['career', 'Career', 'ten jobs, harder each time'],
   ['precision', 'Precision landing', 'hit the aim point softly'],
   ['emergency', 'Emergency landing', 'a random failure on approach'],
 ];

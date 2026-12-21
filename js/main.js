@@ -15,17 +15,19 @@ import { clamp, KT, FT, FPM } from './util.js';
 import { load as loadSave, store as storeSave } from './save.js';
 import { BlackBox, drawCharts, health } from './blackbox.js';
 import { Mode, MODES, AIM } from './modes.js';
+import { Job, JOBS, unlocked, stars, nextJob, cleanProgress } from './career.js';
+import { Aftermath, runOver } from './aftermath.js';
 
 const $ = id => document.getElementById(id);
 const H = 1 / 600;
 
 const saved = loadSave();
 const cfg = Object.assign({}, saved.cfg);
-const best = saved.best;
+const best = saved.best, career = cleanProgress(saved.career);
 const save = () => {
   if (cfg.start !== 'custom') lastStart = cfg.start;
   // a scripted spawn is never stored as the start: it cannot be rebuilt on the next visit
-  storeSave({ cfg: { ...cfg, start: lastStart }, best });
+  storeSave({ cfg: { ...cfg, start: lastStart }, best, career });
 };
 
 const world = new World(), fx = new FX(world), sound = new Sound();
@@ -59,7 +61,7 @@ const STARTS = {
 };
 const SB = { airport: 'ALFA', dist: 6, alt: 1500, speed: 160, fuel: 60, payload: 100, g: 9.81 };
 // Stored settings come from older versions too: keep only values this build understands.
-const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,fps:false,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false, mode: 'free', lesson: 'takeoff', sb: { ...SB }, camLead: 1, camSmooth: .5, autoZoom: true, shakeAmt: 1, pathLine: false };
+const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,fps:false,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false, mode: 'free', lesson: 'takeoff', job: 'hop', keep: true, sb: { ...SB }, camLead: 1, camSmooth: .5, autoZoom: true, shakeAmt: 1, pathLine: false };
 for (const k of Object.keys(cfg)) {
   const d = DEFAULTS[k], v = cfg[k];
   if (d === undefined) delete cfg[k];
@@ -71,6 +73,7 @@ for (const k of Object.keys(cfg.sb)) if (!(k in SB) || typeof cfg.sb[k] !== type
 if (!['ALFA', 'BRAVO'].includes(cfg.sb.airport)) cfg.sb.airport = 'ALFA';
 Object.assign(cfg.sb, { dist: clamp(cfg.sb.dist, 0, 20), alt: clamp(cfg.sb.alt, 0, 15000), speed: clamp(cfg.sb.speed, 0, 450), fuel: clamp(cfg.sb.fuel, 5, 100), payload: clamp(cfg.sb.payload, 0, 150), g: clamp(cfg.sb.g, 1.6, 25) });
 if (!MODES.some(m => m[0] === cfg.mode)) cfg.mode = 'free';
+if (!JOBS.some((j, i) => j.id === cfg.job && unlocked(career, i))) cfg.job = JOBS[nextJob(career)].id;
 if (!['takeoff', 'landing'].includes(cfg.lesson)) cfg.lesson = 'takeoff';
 cfg.camLead = clamp(cfg.camLead, 0, 2); cfg.camSmooth = clamp(cfg.camSmooth, 0, 1); cfg.shakeAmt = clamp(cfg.shakeAmt, 0, 1);
 if (!SPECS[cfg.plane]) cfg.plane = DEFAULTS.plane;
@@ -177,6 +180,24 @@ $('replay').onclick=()=>{
   selectCamera('follow');
 };
 $('live').onclick=leaveReplay;
+// One recorded frame at a time (20 a second); hold the button to keep stepping.
+function stepFrame(dir){
+  replay.playing=false;
+  const at=replay.position*20;
+  replay.position=clamp((dir>0?Math.floor(at+.001)+1:Math.ceil(at-.001)-1)/20,0,recorder.duration);
+}
+for(const [id,dir] of [['prev',-1],['next',1]]){
+  let timer;
+  const stop=()=>clearTimeout(timer);
+  $(id).addEventListener('pointerdown',()=>{
+    stop();stepFrame(dir);
+    const again=()=>{if(!replay) return;stepFrame(dir);timer=setTimeout(again,90);};
+    timer=setTimeout(again,420);
+  });
+  for(const ev of ['pointerup','pointercancel','pointerleave']) $(id).addEventListener(ev,stop);
+  // a keyboard press has no pointer
+  $(id).addEventListener('click',e=>{if(e.detail===0) stepFrame(dir);});
+}
 $('seek').oninput=e=>{replay.position=+e.target.value;replay.playing=false};
 $('jump').onclick=()=>{replay.position=replay.impact;replay.playing=false};
 $('playback').onclick=()=>{
@@ -360,12 +381,19 @@ function drawPlayback(dt){
   drawView(a,dt);
   sound.mute(!cfg.sound||!replay.playing);
   if(replay.playing){
-    sound.frame(a,a.fires.length+a.fx.gfires.length*3,a.t,cam,a.xray);
+    sound.frame(a,a.fires.length+a.fx.gfires.length*3,a.t,cam,a.xray,a.stall&&!a.dead?'stall':'');
     sound.setScrape(a.fx.scrapeLvl);
     recorder.playEvents(previous,replay.position,e=>sound.event(e,replay.rate));
   } else sound.clear();
 }
 
+// Damage stays between free flights. Lessons, challenges and jobs always get a fresh world,
+// and the damaged one comes back afterwards.
+const aftermath = new Aftermath();
+let keeping = false, damagedWorld = null;
+function clearWorld() { aftermath.clear(); damagedWorld = null; keeping = false; }
+// a job brings its own weather and time of day
+const env = () => mode?.env ?? cfg;
 function reset() {
   leaveReplay();
   selectCamera('follow');
@@ -376,24 +404,31 @@ function reset() {
   showParts=false; $('dmg').setAttribute('aria-pressed','false');
   phase=''; flown=false; urgentHold=null; flash=null;
   sound.clear(); motion=new Motion();
-  world.reset(); world.tod=cfg.mode==='free'&&cfg.start==='slide'?1:cfg.tod; world.time=0; fx.clear();
+  $('again').textContent='Fly again'; $('retry').hidden=true; $('backDeck').hidden=false;
+  // a mode chooses its own start; a scripted spawn (custom) always wins
+  const free = cfg.start === 'custom' || cfg.mode === 'free';
+  if (keeping) { aftermath.collect(ac, fx); damagedWorld = world.take(); }
+  mode = free ? null : cfg.mode === 'career' ? new Job(cfg.job) : new Mode(cfg.mode, cfg.lesson);
+  keeping = free && cfg.keep && (cfg.start !== 'custom' || !!custom.keep);
+  world.reset();
+  if (keeping && damagedWorld) world.give(damagedWorld);
+  world.tod=free&&cfg.start==='slide'?1:env().tod; world.time=0; fx.clear();
 
   applyCfg();
-  world.wind.speed = cfg.wind; world.wind.gust = cfg.gust;
+  if (keeping) aftermath.place(world, fx);
+  R.aftermath = keeping ? aftermath : null;
   sim = new Sim(world); fx.sim = sim;
-  const S = SPECS[cfg.plane];
-  // a mode chooses its own start; a scripted spawn (custom) always wins
-  mode = cfg.start !== 'custom' && cfg.mode !== 'free' ? new Mode(cfg.mode, cfg.lesson) : null;
+  const plane = mode?.plane ?? cfg.plane, S = SPECS[plane];
   const ms = mode?.start(S);
   startKey = typeof ms === 'string' ? ms : ms ? 'mode' : cfg.start;
   world.g = startKey === 'sandbox' ? cfg.sb.g : 9.81;
-  ac = new Aircraft(sim, world, fx, cfg.plane, ms && typeof ms === 'object' ? ms : STARTS[startKey](S));
+  ac = new Aircraft(sim, world, fx, plane, ms && typeof ms === 'object' ? ms : STARTS[startKey](S));
   box = new BlackBox(ac);
   coach();
   ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel;
   decorate(ac); seatCabin(ac); recorder=new Recorder(ac,cfg.quality===0);
   if(['hillside','slide','hangar'].includes(startKey)) selectCamera('cinema');
-  if (startKey === 'runway' || (startKey === 'sandbox' && cfg.sb.alt <= 0)) { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
+  if (startKey === 'runway' || mode?.onRunway || (startKey === 'sandbox' && cfg.sb.alt <= 0)) { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
   cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
   $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
@@ -401,7 +436,8 @@ function reset() {
   syncButtons(); layout(); cam.auto = cfg.autoZoom ? autoZoom(ac) : 1; cam.z = cam.z0 * userZoom * cam.auto; setThrottleUI();
   if(xray || ['impact','plunge','water','hillside','slide','hangar'].includes(startKey)) warnPassengers();
   if (startKey === 'sandbox' && world.g !== 9.81) toast('Experimental gravity: ' + world.g.toFixed(2) + ' m/s²', 'warn', 4000);
-  if (startKey === 'final' && !mode) toast('LAND ON ALFA', 'info', 4000);
+  if (keeping && ['runway', 'final'].includes(startKey) && aftermath.onRunway(world)) toast('DEBRIS ON RUNWAY', 'warn', 4000);
+  else if (startKey === 'final' && !mode) toast('LAND ON ALFA', 'info', 4000);
 }
 
 // ---------- modes: save the score and show the result
@@ -409,6 +445,12 @@ function coach() {
   if (!mode) return;
   if ((mode.done || mode.failed) && mode.result && !mode.saved) {
     mode.saved = true;
+    if (mode.kind === 'career') {
+      const id = mode.job.id, before = career[id] || 0;
+      if (mode.result.stars > before) { career[id] = mode.result.stars; save(); }
+      modeResult(false);
+      return;
+    }
     const key = mode.kind + ':' + cfg.plane, had = key in best;
     const before = best[key];
     if (mode.result.score != null && mode.result.score > (before ?? -1)) { best[key] = mode.result.score; save(); }
@@ -416,6 +458,7 @@ function coach() {
   }
 }
 // A mode's result uses the result card in the cockpit area, never the view.
+const starRow = n => '★'.repeat(n) + '☆'.repeat(3 - n);
 function modeResult(record) {
   if (ac.dead) return; // the crash report carries it; see showResult
   resultShown = true;
@@ -424,7 +467,15 @@ function modeResult(record) {
   $('resTitle').textContent = mode.title;
   const b = best[mode.kind + ':' + cfg.plane];
   $('resBody').innerHTML = `<span>${mode.result.summary}</span>` + (b != null && mode.kind !== 'school' ? `<span><b>${b}</b> best${record ? ' · new record' : ''}</span>` : '');
-  $('again').textContent = mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson' : 'Fly again';
+  if (mode.kind === 'career') {
+    const total = stars(career), all = JOBS.length * 3;
+    $('resTitle').textContent = `${mode.job.name}  ${starRow(mode.result.stars)}`;
+    $('resBody').innerHTML = `<span class="say">${mode.result.summary}</span><span class="say"><b>${total}</b> of ${all} stars${total === all ? ' · career complete' : ''}</span>`;
+  }
+  const next = mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson'
+    : mode.kind === 'career' && mode.done && JOBS.some(j => !career[j.id]) ? 'Next job' : '';
+  $('again').textContent = next || 'Fly again';
+  $('retry').hidden = !next; $('backDeck').hidden = !!next;
   $('result').className = 'show ' + (mode.done ? 'good' : 'bad');
 }
 // The world is only ever covered by the deck and, in landscape, the side rails. The camera
@@ -478,7 +529,7 @@ pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) 
 
 // Which controls exist right now. Lift-off is confirmed for a moment, so a bounce does not
 // swap BRAKE for GEAR under a thumb; touchdown swaps at once because the brake is needed.
-let phase = '', phaseAt = 0, flown = false, urgentHold = null, place = '';
+let phase = '', phaseAt = 0, flown = false, urgentHold = null, place = '', alarm = '';
 function setPhase() {
   const now = performance.now();
   if (ac.airborne) flown = true;
@@ -497,20 +548,21 @@ function guide(a) {
   if (a.ctl.throttle < .6) return 'THROTTLE FULL ▲';
   return a.ias < a.spec.vr ? `WAIT FOR ${vr} KT` : 'ROTATE · GRIP DOWN ▼';
 }
-// The most urgent thing first: what kills soonest wins. Each says what to do about it.
+// The most urgent thing first: what kills soonest wins. Each says what to do about it:
+// [text, tone, control that glows, sound (see alarms.js)]
 // Stall comes before pull-up, because pulling while stalled makes it worse.
 function warning(a) {
   const fuel = 100 * a.fuel / a.spec.mass.fuelMax, out = a.engines.filter(e => !e.alive).length;
-  if (a.stall) return ['STALL · NOSE DOWN', 'red', 'stick'];
-  if (a.airborne && a.vs < -8 && a.agl < -a.vs * 7) return ['PULL UP', 'red', 'stick'];
-  if (a.ias > a.spec.vne) return ['OVERSPEED · SLOW DOWN', 'red', 'thr'];
-  if (a.fires.length) return ['FIRE · LAND NOW', 'red'];
-  if (out && out === a.engines.length || a.fuel <= 0) return a.airborne ? ['NO POWER · GLIDE', 'alert'] : ['NO POWER', 'alert'];
-  if (a.airborne && a.agl < 150 && a.gearPos < .5 && a.vs < -1 && !a.spec.gear.fixed) return a.gearJam ? ['GEAR JAMMED · LAND SOFTLY', 'alert'] : ['GEAR IS UP', 'alert', 'gear'];
-  if (out) return ['ENGINE OUT · LAND SOON', 'alert'];
-  if (a.spills.length) return ['FUEL LEAK · LAND SOON', 'alert'];
-  if (!a.ctl.engine) return ['ENGINES OFF', 'alert'];
-  if (fuel < 10) return ['LOW FUEL', 'alert'];
+  if (a.stall) return ['STALL · NOSE DOWN', 'red', 'stick', 'stall'];
+  if (a.airborne && a.vs < -8 && a.agl < -a.vs * 7) return ['PULL UP', 'red', 'stick', 'pull'];
+  if (a.ias > a.spec.vne) return ['OVERSPEED · SLOW DOWN', 'red', 'thr', 'over'];
+  if (a.fires.length) return ['FIRE · LAND NOW', 'red', '', 'fire'];
+  if (out && out === a.engines.length || a.fuel <= 0) return a.airborne ? ['NO POWER · GLIDE', 'alert', '', 'chime'] : ['NO POWER', 'alert'];
+  if (a.airborne && a.agl < 150 && a.gearPos < .5 && a.vs < -1 && !a.spec.gear.fixed) return a.gearJam ? ['GEAR JAMMED · LAND SOFTLY', 'alert', '', 'chime'] : ['GEAR IS UP', 'alert', 'gear', 'gear'];
+  if (out) return ['ENGINE OUT · LAND SOON', 'alert', '', 'chime'];
+  if (a.spills.length) return ['FUEL LEAK · LAND SOON', 'alert', '', 'chime'];
+  if (!a.ctl.engine) return ['ENGINES OFF', 'alert', '', a.airborne ? 'chime' : ''];
+  if (fuel < 10) return ['LOW FUEL', 'alert', '', 'chime'];
   return null;
 }
 // The control a command is about, so it can glow. First match wins.
@@ -541,8 +593,9 @@ function syncButtons() {
   let alert = ac.dead ? null : warning(ac);
   if (alert?.[1] === 'red') urgentHold = { alert, until: now + 900 }; // stay readable while it flickers
   else if (urgentHold && !ac.dead && now < urgentHold.until) alert = urgentHold.alert;
+  alarm = alert?.[3] ? alert[3] + '|' + alert[0] : '';
   const msg = flash && now < flash.until ? flash : null;
-  const cmd = ac.dead ? '' : mode && !mode.done && !mode.failed ? mode.cmd(ac) : mode ? '' : guide(ac);
+  const cmd = ac.dead ? '' : mode && !mode.done && !mode.failed ? mode.cmd(ac) || (mode.kind === 'career' ? guide(ac) : '') : mode ? '' : guide(ac);
   let text, tone = '', ask = '';
   if (ac.dead) {
     const what = ac.ditched ? (ac.waterEntry?.hard ? 'WATER IMPACT' : 'DITCHED') : ac.linked ? 'IMPACT' : 'LINK LOST';
@@ -592,9 +645,10 @@ $('trail').onpointerdown = e => { $('trail').setPointerCapture(e.pointerId); see
 $('trail').onpointermove = e => { if ($('trail').hasPointerCapture(e.pointerId)) seekWreck(e); };
 $('again').addEventListener('click', () => {
   if ($('again').textContent === 'Next lesson') { cfg.lesson = 'landing'; save(); }
-  $('again').textContent = 'Fly again';
+  if ($('again').textContent === 'Next job') { cfg.job = JOBS[nextJob(career)].id; save(); }
   reset();
 });
+$('retry').addEventListener('click', () => reset());
 $('resMenu').addEventListener('click', () => openMenu(true));
 
 // pinch / wheel zoom on the view
@@ -617,6 +671,7 @@ window.addEventListener('keydown', e => {
   if (replay) {
     if(e.key==='Escape') leaveReplay();
     else if(e.code==='Space'){e.preventDefault();$('playback').click()}
+    else if((e.key===','||e.key==='.')) stepFrame(e.key==='.'?1:-1);
     return;
   }
   if (e.target===camera && e.key.startsWith('Arrow')) return;
@@ -659,6 +714,11 @@ function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
   chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['hillside','Hillside','Grass slope · gear up'], ['slide','Dusk slide','Belly landing at ALFA'], ['hangar','Hangar','BRAVO · structural test'], ['high', 'High altitude', '12,500 ft over the hills'], ['sandbox', 'Custom', 'set altitude, speed, load']], () => cfg.start, v => { cfg.start = v; menuVis(); });
   chips('mMode', MODES, () => cfg.mode, v => { cfg.mode = v; menuVis(); });
+  buildJobs();
+  const keep = $('mKeep');
+  const showKeep = () => { keep.classList.toggle('on', cfg.keep); keep.setAttribute('aria-pressed', cfg.keep); };
+  keep.onclick = () => { cfg.keep = !cfg.keep; if (!cfg.keep) clearWorld(); showKeep(); save(); };
+  showKeep();
   chips('mLesson', [['takeoff', 'Lesson 1', 'Takeoff'], ['landing', 'Lesson 2', 'Landing']], () => cfg.lesson, v => cfg.lesson = v);
   chips('mAirport', [['ALFA', 'ALFA', '2,800 m'], ['BRAVO', 'BRAVO', '2,400 m · 18 km on']], () => cfg.sb.airport, v => cfg.sb.airport = v);
   const sliders = (box, list, obj) => {
@@ -697,7 +757,7 @@ function buildMenu() {
     $('mCam').append(b);
   }
   menuVis();
-  chips('mTime', [[0, 'Day'], [3,'Golden hour'],[1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => {cfg.tod=v;world.tod=v});
+  chips('mTime', [[0, 'Day'], [3,'Golden hour'],[1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => {cfg.tod=v;world.tod=env().tod});
   chips('mWeather',[['clear','Clear'],['overcast','Overcast'],['rain','Rain'],['fog','Fog']],()=>cfg.weather,v=>{cfg.weather=v;applyCfg()});
   chips('mQuality',[[0,'Mobile'],[1,'High'],[2,'Ultra']],()=>cfg.quality,v=>{cfg.quality=v;applyCfg()});
   const mix=$('mMix');mix.replaceChildren();
@@ -731,7 +791,25 @@ function buildMenu() {
     f.appendChild(b);
   }
 }
+// ---------- career: the job list
+function buildJobs() {
+  const el = $('mJobs'); el.replaceChildren();
+  JOBS.forEach((j, i) => {
+    const b = document.createElement('button'), open = unlocked(career, i), n = career[j.id] || 0;
+    b.className = 'chip' + (cfg.job === j.id ? ' sel' : ''); b.disabled = !open;
+    b.setAttribute('aria-pressed', cfg.job === j.id);
+    b.innerHTML = `<b>${i + 1}. ${j.name}</b><i>${SPECS[j.plane].name}</i><em aria-label="${open ? n + ' of 3 stars' : 'locked'}">${open ? starRow(n) : 'Finish a job first'}</em>`;
+    b.onclick = () => { cfg.job = j.id; save(); buildJobs(); };
+    el.append(b);
+  });
+  const j = JOBS.find(j => j.id === cfg.job), w = j.env, kt = Math.abs(Math.round(w.wind * KT));
+  const sky = { clear: 'clear', overcast: 'overcast', rain: 'rain', fog: 'fog' }[w.weather], time = ['day', 'dusk', 'night', 'golden hour'][w.tod];
+  $('mBrief').innerHTML = `${j.brief}<br><b>${SPECS[j.plane].name}</b> · ${time}, ${sky} · ${kt ? kt + ' kt ' + (w.wind < 0 ? 'headwind' : 'tailwind') : 'no wind'}`;
+  $('mStars').textContent = `${stars(career)} of ${JOBS.length * 3} stars`;
+}
 function menuVis() {
+  const job = cfg.mode === 'career';
+  $('mCareerBox').hidden = !job; $('mPlaneBox').hidden = job; $('mEnvNote').hidden = !job;
   $('mLessonBox').hidden = cfg.mode !== 'school';
   $('mStartBox').hidden = cfg.mode !== 'free';
   $('mSandbox').hidden = cfg.start !== 'sandbox';
@@ -773,11 +851,11 @@ window.addEventListener('resize', () => { if (bbox.open) drawBox(); });
 
 function applyCfg() {
   $('frames').hidden=!cfg.fps;
-  world.weather=cfg.weather;
+  world.weather=env().weather;
   fx.maxP=[800,3000,6000][cfg.quality];fx.maxDebris=[100,350,700][cfg.quality];
   if(fx.p.length>fx.maxP) fx.p.length=fx.maxP;
   fx.trim();sound.configure(cfg);
-  world.wind.speed = cfg.wind; world.wind.gust = cfg.gust;
+  world.wind.speed = env().wind; world.wind.gust = env().gust;
   if (ac) { ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel; }
   document.body.classList.toggle('digital',cfg.digital);
   map.hidden = !cfg.digital;
@@ -819,6 +897,7 @@ menu.addEventListener('click',e=>{
 });
 $('bMenu').addEventListener('click', () => openMenu(true));
 $('mClose').addEventListener('click', () => openMenu(false));
+$('mClean').addEventListener('click', () => { clearWorld(); openMenu(false); reset(); toast('WORLD REPAIRED', 'info', 3000); });
 $('mFly').addEventListener('click', () => { openMenu(false); reset(); if(cfg.sound) sound.start(); });
 
 // ---------- loop
@@ -896,6 +975,7 @@ function frame(now) {
     world.time += tick;
     const wasDead=ac.dead;
     ac.update(tick);
+    if (keeping) runOver(ac);
     if(ac.dead && !wasDead) warnPassengers();
     fx.update(tick, ac.wind);
     stepRigs(ac,tick);
@@ -943,7 +1023,7 @@ function frame(now) {
     }
     bounds = R.wreckMap(cv.getContext('2d'),cv.width,cv.height,ac,cam);
   }
-  sound.frame(ac, fx.fireLevel + fx.gfires.length * 3, ac.t,cam,ac.xray);
+  sound.frame(ac, fx.fireLevel + fx.gfires.length * 3, ac.t,cam,ac.xray,alarm);
   hudT -= dt;
   if (hudT <= 0) {
     hudT = 0.15; syncButtons(); coach(); inspector();
@@ -964,6 +1044,6 @@ function frame(now) {
 applyCfg(); reset();
 if (saved.recovered) toast('Settings restored from backup', 'warn', 4500);
 requestAnimationFrame(t => { last = t; frame(t); });
-window.__game = { warning, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
+window.__game = { warning, aftermath, career, get alarm() { return alarm; }, get recorder() { return recorder; }, get replay() { return replay; }, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
 // Background tab: no frames are drawn, so silence the engines and fire until it is back.
 document.addEventListener('visibilitychange', () => {last=performance.now();sound.hide(document.hidden)});

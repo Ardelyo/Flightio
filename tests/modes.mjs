@@ -22,6 +22,9 @@ class Mem { constructor(){this.m=new Map()} getItem(k){return this.m.has(k)?this
   d = load(s);
   assert.ok(d.recovered, 'restored from backup');
   assert.equal(d.best['precision:finch'], 80);
+  assert.deepEqual(d.career, {}, 'a save from before Career still loads');
+  assert.ok(store({cfg: d.cfg, best: d.best, career: {hop: 3}}, s));
+  assert.deepEqual(load(s).career, {hop: 3}, 'career stars are saved');
   assert.equal(migrate({v: 99, cfg: {}}), null, 'unknown newer format is not guessed at');
   assert.equal(load(new Mem()).cfg.plane, undefined);
 }

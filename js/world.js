@@ -72,6 +72,18 @@ export class World {
     this.populate();
   }
 
+  // The damageable part of the world, so a job can fly in a fresh one and give this one back.
+  take() { const { damaged, falling, obst, decor, buckets } = this; return { damaged, falling, obst, decor, buckets }; }
+  give(state) { Object.assign(this, state); }
+  // Forget the solid parts of earlier wrecks; buildings and trees keep their damage.
+  removeWrecks() {
+    const gone = new Set(this.obst.filter(o => o.kind === 'wreck'));
+    if (!gone.size) return;
+    // wrecks are always added last, so every other obstacle keeps its index
+    this.obst = this.obst.filter(o => !gone.has(o));
+    for (const [k, l] of this.buckets) this.buckets.set(k, l.filter(o => !gone.has(o)));
+  }
+
   height(x) {
     let f = (x - X0) / DX;
     if (f < 0) f = 0; else if (f > this.n - 2) f = this.n - 2;

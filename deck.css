@@ -208,3 +208,14 @@ body.replaying #result.show{display:none}
   #views label svg{left:6px}
 }
 @media(max-width:360px){#views button,#views label{font-size:14px}#views select{padding:0 2px}}
+
+/* career and world settings in the menu */
+#mStars{float:right}
+#menu .chip em{font:15px/1 Panel,sans-serif;letter-spacing:.12em;color:var(--ink,#e8edf2)}
+#menu .chip:disabled{opacity:.62;cursor:default}
+#menu .chip:disabled em{font-size:12px;letter-spacing:.02em}
+#menu #mBrief{margin:0 0 8px;font-size:14px;line-height:1.4}
+#mKeep{margin-bottom:6px}
+#resBody .say{grid-column:1/-1}
+#result [hidden]{display:none}
+#transport :is(#prev,#next){flex:0 0 50px}
