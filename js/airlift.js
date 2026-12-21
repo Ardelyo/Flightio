@@ -4,9 +4,11 @@ export function smooth(x){
   const v=Math.max(0,Math.min(1,x));
   return v*v*(3-2*v);
 }
+// spacing of the waiting line: rafts are crowded, open ground is not
+export const spacing=a=>a.ditched?.56:.74;
 export function airlift(a){
   const t=a.t-a.evacStart, r=a.rescue;
-  const site=(a.ditched?5:r.staging)+Math.max(0,r.order.length-1)*.56;
+  const site=(a.ditched?5:r.staging)+Math.max(0,r.order.length-1)*spacing(a);
   const arrival=Math.max(11,site/1.25+2);
   const lift=smooth((t-arrival)/6);
   const away=smooth((t-arrival-7)/9);
@@ -50,13 +52,6 @@ export function drawHelicopter(c,a,h,baseY){
       line(a.ditched?'#eefbff':'#c8bba4',.035,u,v,u+d*.56,v-.06*Math.cos(i));
     }
     c.globalAlpha=1;
-  }
-  if(lower>0 && a.people && a.rescue.order.length){
-    const u=x+(site-x)*lower, v=y+(height-(a.ditched?1.05:1.23))*lower;
-    line('#16252d',.048,x,-1+y,x-.25,y-.94,u,v);
-    line('#f2d775',.017,x-.25,y-.94,u,v);
-    oval('#f3a825',u,v,.085,.105);
-    line('#ff952c',.055,u-.2,v+.36,u,v,u+.2,v+.36);
   }
   c.translate(x,y);
   c.rotate(.055*Math.sin(t*.8)*(1-wash)+.012*Math.sin(t*1.4));

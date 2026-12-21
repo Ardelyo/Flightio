@@ -1,0 +1,165 @@
+// Ragdolls for occupants of cabin bays that break open. Verlet points in
+// world metres (y up) with bone lengths and soft joint limits. Once a body
+// comes to rest it lies still for a while, then either gets up and walks
+// clear of the wreck or, after a severe landing, stays down for the search.
+// Non-graphic: no injuries are drawn.
+import { look, rigPoints, seated, BONES, pointsToP, drawBody, stand, gait, styleFor, strideLen, fk, kneel, sitGround, smooth, hash, clamp, rig, plant } from './people.js';
+
+const G = 9.81, RAD = [.09, .1, .1, .05, .05, .045, .045, .035, .035, .045, .045, .04, .04];
+export const bodySize = a => a.spec.id === 'meridian' ? 1.32 : 1.04;
+
+// seat frame -> world: bay floor node l, axis to r, local y down
+export function eject(a, bay, id, pose) {
+  const [l, r] = bay.n, L = look(id), size = bodySize(a), S = size * L.h;
+  const dx = r.x - l.x, dy = r.y - l.y, w = Math.hypot(dx, dy) || 1, ux = dx / w, uy = dy / w, vx = -uy, vy = ux;
+  const R = seated(pose, id * 10);
+  const local = rigPoints(R, L);
+  const vel = [(l.vx + r.vx) / 2, (l.vy + r.vy) / 2];
+  const spin = ((r.vy - l.vy) * ux - (r.vx - l.vx) * uy) / w;
+  const pts = [], prev = [], h = .005;
+  const cx = (l.x + r.x) / 2, cy = (l.y + r.y) / 2;
+  for (const [px, py] of local) {
+    const bx = w * .38 + S * px, by = -.06 - .36 * size + S * py;
+    const x = l.x + ux * bx + vx * -by, y = l.y + uy * bx + vy * -by;
+    // rigid rotation of the bay plus a little scatter
+    const ox = x - cx, oy = y - cy;
+    const kx = vel[0] - spin * oy + (hash(id + px * 9) - .5) * 2, ky = vel[1] + spin * ox + (hash(id + py * 7) - .2) * 2;
+    pts.push([x, y]); prev.push([x - kx * h, y - ky * h]);
+  }
+  const d = { id, S, face: ux >= 0 ? 1 : -1, pts, prev, state: 'fall', t: 0, still: 0, peak: Math.hypot(vel[0], vel[1]) * .6, mood: 2, seed: hash(id * 3.1 + 7) };
+  (a.dolls ??= []).push(d);
+  return d;
+}
+
+function physics(a, d, dt) {
+  const W = a.world, n = d.pts.length, sub = 2, h = dt / sub, S = d.S;
+  let fast = 0;
+  for (let s = 0; s < sub; s++) {
+    for (let i = 0; i < n; i++) {
+      const p = d.pts[i], q = d.prev[i];
+      let vx = p[0] - q[0], vy = p[1] - q[1];
+      // quadratic air drag, terminal speed near 55 m/s
+      const k = 1 - Math.min(.5, .0032 * Math.hypot(vx, vy) / h * h);
+      vx *= k; vy *= k;
+      q[0] = p[0]; q[1] = p[1];
+      let ay = -G;
+      const gh = W.height(p[0]);
+      if (gh < 0 && p[1] < 0) {
+        // floats: chest and head carry most of the buoyancy
+        const depth = Math.min(1, -p[1] / (.4 * S));
+        ay += G * depth * (i < 3 ? 2.4 : .9);
+        vx *= .96; vy *= .93;
+      }
+      p[0] += vx; p[1] += vy + ay * h * h;
+    }
+    for (let it = 0; it < 6; it++) for (const [i, j, len, min] of BONES) {
+      const p = d.pts[i], q = d.pts[j];
+      const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1e-6;
+      let target = len * S;
+      if (min !== undefined) { if (l >= min * S && l <= target) continue; if (l < min * S) target = min * S; }
+      const k = (l - target) / l * .5;
+      p[0] += dx * k; p[1] += dy * k; q[0] -= dx * k; q[1] -= dy * k;
+    }
+    for (let i = 0; i < n; i++) {
+      const p = d.pts[i], q = d.prev[i], r = RAD[i] * S, gh = W.height(p[0]);
+      if (gh < 0 || p[1] - r >= gh) continue;
+      d.peak = Math.max(d.peak, (q[1] - p[1]) / h);
+      // inelastic contact with sliding friction
+      p[1] = gh + r; q[1] = p[1];
+      q[0] = p[0] - (p[0] - q[0]) * .55;
+    }
+  }
+  for (let i = 0; i < n; i++) fast = Math.max(fast, Math.hypot(d.pts[i][0] - d.prev[i][0], d.pts[i][1] - d.prev[i][1]) / h);
+  return fast;
+}
+
+// a posed rig placed in the world at pelvis x, feet on the ground
+function worldPose(d, R, L, x, gy) {
+  const local = rigPoints(R, L);
+  return local.map(([px, py]) => [x + d.face * d.S * px, gy - d.S * py]);
+}
+const blend = (A, B, u) => A.map((p, i) => [p[0] + (B[i][0] - p[0]) * u, p[1] + (B[i][1] - p[1]) * u]);
+
+export function stepDolls(a, dt) {
+  if (!a.dolls) return;
+  const W = a.world;
+  for (const d of a.dolls) {
+    const L = look(d.id);
+    d.t += dt;
+    if (d.state === 'fall') {
+      const v = physics(a, d, dt);
+      d.still = v < .45 ? d.still + dt : 0;
+      const wet = W.height(d.pts[0][0]) < 0 && d.pts[0][1] < .2;
+      if (wet && d.t > 1.5 && v < 2.5) { d.state = 'float'; d.t = 0; d.x = d.pts[0][0]; d.mood = 1; }
+      else if (d.still > .9 || d.t > 14) { d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]); d.wait = 2.5 + 3 * d.seed + (d.peak > 38 ? 1e9 : 0); }
+      continue;
+    }
+    if (d.state === 'rest') {
+      // breathing
+      const b = Math.sin(d.t * 1.8) * .006 * d.S;
+      d.pts = d.rest.map((p, i) => i === 1 || i === 2 ? [p[0], p[1] + b] : p);
+      d.mood = d.t < d.wait * .6 ? 2 : 1;
+      if (d.t > d.wait) {
+        d.state = 'up'; d.t = 0; d.from = d.rest;
+        const x = d.rest[0][0];
+        d.face = x >= a.cx ? 1 : -1;
+        d.x = x;
+      }
+      continue;
+    }
+    const gy = Math.max(0, W.height(d.x));
+    if (d.state === 'up') {
+      // lying -> kneeling -> standing
+      const u = d.t / 2.4;
+      const K = worldPose(d, kneel(L, d.t), L, d.x, gy), S = worldPose(d, stand(L, d.t, 6), L, d.x, gy);
+      d.pts = u < .5 ? blend(d.from, K, smooth(u * 2)) : blend(K, S, smooth(u * 2 - 1));
+      d.mood = 1;
+      if (u >= 1) { d.state = 'walk'; d.t = 0; d.dist = 0; d.goal = d.x + d.face * (6 + 8 * d.seed); }
+      continue;
+    }
+    if (d.state === 'walk') {
+      const g = styleFor(L, { limp: d.seed > .5 ? .7 : 0 });
+      const speed = (L.old ? .65 : .95) * (d.seed > .5 ? .75 : 1) * Math.min(1, d.t / .8 + .2);
+      const ahead = W.height(d.x + d.face * 1.5);
+      if (ahead < -.1 || (d.goal - d.x) * d.face <= 0) { d.state = 'idle'; d.t = 0; }
+      else { d.x += d.face * speed * dt; d.dist += speed * dt; }
+      const R = gait(L, d.dist / strideLen(L, g), g);
+      d.pts = worldPose(d, R, L, d.x, Math.max(0, W.height(d.x)));
+      d.mood = 1;
+      continue;
+    }
+    if (d.state === 'idle') {
+      // turn back toward the wreck now and then
+      const v = [6, 2, 1, 9, 3, 4][Math.floor(d.seed * 6)];
+      if (d.t > 4 && Math.sin(d.t * .4 + d.seed * 6) > .6) d.face = a.cx > d.x ? 1 : -1;
+      const R = d.t < 1 ? stand(L, d.t, 6) : stand(L, d.t, v);
+      d.pts = worldPose(d, R, L, d.x, gy);
+      d.mood = 0;
+      continue;
+    }
+    if (d.state === 'float') {
+      // treading water, drifting with the swell
+      const R = rig(), t = d.t, s = Math.sin(t * 2.2 + d.seed * 5);
+      R.th = [.25 + .3 * s, .1 - .3 * s]; R.sn = [R.th[0] - .5, R.th[1] - .5]; R.ft = [.6, .6];
+      R.ua = [1.35 + .45 * s, 1.35 - .45 * s]; R.fa = [R.ua[0] + .4, R.ua[1] + .4]; R.sp = .12; R.nk = -.2;
+      d.x += Math.sin(t * .3) * .05 * dt;
+      d.pts = worldPose(d, R, L, d.x, -.92 * d.S + .05 * Math.sin(t * 1.4 + d.x));
+      d.mood = 1;
+    }
+  }
+}
+
+export function drawDolls(c, V, a) {
+  if (!a.dolls || !a.people) return;
+  const z = V.z;
+  for (const d of a.dolls) {
+    const [px, py] = d.pts[0], L = look(d.id);
+    const x = (px - V.x) * z + V.cw, y = (V.y - py) * z + V.ch;
+    if (x < -80 || x > V.cw * 2 + 80 || y < -80 || y > V.ch * 2 + 80) continue;
+    const Q = d.pts.map(([wx, wy]) => [(wx - px) * d.face / d.S, -(wy - py) / d.S]);
+    c.save(); c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+    c.translate(x, y); c.scale(z * d.S * d.face, z * d.S);
+    drawBody(c, L, pointsToP(Q), { mood: d.mood, px: z * d.S, t: a.t, eyes: d.mood === 2 ? 0 : 1 });
+    c.restore();
+  }
+}

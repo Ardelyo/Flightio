@@ -1,4 +1,5 @@
 import { drawCabin, drawRescue } from "./cabin.js";
+import { drawDolls } from "./dolls.js";
 // World, effects and instrument rendering.
 import { drawAircraft, drawLights, panelPaint } from './acdraw.js';
 
@@ -278,6 +279,7 @@ export class Renderer {
       ctx.fillRect(x-width*.48,Y(0)+width*.14,width*.6,1);
     }
     drawRescue(ctx,V,ac);
+    if (ac) drawDolls(ctx,V,ac);
     // ---- soft particles
     const P = fx.p, spr = this.spr;
     for (let i = 0; i < P.length; i++) {

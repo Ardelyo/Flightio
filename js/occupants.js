@@ -1,5 +1,7 @@
 // Articulated, lap-belt restrained figures. The seat is a moving reference
 // frame, so a sudden change in floor velocity drives angular momentum.
+import {look,figure,seated} from './people.js';
+import {eject,stepDolls} from './dolls.js';
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
 const joints=[
   // angle at rest, lower and upper stops, spring, damping, effective lever
@@ -13,6 +15,7 @@ const joints=[
 export function initializeRigs(a){
   const count=a.seats.length;
   a.mood=new Uint8Array(count);
+  a.dolls=[];
   a.pose=new Float32Array(count*joints.length);
   a.rigs=a.seats.map((bay,i)=>{
     const [l,r]=bay.n;
@@ -70,7 +73,12 @@ export function stepRigs(a,dt){
   perceive(a,dt);
   for(let i=0;i<a.seats.length;i++){
     const bay=a.seats[i], rig=a.rigs[i];
-    if(bay.dead) continue;
+    if(bay.dead){
+      // thrown clear when the bay breaks open, unless already outside
+      const out=a.rescue?.order.indexOf(i);
+      if(!rig.out && !(out>=0 && a.t-a.evacStart>=a.rescue.departures[out])){rig.out=true;eject(a,bay,i,a.pose);}
+      continue;
+    }
     const [l,r]=bay.n;
     const dx=r.x-l.x, dy=r.y-l.y, length=Math.max(.08,Math.hypot(dx,dy));
     const cs=dx/length, sn=dy/length;
@@ -108,69 +116,15 @@ export function stepRigs(a,dt){
       a.pose[start+k]=clamp(next,lo,hi);
     }
   }
+  stepDolls(a,dt);
 }
 
-const shirts=['#2bafaf','#e68542','#dce3e6','#6093db','#e7b04a','#bb7cae'];
-const skins=['#b9764e','#edbc91','#905a41','#d49b78'];
-const hair=['#332726','#684631','#27272a','#3e2e2a','#b77942'];
-export function drawOccupant(c,a,id,w,size,outside=null){
-  const k=id*joints.length,q=a.pose;
-  const skin=skins[id%4], shirt=shirts[id%6], dark=hair[id%5];
-  c.save(); c.translate(w*.38,-.06); c.scale(size,size); c.lineCap='round';
-  const line=(color,width,x,y,u,v)=>{
-    c.strokeStyle=color;c.lineWidth=width;c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke();
-  };
-  const oval=(color,x,y,rx,ry)=>{
-    c.fillStyle=color;c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fill();
-  };
-  const stand=outside?.stand??0, stride=outside?.stride??0;
-  const spine=outside ? .07+.08*(1-stand) : q[k], hip=-.36-.24*stand;
-  const sx=Math.sin(spine)*.38, sy=hip-Math.cos(spine)*.38;
-  for(const side of [0,1]){
-    const step=side?stride:-stride;
-    const thigh=outside?stand*(1.49-.39*step):q[k+6+2*side];
-    const shin=outside ? .92*(1-stand)+stand*(.32*step-.09):q[k+7+2*side];
-    const kneeX=.275*Math.cos(thigh),kneeY=hip+.275*Math.sin(thigh);
-    const footX=kneeX+.275*Math.sin(shin),footY=Math.min(-.058,kneeY+.275*Math.cos(shin));
-    const jeans=side?'#466280':'#203249';
-    line(jeans,.122,0,hip,kneeX,kneeY);
-    line(jeans,.098,kneeX,kneeY,footX,footY);
-    line('#121b29',.078,footX-.02,footY,footX+.09,footY+.012);
-    line('#c5cacc',.016,footX-.04,footY+.035,footX+.111,footY+.045);
-  }
-  const arm=side=>{
-    const shoulder=outside ? .35-.3*stand+(side?-1:1)*stride*.42 : q[k+2+side*2];
-    const elbow=shoulder+(outside ? .37+.75*(1-stand) : q[k+3+side*2]);
-    const ex=sx+Math.sin(shoulder)*.192,ey=sy+Math.cos(shoulder)*.192;
-    const hx=ex+Math.sin(elbow)*.19,hy=ey+Math.cos(elbow)*.19;
-    line(side?shirt:'#263f54',.1,sx,sy,ex,ey);
-    line(side?skin:'#995e45',.064,ex,ey,hx,hy);
-    oval(skin,hx,hy,.044,.033);
-  };
-  arm(0);
-  line('#182331',.225,0,hip,sx,sy);
-  line(shirt,.20,.008,hip,sx+.008,sy);
-  if(!outside || outside.harness){
-  line('#112534',.045,-.075,hip-.036,.088,hip+.005);
-  c.fillStyle='#e4e7df';c.fillRect(.038,hip-.03,.046,.04);
-  line('#203542',.032,-.115,-.75,.062,hip-.015);
-  line('#b5c0cb',.009,-.111,-.75,.068,hip-.015);
-  }
-  c.save();c.translate(sx,sy);c.rotate(spine+(outside?.tilt??q[k+1]));
-  line(skin,.083,0,-.03,0,-.114);
-  oval(skin,.012,-.16,.091,.116);
-  oval(skin,.1,-.145,.022,.018);
-  oval(dark,0,-.218,.096,.069);
-  oval(dark,-.06,-.171,.039,.072);
-  oval(skin,-.035,-.153,.021,.026);
-  const mood=a.mood[id];
-  if(mood===3 || Math.sin(a.t*1.9+id*5)>.995) line(dark,.011,.056,-.17,.083,-.17);
-  else oval('#222b36',.071,-.169,.011,mood ? .015 : .009);
-  line(dark,.011,.049,mood?-.21:-.199,.085,-.195);
-  if(mood===3 || mood===1) oval('#673932',.081,-.11,.016,.019);
-  else line('#753d36',.009,.059,-.106,.089,-.112);
-  if(id%4===1)line(dark,.045,-.082,-.214,-.115,-.117);
-  c.restore();
-  arm(1);
+// The same character model (people.js) is used in the seat, on the slide
+// and outside, so a passenger keeps their look through the whole sequence.
+export function drawOccupant(c,a,id,w,size){
+  const L=look(id);
+  c.save(); c.translate(w*.38,-.06-.36*size);
+  figure(c,L,seated(a.pose,id*joints.length),size,1,{mood:a.mood[id],t:a.t,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1});
   c.restore();
 }
+export const REST=joints.map(j=>j[0]);

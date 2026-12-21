@@ -53,8 +53,14 @@ Pitch, throttle, flaps, brakes and gear remain accessible after an incident. A d
 
 Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards neighbours and cover their faces near smoke. **Rescue** follows the exit. Neighbours can wait for each other and move together down the evacuation route. These are simulated behaviours based on local motion, visible fire sources and nearby passengers. Smoke exposure is an approximation. The game does not simulate lung physiology, injury or independent human reasoning.
 
-## Helicopter rescue
+## People and rescue
 
-Select **Rescue** after impact. Once the aircraft slows enough for evacuation, the camera frames the exit and pickup zone. A helicopter approaches over the truck or raft, lowers a winch, lifts the first evacuee and departs. The other passengers stay at the staging area. This is a scripted rescue sequence with accelerated timing. Replay shows the portion captured during the recording window.
+Every passenger is one character model, drawn from their seat number: build, height, age, skin tone, hair, clothes, glasses, bags. They keep that look in the seat, on the slide, walking, in the raft, hanging from the winch and when thrown clear. The skeleton has hips, knees, ankles, shoulders, elbows and a neck. Walking uses a keyframed gait with heel strike and toe-off. The feet are planted on the ground and the stride is driven by distance covered, so feet do not slide. Gaits vary by person: brisk, hurried, elderly, limping, assisted by a neighbour or crawling across a raft.
 
-The same passenger artwork, proportions and clothing carry from the seat to the slide and hoist. **VFX off** suppresses rotor wash, searchlight glow, flashing beacons and impact particles while keeping the aircraft, debris and rescue equipment visible.
+After the slide, people stand up, walk to the assembly line and settle into their own idle: arms crossed, hands on head, on the phone, catching their breath, sitting on the grass, a hand on a neighbour's shoulder, waving at the helicopter, glancing back at the wreck. Firefighters run from the tender. One steadies people at the foot of the slide and one works a hose on the nearest fire. A medic moves along the line and hands out foil blankets.
+
+Select **Rescue** after impact. The helicopter approaches and the winchman rides the cable down. A strop goes around the first evacuee, and both are lifted together with a damped swing. This is a scripted sequence with accelerated timing.
+
+When a cabin bay breaks open, its occupant becomes a ragdoll: 13 verlet points with bone lengths, soft joint limits, air drag, ground friction and buoyancy in water. After coming to rest they lie still for a few seconds, then kneel, stand and walk clear of the wreck. After a very violent ejection they stay down for the search. Nothing graphic is drawn. Replay records the ragdoll poses.
+
+Run `node tests/people.mjs` to check foot contact through every gait, ragdoll ejection and recovery, and replay. Open `tests/people.html` from the local server for a sheet of characters and poses.

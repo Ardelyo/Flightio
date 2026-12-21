@@ -1,4 +1,4 @@
-import { airlift } from './airlift.js';
+import { airlift, spacing } from './airlift.js';
 import { stepRigs } from './occupants.js';
 import { Recorder } from './recorder.js';
 import { seatCabin, updateRescue, evacuated } from './cabin.js';
@@ -134,7 +134,7 @@ function drawView(a,dt,sdt) {
   const rescue=mode==='rescue' && a.rescue;
   const lock=mode==='fixed'||mode==='free';
   const zoom=target?2.6:mode==='wide' ? .49 : a.dead ? .82 : 1;
-  const z=rescue ? Math.min(R.W/Math.max(26,rescue.staging+rescue.order.length*.56+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
+  const z=rescue ? Math.min(R.W/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
   cam.z+=(z-cam.z)*(replay?1:Math.min(1,dt*7));
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
   let x=a.cx+clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
@@ -146,7 +146,7 @@ function drawView(a,dt,sdt) {
   }
   if(rescue){
     const drift=a.ditched?a.cx-rescue.origin:0;
-    x=rescue.exit+drift+rescue.dir*((a.ditched?5:rescue.staging)+rescue.order.length*.56+7)/2;
+    x=rescue.exit+drift+rescue.dir*((a.ditched?5:rescue.staging)+rescue.order.length*spacing(a)+7)/2;
     y=rescue.base+4.7;
   }
   if(lock && fixed){x=fixed.x;y=fixed.y}
@@ -534,4 +534,4 @@ function frame(now) {
 
 applyCfg(); reset();
 requestAnimationFrame(t => { last = t; frame(t); });
-window.__game = { input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; } };
+window.__game = { input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };

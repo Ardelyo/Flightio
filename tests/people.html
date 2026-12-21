@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8><title>People sheet</title>
+<style>body{margin:0;background:#9fc3d6}canvas{display:block}</style>
+<canvas id=c></canvas>
+<script type=module>
+import {look,figure,gait,styleFor,stand,slideSit,hang,crawl,kneel,lerpRig,sitGround} from '../js/people.js';
+const q=new URLSearchParams(location.search), T=+(q.get('t')||0), cv=document.getElementById('c');
+const W=1400,H=900; cv.width=W*2;cv.height=H*2;cv.style.width=W+'px';cv.style.height=H+'px';
+const c=cv.getContext('2d'); c.scale(2,2);
+c.fillStyle='#6d8f52';c.fillRect(0,0,W,H);
+const S=+(q.get("s")||62);
+const only=q.get('r'); let ri=0;
+const row=(y,items)=>{const me=ri++; if(only!=null){ if(+only!==me) return; y=H*.8*62/S; items=items.slice(+(q.get('o')||0));}c.fillStyle='#4e6b3a';c.fillRect(0,y*S/62,W,3);items.forEach(([L,R,o],i)=>{c.save();c.translate(60+i*(S*1.8),y*S/62);figure(c,L,R,S,o?.face||1,o);c.restore();});};
+const ids=[0,1,2,3,4,5,6,7,8,9,10,11];
+row(200,ids.map((id,i)=>{const L=look(id);return [L,gait(L,T+i*.08,styleFor(L))]}));
+row(390,ids.map((id,i)=>{const L=look(id+12);return [L,stand(L,T*3+i,i%9),{mood:i%6,t:T}]}));
+const L0=look(3),L1=look(7);
+row(560,[[L0,slideSit(L0,0,0)],[L0,slideSit(L0,0,1)],[L1,hang(L1,T*4)],[look('winch'),hang(look('winch'),T*4+1),{face:-1}],[L1,crawl(L1,T)],[look('medic'),kneel(look('medic'),T)],[L1,sitGround(L1,T)],[look('ff1'),gait(look('ff1'),T,styleFor(look('ff1')))],[look('ff2'),stand(look('ff2'),T,0)],[look('pilot'),stand(look('pilot'),T,0)],[L0,gait(L0,T,styleFor(L0,{limp:1}))],[L1,gait(L1,T,styleFor(L1,{smoke:1}))]]);
+row(760,[0,1,2,3,4,5,6,7,8,9,10,11].map(i=>{const L=look(24+i);return [L,gait(L,i/12,styleFor(L,{hurry:1}))]}));
+</script>
