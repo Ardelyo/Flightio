@@ -1,6 +1,6 @@
 // Game modes on top of free flight: Flight School lessons and two scored challenges.
 // Each mode picks its own start and checks the live aircraft every tick.
-import { clamp, KT, FT, FPM } from './util.js';
+import { clamp, KT, FPM, heightFt as ftAgl } from './util.js';
 
 export const MODES = [
   ['free', 'Free flight', 'any aircraft, any start'],
@@ -11,7 +11,6 @@ export const MODES = [
 export const AIM = 400; // aim point, metres past the ALFA threshold
 
 const deg = r => r * 180 / Math.PI;
-const ftAgl = a => Math.max(0, a.agl) * FT;
 const stopped = a => !a.airborne && Math.hypot(a.cvx, a.cvy) < 1.2;
 
 // Steps: text, check(a, state, dt) -> true when done. `hold` keeps a condition for some seconds.

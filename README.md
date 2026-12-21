@@ -25,7 +25,7 @@ Keyboard: Up / Down (or W / S) pitch, Shift / Ctrl throttle, G gear, F / V flaps
 
 - **Black box** (after a flight, or Menu → Flight → Black box): 10 Hz charts of airspeed, height, vertical speed, load, throttle and engine, fuel and structural stress, with touchdowns, stalls, failures and first contact marked. Drag across the charts to read values.
 - **Touchdown grade** A–F from sink rate, load and bounces of more than 25 cm.
-- **Damage inspector:** with X-ray on, in the cabin view or after a crash, a panel lists the health of the nose, forward and aft cabin, tail cone, each wing, the tail, each engine and each gear leg.
+- **Damage inspector:** after a crash, tap **Damage** to colour the aircraft by health: green, amber, red. The crash report lists the worst parts
 
 ## Predictive camera
 
@@ -57,7 +57,7 @@ Run `node tests/flight.mjs` with Node 22.12+ to check takeoffs, touchdowns, stee
 
 Under **Menu → Start**, try **Ditching** for a shallow water entry or **Water impact** for a steep descent. Use **Start flight** to apply the selection. The water readout gives horizontal speed and distance travelled from first contact. For a lower-drag approach, keep retractable landing gear up. The Finch has fixed gear.
 
-After a ground crash, drag the scene or pinch to zoom. Tap the amber **Report** indicator to inspect damage, then **Cockpit** to return. Tap or drag the strip in the cockpit report to jump along the debris field. Amber marks initial contact, white marks the main wreck and the outlined area shows the camera view. **Center** returns to the largest section.
+After a ground crash, drag the scene or pinch to zoom. Tap the red message ending in **Report** to inspect damage, then **Cockpit** to return. Tap or drag the strip in the cockpit report to jump along the debris field. Amber marks initial contact, white marks the main wreck and the outlined area shows the camera view. **Center** returns to the largest section.
 
 See [the realism audit](AUDIT.md) for the scenarios, changes and model limitations.
 
@@ -67,7 +67,7 @@ See [the realism audit](AUDIT.md) for the scenarios, changes and model limitatio
 
 The view selector works in live flight and replay. Follow and Wide track the main section. Cockpit, Wing and Tail follow their respective structural nodes, even after separation. Fixed holds a world position. Free lets you pan. Rescue tracks the exit once evacuation starts. Turn on **X-ray** to see the side cutaway, passenger seats and cargo.
 
-Choose **Cabin** for a close-up cutaway. Drag to pan and pinch to zoom. The corner icon at the top right hides or restores the controls. Flight continues while the controls are hidden. Use **Hide people** on the impact warning or **Menu → Options → Show people** to control visibility in live flight and replay.
+Choose **Cabin** for a close-up cutaway. Drag to pan and pinch to zoom. The eye button opens the view tools; **Hide all** clears the screen and the corner icon restores the controls. Flight continues while the controls are hidden. Use **Hide people** on the impact warning or **Menu → Options → Show people** to control visibility in live flight and replay.
 
 Each visible passenger has ten spring-driven joints responding to local acceleration and rotation. The hips stay anchored to the seat. This is a non-graphic side view with joint limits and no individual limb collision solver.
 
@@ -77,7 +77,7 @@ Run `node tests/recorder.mjs` to check that replay preserves the live simulation
 
 ## Flying after impact
 
-Pitch, throttle, flaps, brakes and gear remain accessible after an incident. A disconnected cockpit shows **Link lost**. Commands only affect connected working parts. The initial incident cuts engine power. Restart with the engine switch if a working engine is still connected, dry and fuelled. Ditching and evacuation inhibit restart.
+The levers stay available until the aircraft comes to rest, then the view tools take their place; the keyboard controls keep working. A disconnected cockpit shows **Link lost**. Commands only affect connected working parts. The initial incident cuts engine power. Restart with the engine switch if a working engine is still connected, dry and fuelled. Ditching and evacuation inhibit restart.
 
 Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards neighbours and cover their faces near smoke. **Rescue** follows the exit. Neighbours can wait for each other and move together down the evacuation route. These are simulated behaviours based on local motion, visible fire sources and nearby passengers. Smoke exposure is an approximation. The game does not simulate lung physiology, injury or independent human reasoning.
 

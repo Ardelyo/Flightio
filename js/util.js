@@ -8,3 +8,5 @@ export const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; r
 export const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 // unit conversions used by the instruments and messages
 export const KT = 1.943844, FT = 3.28084, FPM = 196.8504;
+// The one height the player sees: feet from the lowest wheel (or the belly) to the ground.
+export const heightFt = a => Math.max(0, a.agl - a.spec.gear.len * a.gearPos) * FT;

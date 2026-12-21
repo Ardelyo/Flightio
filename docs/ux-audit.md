@@ -73,6 +73,9 @@ one spacing unit (4 px).
 
 ## Plan
 
+Steps 1 and 2 are built. Two changes from the plan: two small gauges stay, and
+STALL comes before PULL UP, because pulling while stalled makes it worse.
+
 ### Step 1: Fix what misleads (findings 3, 4, 6, 9, 11, 12, 13)
 - Colour rules above; warnings ordered by time to impact, with the action:
   PULL UP, then STALL · NOSE DOWN, then FIRE.

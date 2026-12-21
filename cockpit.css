@@ -1,182 +1,47 @@
+/* Shared type, colour and the menu. The cockpit itself is in deck.css. */
 @font-face{font-family:Panel;src:url(fonts/panel.ttf)}
-:root{--mono:Panel,sans-serif;--dim:#c2c6cb;--deck:clamp(235px,36vh,310px);--green:#b7ef74;--panel:#282a2c;--line:#505052}
-header,#strip,#deck{position:fixed;left:0;right:0;display:flex;align-items:center;font:16px/1 Panel,sans-serif;letter-spacing:.055em;text-transform:uppercase}
-header,#strip{padding:0 calc(3vw + var(--sr)) 0 calc(3vw + var(--sl));gap:6px;color:white;text-shadow:0 1px 3px #1237}
-header{top:calc(var(--st) + 2.7vh)}
-#brand{display:flex;align-items:center;font:bold italic 24px Panel;letter-spacing:.045em;margin-right:8px}
-#brand svg{width:40px;margin-right:6px}
-#acName{border-left:1px solid #fffa;padding-left:14px}
-header button,#strip button{min-width:44px;height:44px;background:#101921bf;border-radius:3px;box-shadow:0 1px 2px #0003}
-#vfx{margin-left:auto;padding:0 13px}
-#bSlow{font-size:22px}
-#bSlow.on,#bSlow.auto{color:var(--amber)}
-#bReset svg{width:21px;fill:none;stroke:white;stroke-width:2}
-#strip{bottom:calc(var(--deck) + var(--sb) + 14px)}
-#strip button{font-size:26px}
-#info{margin-left:auto;text-align:right}
-#wind{margin-left:9px}
-#deck{bottom:0;height:calc(var(--deck) + var(--sb));padding:0 var(--sr) var(--sb) var(--sl);justify-content:center;background:linear-gradient(#48494a,#353637 60%,#292a2b);border-top:3px ridge #717274;box-shadow:0 -4px 9px #0004}
-#toasts{top:calc(var(--st) + 70px)}
-#menu{background:#191a1bf5}
-#menu :is(.tog,.chip,.sl),#bar .btn,.toast,#result{border-radius:3px}
-#menu :is(.chip b,.tog b,#menu h2),.toast{font-size:16px}
-#menu h2{font-size:13px}
-#result{z-index:2}
-@media(max-width:650px){
-#acName{display:none}
-#brand{font-size:19px;margin:0}#brand svg{width:28px}
-header,#strip,#deck{font-size:clamp(12px,3.5vw,15px)}
-#wind{margin-left:2px}
-#vfx{padding:0 8px}
-}
-@media(max-height:550px){
-:root{--deck:42vh}
-#strip{bottom:calc(var(--deck) + var(--sb) + 4px)}
-header{top:calc(var(--st) + 4px)}
-#toasts{top:50px}
-header button,#strip button{height:40px;min-width:40px}
-}
+:root{--mono:Panel,sans-serif;--dim:#c2c6cb;--pick:#f0f2ed;--panel:#222c32;--line:#505052}
+
+/* the name shows with the menu; in flight the sky stays empty */
+#brand{display:none;position:fixed;top:calc(var(--st) + 14px);left:calc(var(--sl) + 14px);align-items:center;gap:6px;color:#fff;
+  font:italic 20px Panel,sans-serif;letter-spacing:.045em;pointer-events:none}
+#brand svg{width:28px}
+body:has(#menu[open]) #brand{display:flex}
+
+/* optional map for digital instruments */
 #map{display:none}
-.digital #map{display:block;position:fixed;top:calc(var(--st) + 2.7vh + 50px);left:3vw;width:min(420px,94vw);height:35px;background:#121b24ba;pointer-events:none}
-.digital #toasts{top:calc(var(--st) + 2.7vh + 90px)}
-.digital #pfd{border-radius:3px}
-@media(max-height:550px){
-.digital #map{top:calc(var(--st) + 44px);height:24px;width:32vw}
-#toasts,.digital #toasts{top:calc(var(--st) + 4px);left:26vw;right:26vw}
-#toasts .toast{font-size:12px;padding:4px}
-#toasts .toast:not(:last-child){display:none}
-#acName{display:none}
-}
-@media(max-width:370px){
-}
-#wind,#info{white-space:nowrap}
-@media(max-width:370px){#strip{font-size:11px;gap:4px}}
+.digital #map{display:block;position:fixed;top:calc(var(--st) + 8px);left:calc(var(--sl) + var(--rail) + 8px);width:min(320px,60vw);height:28px;border-radius:4px;background:#121b24ba;pointer-events:none}
+.replaying #map,.report #map,.focus #map{display:none!important}
 
-#center,#inspect,.wreck #wind{display:none}
-.wreck #center{display:block;font-size:14px;padding:0 10px}
-#backDeck{display:none}
-.report #backDeck{display:block}
-.report #result .row .btn{flex:1;min-width:0;padding-inline:2px}
-.report #result.show{
-  top:auto;bottom:calc(var(--deck)*.05 + var(--sb));height:calc(var(--deck)*.67);
-  width:min(520px,96vw);background:#191a1b;border:1px solid #111;
-  display:flex;flex-direction:column;justify-content:space-evenly;
-  box-shadow:inset 0 1px 6px #000,0 1px 1px #ffffff50;
-}
-.report #inspect{display:block;color:#c0c4c6;position:absolute;right:14px;top:16px;font:14px Panel}
-.report #resBody{font-size:15px}
-.report #resBody b{font-size:18px}
-.report #resTitle{font-size:16px}
-.report #resMenu{border-color:#737373}
-@media(max-height:550px){
-.report #result.show{padding:2px 8px;height:calc(var(--deck) - 10px);bottom:calc(4px + var(--sb))}
-.report #inspect{top:4px}
-.report #resBody{display:flex;justify-content:space-between;margin:2px 0;font-size:12px}
-.report #resBody b{font-size:14px}
-.report #result .btn{height:clamp(34px,12vh,44px)}
-}
-@media(max-width:360px){
-.report #resBody,.report #resBody b{font-size:14px}
-.report #inspect{font-size:12px}
-}
-#trail{width:100%;height:32px;touch-action:none;background:#0a0d0e;cursor:crosshair;margin-bottom:7px}
-#trail[hidden]{display:none}
-.report #resBody{margin:5px 0}
-.report #result.show{padding-block:8px}
-@media(max-height:550px){
-.report #result.show{padding-block:2px}
-#trail{height:22px;margin-bottom:2px}
-.report #resBody{margin:0}
-}
-#result:not(.show){visibility:hidden}
-@media(max-width:365px){.wreck #info{font-size:10px}.wreck #center{padding:0 5px}}
-
-/* Camera selector and recorder */
-#views,#response,#transport{font:15px/1 Panel,sans-serif;letter-spacing:.05em;text-transform:uppercase;position:fixed}
-#views{bottom:calc(var(--deck) + var(--sb) + 70px);left:3vw;display:flex;gap:5px}
-#views label,#views button,#transport button{
-  background:linear-gradient(#30383d,#181e21);border:1px solid #131719;border-radius:3px;
-  color:#f1f3f4;box-shadow:inset 0 1px #ffffff29,0 2px 3px #0003;
-  display:flex;align-items:center;justify-content:center;height:40px;padding:0 14px;
-}
-#views label{padding:0;position:relative}
-#views svg{width:18px;position:absolute;left:10px;stroke:currentColor;fill:none;stroke-width:1.8;pointer-events:none}
-#views select{font:inherit;letter-spacing:.05em;color:inherit;text-transform:uppercase;appearance:none;background:none;border:none;padding:0 20px 0 34px;height:100%;cursor:pointer}
-#views option{color:#fff;background:#202529}
-#views label:after{content:"";border:4px solid transparent;border-top-color:#ddd;position:absolute;right:7px;top:46%;pointer-events:none}
-#views #xray[aria-pressed=true]{color:#93f3ed;border-color:#88d8d8;background:#12373d}
-#views #replay:disabled{color:#adb4b8}
-#views #replay:not(:disabled){color:#ffce62}
-#response{top:calc(var(--st) + 82px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#172025ed;color:#ffe3a2;border-left:3px solid #f2a937;padding:10px 14px;pointer-events:none}
-.wreck #toasts,.replaying #toasts,.replaying #result,.replaying #replay,.replaying #map,.replaying #bSlow,.replaying #wind,.replaying #acName{display:none}
-#transport{left:50%;transform:translateX(-50%);bottom:calc(var(--deck)*.12 + var(--sb));height:calc(var(--deck)*.76);width:min(94vw,620px);display:flex;flex-direction:column;justify-content:space-evenly;background:#151a1d;box-shadow:inset 0 3px 10px #000,0 1px #848585;z-index:3;padding:12px 16px;border-radius:4px}
-#transport[hidden]{display:none}
-.tape,.controls{display:flex;align-items:center;gap:8px}
-.tape span:first-child{color:#ffb952}
-#recordInfo{margin-left:auto;color:#b7cdcc}
-#stamp{font-variant-numeric:tabular-nums}
-#seek{margin:0;touch-action:none;height:40px}
-#transport button{flex:1;padding:0 4px}
-#transport #live{flex:1.6;background:#ecb449;color:#171819}
-@media(min-width:850px){
-#views{left:50%;transform:translateX(-50%);bottom:calc(var(--deck) + var(--sb) + 16px);z-index:1}
-}
-@media(max-width:480px){
-#views,#transport{font-size:13px}
-#views button{padding:0 12px}
-#transport{padding:8px}
-}
-@media(max-height:550px){
-#views{z-index:1;left:50%;transform:translateX(-50%);bottom:calc(var(--deck) + var(--sb) + 5px);font-size:12px}
-#views button,#views label{height:34px;padding:0 7px}
-#views label{padding:0}
-#wind,.wreck #info{display:none}
-#info{font-size:11px}
-#response{top:calc(var(--st) + 8px);font-size:12px;padding:9px}
-#transport{height:calc(var(--deck)*.94);bottom:calc(var(--deck)*.03 + var(--sb));padding:5px 12px}
-#transport button{height:34px}
-#seek{height:30px}
-}
-body.replaying #result.show{display:none}
-#transport button:disabled{opacity:.48}
-#seek{background:linear-gradient(90deg,transparent calc(var(--cue) - 1px),#ffa838 var(--cue),transparent calc(var(--cue) + 2px))}
-#transport{background:repeating-linear-gradient(0deg,#ffffff03 0 1px,transparent 1px 4px),linear-gradient(#1e2528,#111517)}
-@media(max-height:550px){#response{max-width:43vw;text-align:center;white-space:normal}}
-
-/* A single viewing rail, with a persistent way back to the instruments. */
-#focus{position:fixed;right:calc(var(--sr) + 3vw);top:calc(var(--st) + 2.7vh);width:44px;height:44px;display:grid;place-items:center;background:#101921bf;border-radius:3px;z-index:3}
+/* Clear screen: one quiet button to come back. */
+#focus{display:none;position:fixed;right:calc(var(--sr) + 12px);top:calc(var(--st) + 12px);width:44px;height:44px;place-items:center;background:#1019218c;border-radius:8px;z-index:3;opacity:.6}
 #focus svg{stroke:white;stroke-width:1.8;fill:none;width:22px}
-header{padding-right:calc(var(--sr) + 3vw + 50px)}
-body.focus :is(header,#strip,#deck,#result,#transport,#response,#map,#toasts,#views){display:none!important}
-.focus #focus{opacity:.55;background:#1019218c}
-.focus #focus svg{transform:scale(.78)}
-#notice{position:fixed;top:calc(var(--st) + 80px);left:50%;transform:translateX(-50%);display:flex;align-items:center;width:min(94vw,430px);background:#14222bf5;border-left:3px solid #ffc35c;color:#e9f0f2;padding:7px 6px 7px 12px;gap:6px;font:14px/1.25 Panel;box-shadow:0 2px 6px #0003;z-index:4}
+.focus #focus{display:grid}
+body.focus :is(#deck,#result,#transport,#views){display:none!important}
+
+/* One-time content notice: over the cockpit, not over the world. */
+#notice{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 8px);z-index:5;width:min(94vw,520px);
+  display:flex;align-items:center;gap:6px;padding:7px 6px 7px 12px;border-radius:8px;background:#14222b;color:#e9f0f2;font:14px/1.25 Panel,sans-serif;box-shadow:0 2px 6px #0006}
 #notice[hidden]{display:none}
-#notice strong{display:block;color:#ffca6d;text-transform:uppercase;letter-spacing:.09em}
-#notice button{height:42px;flex-shrink:0}
-#hidePeople{margin-left:auto;border:1px solid #ffffff55;padding:0 8px;border-radius:3px}
-#dismiss{width:36px;font:22px sans-serif}
-body:has(#notice:not([hidden])) :is(#toasts,#response){display:none}
-#views{gap:0}
-#views label,#views button{border-radius:0;border-left:1px solid #ffffff1f;background:linear-gradient(#26343d,#162027);box-shadow:inset 0 1px #ffffff14}
-#views label{border-radius:5px 0 0 5px}
-#views #replay,.replaying #views #xray{border-radius:0 5px 5px 0}
-#views label:after{border-top-color:#a5b7c1}
-#views #xray[aria-pressed=true]{border:1px solid #499a98;background:#144245}
-#strip button{background:#131d24cf}
-#strip button:active,#focus:active{background:#111}
+#notice strong{display:block;letter-spacing:.06em}
+#notice button{height:44px;flex-shrink:0}
+#hidePeople{margin-left:auto;border:1px solid #ffffff55;padding:0 8px;border-radius:6px}
+#dismiss{width:44px;font:22px sans-serif}
+
+#frames{position:fixed;top:calc(8px + var(--st,0px));left:calc(var(--sl) + var(--rail) + 8px);pointer-events:none;background:#0b141dcc;color:#fff;padding:4px 8px;font:14px Panel,monospace;border-radius:4px;z-index:3}
+
+/* menu */
 #menu{inset:auto 0 0;height:min(78vh,500px);height:min(78dvh,calc(500px + var(--sb)));border-top:1px solid #66747d;background:#171d21;box-shadow:0 -6px 18px #0003;backdrop-filter:none;overscroll-behavior:contain}
 
 #tabs{display:flex;justify-content:center;background:#20282e;z-index:2;box-shadow:0 1px #080e12;padding-inline:var(--sl) var(--sr)}
-#tabs button{font:15px Panel;flex:1;max-width:110px;text-transform:uppercase;color:#b9c6cd;height:46px;border-bottom:2px solid transparent}
-#tabs button[aria-pressed=true]{color:#ffcb69;border-color:currentColor}
+#tabs button{font:15px Panel;flex:1;max-width:110px;text-transform:uppercase;color:#b9c6cd;height:46px;letter-spacing:.02em;border-bottom:2px solid transparent}
+#tabs button[aria-pressed=true]{color:var(--pick);border-color:currentColor}
 #menu .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 #menu .three,#menu #mPlane{grid-template-columns:repeat(3,minmax(0,1fr))}
 #menu h2{margin:14px 0 7px;color:#a2b3bb;font-size:12px}
 #menu :is(.chip,.tog,.sl){border-color:#3b484f;background:#222c32;padding:8px 10px}
-#menu .chip.sel{border-color:#c99649;background:#342f25}
-#menu .chip.sel b{color:#ffcd74}
-#menu #mPlane i{font-size:10px}
+#menu .chip.sel{border-color:var(--pick);background:#3a454c}
+#menu .chip.sel b{color:var(--pick)}
 #menu .chip i{line-height:1.15}
 #menu .chip b{font-size:15px}
 #menu .fail b{color:#ff9d8c}
@@ -184,41 +49,24 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){display:none}
 #bar .btn{height:46px}
 #bar .btn.ghost{background:#222c32}
 
-@media(max-width:520px){
-#brand{font-size:16px}
-#brand svg{width:23px}
-#views{left:calc(var(--sl) + 3vw);bottom:calc(var(--deck) + var(--sb) + 14px);z-index:1}
-#strip{bottom:calc(var(--deck) + var(--sb) + 58px);pointer-events:none}
-#strip button{position:fixed;bottom:calc(var(--deck) + var(--sb) + 14px);min-width:38px;height:40px;pointer-events:auto}
-#bZin{right:calc(var(--sr) + 3vw)}
-#bZout{right:calc(var(--sr) + 3vw + 40px)}
-#strip #center{position:static;height:30px;font-size:11px}
-#strip #wind{margin:0}
-#strip #info,#strip #wind{line-height:24px}
-#views button{padding:0 10px}
-}
+
 @media(max-width:365px){
-#views label select{padding-left:8px}
-#views svg{display:none}
-#views button{padding:0 8px}
 #tabs button{font-size:13px}
 #menu #mPlane i{display:none}
 #menu :is(.chip,.tog,.sl){padding:6px}
 }
 @media(max-height:550px){
-#focus{top:calc(var(--st) + 4px);height:36px}
 #menu{height:calc(100vh - var(--st));height:calc(100dvh - var(--st))}
-#notice{top:calc(var(--st) + 4px);width:60vw;font-size:12px;padding:3px 5px}
-#tabs button{height:42px}
+#tabs button{height:44px}
 #menu .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 #bar{padding-block:4px calc(var(--sb) + 4px)}
-#bar .btn{height:42px}
+#bar .btn{height:44px}
 }
-
 #menu input{touch-action:pan-y;min-width:0}
 #menu .help{font-size:14px}
-#menu .chip i,#menu .tog i{color:#becbd1}
-#menu button:focus-visible{outline:2px solid #ffcc66;outline-offset:-3px}
+#menu :is(.chip i,.tog i,output){color:#becbd1;font-size:12px}
+:is(button,select,.ctl):focus-visible{outline:2px solid var(--pick);outline-offset:2px}
+#menu button:focus-visible{outline-offset:-3px}
 #menu .in{scrollbar-color:#677580 #181f23}
 @media(min-width:540px){
   #mToggles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -228,78 +76,23 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){display:none}
   #flight .chip i{display:none}
   #flight #mStart{grid-template-columns:repeat(4,1fr)}
   #menu h2{margin:8px 0 4px}
-  #menu .chip{min-height:42px}
+  #menu .chip{min-height:44px}
   #menu .in{padding-bottom:6px}
   #weather .sl{grid-template-columns:80px 1fr 115px;padding:5px 9px}
   #weather output{grid-column:3}
 }
-@media(max-height:550px) and (max-width:680px){
-  #response{left:38%;max-width:33vw;font-size:11px;padding:6px}
-}
 
-#frames{position:fixed;top:calc(52px + var(--st,0px));left:12px;pointer-events:none;background:#0b141dcc;color:#a5efdc;padding:4px 8px;font:14px Panel,monospace;border-radius:4px;z-index:3}
-/* ---- modes, damage inspector, black box */
-#coach{width:min(560px,94vw);
-  background:#172025ef;border-left:3px solid #5fb8e8;color:#e8eef1;padding:9px 12px;display:grid;gap:4px;font:14px/1.3 system-ui,sans-serif;box-shadow:0 3px 10px #0006}
-#coach[hidden],#parts[hidden]{display:none}
-#coach{grid-template-columns:1fr auto}#coach span{grid-column:1/-1}#coach div{grid-row:1;grid-column:2}
-#coach b{align-self:center;font:12px/1 Panel,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8fd0f5}
-#coach.good{border-left-color:#7bd88f}#coach.good b{color:#9be7a0}
-#coach.bad{border-left-color:#f26b5b}#coach.bad b{color:#ff9e93}
-#coach div{display:flex;gap:6px;justify-content:flex-end}
-#coach button{font:12px/1 Panel,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#f1f3f4;background:linear-gradient(#30383d,#181e21);border:1px solid #131719;border-radius:3px;height:32px;padding:0 12px}
-#coach button#coachNext,#coach button#coachRetry{background:linear-gradient(#2f6c8c,#1d4459)}
-.replaying #coach,.report #coach{display:none}
-#parts{position:fixed;z-index:1;left:3vw;bottom:calc(var(--deck) + var(--sb) + 118px);max-height:calc(100vh - var(--deck) - var(--sb) - 230px);overflow:auto;width:178px;background:#141b1fe6;color:#dfe6ea;padding:8px 9px;font:11px/1.2 system-ui,sans-serif;display:grid;gap:3px;border-radius:3px;pointer-events:none}
-#parts h3{margin:0 0 2px;font:11px/1 Panel,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#9fb3bd}
-#parts div{display:grid;grid-template-columns:1fr 54px 32px;white-space:nowrap;gap:5px;align-items:center}
-#parts i{height:5px;background:#2b3439;position:relative;border-radius:2px;overflow:hidden}
-#parts i::after{content:'';position:absolute;inset:0 auto 0 0;width:var(--hp);background:var(--c)}
-#parts b{text-align:right;font-variant-numeric:tabular-nums}
-.replaying #parts{display:none}
+/* black box */
 #bbox{width:min(760px,96vw);height:min(620px,88vh);padding:0;border:1px solid #2d383e;background:#11171a;color:#e8eef1;border-radius:4px}
 #bbox[open]{display:flex;flex-direction:column}
 #bbox::backdrop{background:#000a}
 .bbhead{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #263035;font:13px/1.3 system-ui,sans-serif}
 .bbhead b{font:13px/1 Panel,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#8fd0f5}
 #bbGrade{flex:1;color:#c9d1d9}
-#bbClose{width:40px;height:40px;background:#222c32;border:1px solid #3b484f;color:#fff;border-radius:3px;font-size:16px}
+#bbClose{width:44px;height:44px;background:#222c32;border:1px solid #3b484f;color:#fff;border-radius:3px;font-size:16px}
 #bbChart{flex:1;width:100%;min-height:0;touch-action:none}
 #menu #mSb .sl{display:grid;grid-template-columns:96px 1fr 92px;align-items:center;gap:8px;margin-top:6px}
 #menu #mCam .sl{display:grid;grid-template-columns:110px 1fr 70px;align-items:center;gap:8px;margin-top:6px}
 #menu :is(#mSb,#mCam) .sl output{grid-column:3;grid-row:1;text-align:right}
 #menu :is(#mSb,#mCam) .sl{margin:0 0 6px}
 #mCam .tog{margin-top:6px;width:100%}
-@media(max-height:550px){
-#coach{width:100%;font-size:12px;padding:5px 9px}
-#coach button{height:28px}
-#parts{bottom:calc(var(--deck) + var(--sb) + 52px);max-height:calc(100vh - var(--deck) - var(--sb) - 100px);width:310px;font-size:10px;gap:1px 10px;padding:5px 7px;grid-template-columns:1fr 1fr}
-#parts h3{grid-column:1/-1}
-#parts div{grid-template-columns:1fr 30px 28px}
-}
-
-/* One stack for everything that speaks over the view: items line up, never overlap.
-   The camera frames the aircraft in the space left below it (see freeView in main.js). */
-#stack{position:fixed;z-index:2;top:calc(var(--st) + 2.7vh + 52px);left:3vw;right:3vw;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none}
-#stack>*{position:static!important;transform:none!important;margin:0!important;pointer-events:auto;max-width:100%}
-#stack>#toasts{pointer-events:none;width:100%}
-#stack>#response{pointer-events:none}
-#coach{cursor:pointer}
-#coach.mini span{display:none}
-#coach.mini{padding:5px 10px}
-#views #dmg[hidden]{display:none}
-@media(max-height:550px){
-#stack{top:calc(var(--st) + 4px);left:24vw;right:24vw}
-}
-
-/* The world view carries no text. Words live on the cockpit message display. */
-#stack>#coach,#stack>#response,#stack>#toasts,#parts{display:none!important}
-#pn #warn.cmd{color:#9fd8ff;text-shadow:0 0 7px #4fb4ff88;background:radial-gradient(ellipse at 50% 0,#0f2230,#070b0e 80%)}
-#pn #warn.good{color:#a6f0b0;text-shadow:0 0 7px #46d39a88}
-#pn #warn.long{font-size:12px;letter-spacing:.04em;line-height:1.15;white-space:normal;padding:0 6px}
-.report #resBody .parts{grid-column:1/-1;flex-basis:100%;font-size:12px;color:#c4ccd0;line-height:1.3}
-.report #resBody .parts b{font-size:12px}
-#result.good #resTitle{color:#9be7a0}
-/* the one-time impact notice sits over the cockpit, not over the world */
-#stack>#notice{position:fixed!important;left:50%!important;transform:translateX(-50%)!important;top:auto!important;bottom:calc(var(--sb) + 8px)!important;z-index:5;width:min(94vw,520px)}
-@media(max-height:550px){.report #resBody{flex-wrap:wrap}}

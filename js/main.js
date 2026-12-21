@@ -35,7 +35,7 @@ let sim, ac, acc = 0, last = 0, slow = false, cineT = 0, timeScale = 1, paused =
 let panX = 0, panY = 0, bounds = null;
 const cam = { x: 0, y: 0, z: 6, cy: 300 };
 const input = { stick: 0, keyStick: 0, thrKey: 0 };
-const pfd = $('pfd'), pctx = pfd.getContext('2d'), map = $('map'), mctx = map.getContext('2d');
+const pfd = $('pfd'), pctx = pfd.getContext('2d'), pfd2 = $('pfd2'), pctx2 = pfd2.getContext('2d'), map = $('map'), mctx = map.getContext('2d');
 
 let custom = null;
 const STARTS = {
@@ -95,6 +95,7 @@ const camera=$('camera');
 let noticeTimer;
 function warnPassengers(){
   if(!cfg.people || cfg.seenMotion) return;
+  $('noticeText').textContent='Passengers can be hurt or killed in a crash. '+(cfg.blood?'Blood is on.':'Blood is off.')+' Change it under Injuries and blood in Options.';
   $('notice').hidden=false;
   clearTimeout(noticeTimer);
   noticeTimer=setTimeout(dismissWarning,6500);
@@ -108,13 +109,21 @@ $('dismiss').onclick=dismissWarning;
 $('hidePeople').onclick=()=>{cfg.people=false;dismissWarning();};
 function focusMode(on){
   document.body.classList.toggle('focus',on);
-  $('focus').setAttribute('aria-pressed',on);
-  $('focus').title=on?'Show interface':'Hide interface';
-  $('focus').setAttribute('aria-label',$('focus').title);
   input.stick=input.keyStick=0;
   layout();
 }
-$('focus').onclick=()=>focusMode(!document.body.classList.contains('focus'));
+$('focus').onclick=()=>focusMode(false);
+$('bHide').onclick=()=>focusMode(true);
+// The view tools open from the deck and close as soon as one is used or the world is touched.
+function showTools(on){
+  document.body.classList.toggle('tools',on);
+  $('bView').setAttribute('aria-expanded',on);
+}
+$('bView').onclick=()=>showTools(!document.body.classList.contains('tools'));
+$('views').addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(b && b.id!=='bZin' && b.id!=='bZout') showTools(false);
+});
 
 function selectCamera(id) {
   camera.value=id;
@@ -123,7 +132,7 @@ function selectCamera(id) {
   fixed={x:cam.x,y:cam.y};
   panX=panY=0;
 }
-camera.onchange=()=>selectCamera(camera.value);
+camera.onchange=()=>{selectCamera(camera.value);showTools(false);};
 $('xray').onclick=()=>{
   if(camera.value==='cabin'){
     xray=false; selectCamera('follow');
@@ -190,11 +199,11 @@ function drawView(a,dt) {
   const predictive=mode==='follow' && !a.dead && !replay;
   cam.auto??=1;
   cam.auto+=((predictive && cfg.autoZoom ? autoZoom(a) : 1)-cam.auto)*(replay?1:-Math.expm1(-dt*1.2));
-  const z=rescue ? Math.min(R.W/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1)*(mode==='follow'?cam.auto:1);
+  const z=rescue ? Math.min(clearW()/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(clearW() / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1)*(mode==='follow'?cam.auto:1);
   cam.z+=(z-cam.z)*(replay?1:-Math.expm1(-dt*7));
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
   let x=a.cx+clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
-  let y=(a.ditched?Math.max(-viewH*.3,a.cy):a.cy)+viewH*(.3*(1-clamp(agl/(viewH*1.5),0,1))-.12);
+  let y=(a.ditched?Math.max(-viewH*.3,a.cy):a.cy)+viewH*((clearW()<R.viewHeight?.52:.3)*(1-clamp(agl/(viewH*1.5),0,1))-.12); // on a tall screen the ground sits lower: more sky, less bare tarmac
   if(predictive){
     // Look ahead: the faster the aircraft, the further back on screen it sits.
     const S=a.spec, dir=Math.sign(a.cvx)||1, rw=nextRunway(a);
@@ -202,8 +211,8 @@ function drawView(a,dt) {
     // on approach, frame more of the runway ahead
     if(a.airborne && a.vs<0 && agl<300 && rw && rw.d<4000) f*=1.15;
     // never push any of the aircraft off the screen edge
-    const half=(S.Ln+S.Lt)*.55*cam.z, room=Math.max(0,(R.W/2-half-14)/R.W);
-    x=a.cx+dir*Math.min(.36,room,f)*R.W/cam.z;
+    const half=(S.Ln+S.Lt)*.55*cam.z0*userZoom*(xray?1.46:1), W=clearW(), room=Math.max(0,(W/2-half-14)/W);
+    x=a.cx+dir*Math.min(.36,room,f)*W/cam.z;
     y+=clamp(a.cvy*.6,-viewH*.1,viewH*.1)*Math.min(1,cfg.camLead);
   }
   if(target){x=target.x;y=target.y}
@@ -363,7 +372,9 @@ function reset() {
   $('replay').disabled=true;
   sample=0;
   panX = panY = 0; bounds = null;
-  document.body.classList.remove('wreck','report');
+  document.body.classList.remove('wreck','report'); showTools(false);
+  showParts=false; $('dmg').setAttribute('aria-pressed','false');
+  phase=''; flown=false; urgentHold=null; flash=null;
   sound.clear(); motion=new Motion();
   world.reset(); world.tod=cfg.mode==='free'&&cfg.start==='slide'?1:cfg.tod; world.time=0; fx.clear();
 
@@ -386,17 +397,15 @@ function reset() {
   cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
   $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
-  $('acName').textContent = S.name;
-  layout(); cam.auto = cfg.autoZoom ? autoZoom(ac) : 1; cam.z = cam.z0 * userZoom * cam.auto; syncButtons(); setThrottleUI();
+  document.body.classList.toggle('fixedgear', !!S.gear.fixed);
+  syncButtons(); layout(); cam.auto = cfg.autoZoom ? autoZoom(ac) : 1; cam.z = cam.z0 * userZoom * cam.auto; setThrottleUI();
   if(xray || ['impact','plunge','water','hillside','slide','hangar'].includes(startKey)) warnPassengers();
-  $('toasts').innerHTML = '';
   if (startKey === 'sandbox' && world.g !== 9.81) toast('Experimental gravity: ' + world.g.toFixed(2) + ' m/s²', 'warn', 4000);
-  if (startKey === 'final' && !mode) toast('On final for runway ALFA · follow the white/red lights', 'info', 5000);
+  if (startKey === 'final' && !mode) toast('LAND ON ALFA', 'info', 4000);
 }
 
-// ---------- modes: a coach banner with the current step or result
+// ---------- modes: save the score and show the result
 function coach() {
-  $('coach').hidden = true; // nothing is written over the world: commands use the message display
   if (!mode) return;
   if ((mode.done || mode.failed) && mode.result && !mode.saved) {
     mode.saved = true;
@@ -418,39 +427,37 @@ function modeResult(record) {
   $('again').textContent = mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson' : 'Fly again';
   $('result').className = 'show ' + (mode.done ? 'good' : 'bad');
 }
-$('coachRetry').onclick = () => reset();
-$('coachNext').onclick = () => { cfg.lesson = 'landing'; save(); reset(); };
-$('coachExit').onclick = () => { cfg.mode = 'free'; save(); reset(); };
-
-// The part of the screen nothing covers: below the header and the message stack, above the
-// view buttons. The camera centres the aircraft there, so messages never sit on top of it.
-function freeView(deckTop = $('deck').getBoundingClientRect().top) {
-  let top = document.querySelector('header').getBoundingClientRect().bottom;
-  for (const el of $('stack').children) {
-    if (el.hidden || !el.offsetHeight || el.id === 'notice') continue;
-    top = Math.max(top, el.getBoundingClientRect().bottom);
-  }
-  const views = $('views').getBoundingClientRect();
-  const bottom = views.height && views.top > top ? views.top : deckTop;
-  return Math.max(deckTop * .3, (top + bottom) / 2);
-}
-function layout() {
+// The world is only ever covered by the deck and, in landscape, the side rails. The camera
+// frames the aircraft in what is left.
+let rail = 0;
+const clearW = () => R.W - 2 * rail;
+function freeView(deckTop = $('deck').getBoundingClientRect().top) { return deckTop * .5; }
+function layout(soft = false) {
   const deck = document.body.classList.contains('focus') ? {top:window.innerHeight} : $('deck').getBoundingClientRect();
   R.viewHeight=deck.top;
   R.resize();
-  const W = R.W;
+  const lever = $('stick').getBoundingClientRect();
+  rail = lever.width && lever.top < 60 ? lever.width + 8 : 0; // side rails exist only in landscape
+  const W = clearW();
 
-  cam.cy = freeView(deck.top);
+  cam.cyT = document.body.classList.contains('focus') ? R.viewHeight * .49 : freeView(deck.top);
+  if (!soft) cam.cy = cam.cyT;
 
   const L = ac ? ac.spec.Ln + ac.spec.Lt : 30;
-  cam.z0 = clamp(Math.min(W * .61, deck.top * 1.34, 740) / L, 2.2, 74);
-  for (const [cv, cx] of [[pfd, pctx],[map,mctx]]) {
+  cam.z0 = clamp(Math.min(W * .61, deck.top * 1.12, 740) / L, 2.2, 74);
+  for (const [cv, cx] of [[pfd, pctx],[pfd2, pctx2],[map,mctx]]) {
     const r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = Math.max(10, Math.round(r.width * d)); cv.height = Math.max(10, Math.round(r.height * d));
     cx.setTransform(d, 0, 0, d, 0, 0); cv._w = r.width; cv._h = r.height;
   }
 }
-window.addEventListener('resize', layout);
+window.addEventListener('resize', () => layout());
+// The deck changes height with the phase, a report or a replay: refit the scene, glide the camera.
+let deckKey = '';
+new MutationObserver(() => {
+  const b = document.body, key = b.dataset.phase + ['report', 'replaying', 'focus'].map(c => +b.classList.contains(c)).join('');
+  if (key !== deckKey && ac) { deckKey = key; layout(true); }
+}).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-phase'] });
 window.addEventListener('orientationchange', () => setTimeout(layout, 250));
 
 // ---------- controls
@@ -469,15 +476,54 @@ const thrKnob = $('thr').querySelector('.knob');
 function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; $('thrVal').textContent = Math.round(t * 100); $('thr').setAttribute('aria-valuenow', Math.round(t * 100)); }
 pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
 
+// Which controls exist right now. Lift-off is confirmed for a moment, so a bounce does not
+// swap BRAKE for GEAR under a thumb; touchdown swaps at once because the brake is needed.
+let phase = '', phaseAt = 0, flown = false, urgentHold = null, place = '';
+function setPhase() {
+  const now = performance.now();
+  if (ac.airborne) flown = true;
+  const want = ac.dead ? (Math.hypot(ac.cvx, ac.cvy) < 8 || ac.deadT > 6 ? 'crash' : phase || 'ground') : ac.airborne ? 'air' : 'ground';
+  if (want === phase) { phaseAt = now; return; }
+  if (phase === 'ground' && want === 'air' && now - phaseAt < 900) return;
+  phase = document.body.dataset.phase = want; phaseAt = now;
+}
+// What to do next in free flight, one short command at a time.
+function guide(a) {
+  const vr = Math.round(a.spec.vr * KT), idle = a.ctl.throttle < .15;
+  if (a.airborne) return '';
+  if (flown) return idle && !a.ctl.brake && Math.abs(a.cvx) > 3 ? 'TAP BRAKE TO STOP' : '';
+  if (a.ctl.brake > .5) return 'TAP BRAKE TO RELEASE';
+  if (!a.ctl.engine) return '';
+  if (a.ctl.throttle < .6) return 'THROTTLE FULL ▲';
+  return a.ias < a.spec.vr ? `WAIT FOR ${vr} KT` : 'ROTATE · GRIP DOWN ▼';
+}
+// The most urgent thing first: what kills soonest wins. Each says what to do about it.
+// Stall comes before pull-up, because pulling while stalled makes it worse.
+function warning(a) {
+  const fuel = 100 * a.fuel / a.spec.mass.fuelMax, out = a.engines.filter(e => !e.alive).length;
+  if (a.stall) return ['STALL · NOSE DOWN', 'red', 'stick'];
+  if (a.airborne && a.vs < -8 && a.agl < -a.vs * 7) return ['PULL UP', 'red', 'stick'];
+  if (a.ias > a.spec.vne) return ['OVERSPEED · SLOW DOWN', 'red', 'thr'];
+  if (a.fires.length) return ['FIRE · LAND NOW', 'red'];
+  if (out && out === a.engines.length || a.fuel <= 0) return a.airborne ? ['NO POWER · GLIDE', 'alert'] : ['NO POWER', 'alert'];
+  if (a.airborne && a.agl < 150 && a.gearPos < .5 && a.vs < -1 && !a.spec.gear.fixed) return a.gearJam ? ['GEAR JAMMED · LAND SOFTLY', 'alert'] : ['GEAR IS UP', 'alert', 'gear'];
+  if (out) return ['ENGINE OUT · LAND SOON', 'alert'];
+  if (a.spills.length) return ['FUEL LEAK · LAND SOON', 'alert'];
+  if (!a.ctl.engine) return ['ENGINES OFF', 'alert'];
+  if (fuel < 10) return ['LOW FUEL', 'alert'];
+  return null;
+}
+// The control a command is about, so it can glow. First match wins.
+const ASKS = [[/WAIT/, ''], [/BRAKE/, 'brk'], [/THROTTLE|IDLE|HOLD \d/, 'thr'], [/GRIP|CLIMB|DESCEND|FLARE|HOLD IT/, 'stick'], [/GEAR/, 'gear']];
 function syncButtons() {
   const c = ac.ctl;
   if (ac.dead) setThrottleUI();
   document.body.classList.toggle('wreck',ac.dead);
+  setPhase();
   $('gear').classList.toggle('on', c.gear && !ac.gears.some(g=>g.broken));
+  $('gear').classList.toggle('bad', ac.gearJam || ac.gears.some(g=>g.broken));
   $('gearSt').textContent = ac.gears.some(g=>g.broken) ? 'FAIL' : ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·';
   $('flapSt').textContent = c.flaps;
-  $('detent').dataset.n = c.flaps;
-  $('detent').style.setProperty('--flap', ac.flap / 3 * 100 + '%');
   for (const [id, on] of [['eng',c.engine],['brk',c.brake]]) {
     $(id).classList.toggle('on', !!on);
     $(id).setAttribute('aria-pressed', !!on);
@@ -488,41 +534,43 @@ function syncButtons() {
     $('eng').querySelector('b').textContent=ac.engines.every(e=>!e.alive)?'FAIL':'CUT';
     $('eng').setAttribute('aria-pressed','false');
   }
-  const fuel = Math.round(100 * ac.fuel / ac.spec.mass.fuelMax);
-  $('fuel').textContent = 'FUEL ' + fuel + '%';
-  $('fuel').classList.toggle('low', fuel < 15);
   $('pwr').textContent = (ac.spec.id==='finch'?'RPM ':'N1 ') + Math.round(100*ac.engines.reduce((s,e)=>s+e.n,0)/ac.engines.length);
-  $('fuel').style.setProperty('--amount',fuel+'%');
-  $('vs').textContent = 'V/S ' + Math.round(ac.vs * 19.685) * 10;
-  const alert = ac.ditched ? (ac.waterEntry?.hard ? 'WATER IMPACT' : 'DITCHED') : ac.fires.length ? 'FIRE' : ac.dead ? 'IMPACT' : ac.spills.length ? 'FUEL LEAK' : ac.stall ? 'STALL' :
-    ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' : !c.engine ? 'ENGINES OFF' :
-    ac.airborne && ac.vs < -8 && ac.agl < -ac.vs*7 ? 'PULL UP' :
-    ac.airborne && ac.agl < 150 && ac.gearPos < .5 && ac.vs < -1 ? 'GEAR' : fuel < 10 ? 'LOW FUEL' : '';
-  // one display, one message: urgent warnings, then the latest event, then the
-  // lesson or challenge command, then standing cautions, then the flight phase
-  const urgent = /FIRE|IMPACT|STALL|PULL UP|LEAK|OVERSPEED|WATER/.test(alert);
-  const msg = flash && performance.now() < flash.until ? flash : null;
-  const cmd = !ac.dead && mode && !mode.done && !mode.failed && mode.cmd ? mode.cmd(ac) : '';
-  let text, tone = '';
-  if (ac.dead) { text = (tally && cfg.people ? tally : ac.linked ? alert : 'LINK LOST') + ' · REPORT'; tone = 'red'; }
-  else if (urgent) { text = alert; tone = 'red'; }
-  else if (msg) { text = msg.text; tone = msg.kind === 'bad' ? 'red' : msg.kind === 'good' ? 'good' : 'alert'; }
-  else if (cmd) { text = cmd; tone = 'cmd'; }
-  else if (alert) { text = alert; tone = /ENG FAIL/.test(alert) ? 'red' : 'alert'; }
-  else text = c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr* KT) + ' KT';
+  // one display, one message: danger, then the latest event, then the lesson, challenge or
+  // take-off command, then cautions, then simply where you are
+  const now = performance.now();
+  let alert = ac.dead ? null : warning(ac);
+  if (alert?.[1] === 'red') urgentHold = { alert, until: now + 900 }; // stay readable while it flickers
+  else if (urgentHold && !ac.dead && now < urgentHold.until) alert = urgentHold.alert;
+  const msg = flash && now < flash.until ? flash : null;
+  const cmd = ac.dead ? '' : mode && !mode.done && !mode.failed ? mode.cmd(ac) : mode ? '' : guide(ac);
+  let text, tone = '', ask = '';
+  if (ac.dead) {
+    const what = ac.ditched ? (ac.waterEntry?.hard ? 'WATER IMPACT' : 'DITCHED') : ac.linked ? 'IMPACT' : 'LINK LOST';
+    text = (tally && cfg.people ? tally : what) + ' · REPORT'; tone = 'red';
+  }
+  else if (alert?.[1] === 'red') [text, tone, ask = ''] = alert;
+  else if (msg) { text = msg.text; tone = msg.kind === 'bad' || msg.kind === 'warn' ? 'alert' : ''; }
+  else if (cmd && !(alert && mode && mode.kind !== 'school')) { text = cmd; tone = 'cmd'; ask = ASKS.find(([re]) => re.test(cmd))?.[1] ?? ''; }
+  else if (alert) [text, tone, ask = ''] = alert;
+  else text = !ac.airborne && c.brake > .5 ? 'BRAKE ON' : place || 'IN FLIGHT';
+  for (const id of ['stick', 'thr', 'gear', 'brk']) $(id).classList.toggle('ask', id === ask);
   const w = $('warn');
   w.disabled=!ac.dead;
   w.classList.toggle('alert', tone === 'alert');
   w.classList.toggle('red', tone === 'red');
-  w.classList.toggle('good', tone === 'good');
   w.classList.toggle('cmd', tone === 'cmd');
-  w.classList.toggle('long', text.length > 22);
+  w.classList.toggle('long', text.length > (window.innerWidth < 380 ? 18 : 22));
   if (w.textContent !== text) w.textContent = text;
 }
 const act = {
   eng() { ac.ctl.engine = !ac.ctl.engine && ac.canPower; },
   brk() { ac.ctl.brake = ac.ctl.brake > 0.5 ? 0 : 1; },
-  gear() { if (!ac.spec.gear.fixed) ac.ctl.gear = !ac.ctl.gear; },
+  gear() {
+    if (ac.spec.gear.fixed) return;
+    // like a real squat switch: the gear cannot be raised with weight on the wheels
+    if (!ac.airborne && !ac.dead && ac.ctl.gear) { toast('WHEELS ON THE GROUND', 'info', 1800); return; }
+    ac.ctl.gear = !ac.ctl.gear;
+  },
   flapUp() { ac.ctl.flaps = Math.max(0, ac.ctl.flaps - 1); },
   flapDn() { ac.ctl.flaps = Math.min(3, ac.ctl.flaps + 1); },
 };
@@ -551,7 +599,7 @@ $('resMenu').addEventListener('click', () => openMenu(true));
 
 // pinch / wheel zoom on the view
 const touches = new Map(); let pinch0 = 0, zoom0 = 1;
-$('c').addEventListener('pointerdown', e => { sound.start(); $('c').setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); zoom0 = userZoom; } });
+$('c').addEventListener('pointerdown', e => { sound.start(); showTools(false); $('c').setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); zoom0 = userZoom; } });
 $('c').addEventListener('pointermove', e => { if (!touches.has(e.pointerId)) return;
   if ((ac.dead || replay || camera.value==='free' || camera.value==='cabin' || xray) && touches.size===1) {
     const prev = touches.get(e.pointerId);
@@ -565,6 +613,7 @@ $('c').addEventListener('wheel', e => { userZoom = clamp(userZoom * (e.deltaY < 
 const keys = new Set();
 window.addEventListener('keydown', e => {
   if(e.key==='Escape' && document.body.classList.contains('focus')) {focusMode(false);return}
+  if(e.key==='Escape' && document.body.classList.contains('tools')) {showTools(false);return}
   if (replay) {
     if(e.key==='Escape') leaveReplay();
     else if(e.code==='Space'){e.preventDefault();$('playback').click()}
@@ -660,7 +709,7 @@ function buildMenu() {
     input.oninput=()=>{cfg[key]=+input.value;out.value=input.value+'%';sound.configure(cfg);save()};
     mix.append(l);
   }
-  const tg = [['fps','Frame rate','Live rendering speed'],['flash','Impact flashes'],['quiet','Reduced audio peaks'],['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
+  const tg = [['fps','Frame rate','Live rendering speed'],['flash','Impact flashes'],['quiet','Reduced audio peaks'],['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map','instruments in portrait only'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');
@@ -749,6 +798,7 @@ function openMenu(show) {
   if (show===menu.open) return;
   if (show) {
     if(document.body.classList.contains('focus')) focusMode(false);
+    showTools(false);
     keys.clear();
     touches.clear();
     input.stick=input.keyStick=0;
@@ -876,14 +926,14 @@ function frame(now) {
     }
   }
   if (cam.cyT) cam.cy += (cam.cyT - cam.cy) * Math.min(1, dt * 4);
-  // an open side panel moves the picture over, so the aircraft stays in the uncovered part
-  const side = $('parts').hidden ? 0 : $('parts').getBoundingClientRect().right / 2;
-  cam.ox = (cam.ox || 0) + (side - (cam.ox || 0)) * Math.min(1, dt * 4);
   motion.render(ac,acc/tick,()=>drawView(ac,dt));
-  const agl=ac.cy-Math.max(0,world.height(ac.cx));
   if (!document.body.classList.contains('focus') && now>=(R.nextGauge??0)){
     R.nextGauge=now+30;
-    if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
+    // portrait: both gauges on one canvas; landscape: one at the foot of each rail
+    const split = pfd2._w > 20;
+    // (the digital horizon needs one wide screen, so it is only for portrait)
+    if (split) { R.pfd(pctx, pfd._w, pfd._h, ac, 'speed'); R.pfd(pctx2, pfd2._w, pfd2._h, ac, 'height'); }
+    else if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
     else R.pfd(pctx, pfd._w, pfd._h, ac);
   }
   if (ac.dead && resultShown && !ac.ditched) {
@@ -897,12 +947,12 @@ function frame(now) {
   hudT -= dt;
   if (hudT <= 0) {
     hudT = 0.15; syncButtons(); coach(); inspector();
-    cam.cyT = document.body.classList.contains('focus') ? R.viewHeight * .49 : freeView();
     if (cfg.digital) R.map(mctx,map._w,map._h,ac);
     let best = null;
     for (const r of world.runways) { const d = ac.cx < r.x0 ? r.x0 - ac.cx : ac.cx > r.x1 ? ac.cx - r.x1 : 0; if (!best || d < best.d) best = { d, r, dir: ac.cx < r.x0 ? '→' : ac.cx > r.x1 ? '←' : '' }; }
+    place = best.d ? best.r.name + ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : (ac.airborne ? 'OVER ' : 'RUNWAY ') + best.r.name;
     $('wind').textContent = 'WIND ' + (ac.wind.x < 0 ? '← ' : '→ ') + Math.abs(Math.round(ac.wind.x * KT)) + ' KT';
-    $('info').textContent = ac.dead && ac.strike && !ac.ditched ? Math.round(Math.abs(cam.x-ac.strike.x)) + ' M FROM IMPACT' : best.r.name + (best.d ? ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : ' RWY') + '  ·  ' + Math.round(Math.max(0, agl - ac.spec.R - ac.spec.gear.len * ac.gearPos) * FT) + ' FT AGL';
+    $('info').textContent = ac.dead && ac.strike && !ac.ditched ? Math.round(Math.abs(cam.x-ac.strike.x)) + ' M FROM IMPACT' : place + ' · FUEL ' + Math.round(100 * ac.fuel / ac.spec.mass.fuelMax) + '%';
     if (ac.waterEntry) {
       if (resultShown && $("distance")) $("distance").textContent=Math.round(ac.waterEntry.travel || 0);
       $('info').textContent = Math.round(Math.abs(ac.cvx)* KT)+' KT  ·  '+Math.round(ac.waterEntry.travel || 0)+' M ON WATER';
@@ -914,6 +964,6 @@ function frame(now) {
 applyCfg(); reset();
 if (saved.recovered) toast('Settings restored from backup', 'warn', 4500);
 requestAnimationFrame(t => { last = t; frame(t); });
-window.__game = { get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
+window.__game = { warning, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
 // Background tab: no frames are drawn, so silence the engines and fire until it is back.
 document.addEventListener('visibilitychange', () => {last=performance.now();sound.hide(document.hidden)});

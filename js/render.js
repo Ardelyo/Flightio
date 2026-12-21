@@ -5,7 +5,7 @@ import { drawCabin, drawRescue } from "./cabin.js";
 import { drawDolls } from "./dolls.js";
 // World, effects and instrument rendering.
 import { drawAircraft, drawLights, panelPaint } from './acdraw.js';
-import { clamp, hash, KT, FT, FPM } from './util.js';
+import { clamp, hash, KT, FT, FPM, heightFt } from './util.js';
 
 const SKY = [
   { top: '#2263a2', mid: '#519bd5', low: '#cfe6f6', amb: null, sun: '#fff7d6', cloud: 'day', haze: '#b9d5ea' },
@@ -639,86 +639,38 @@ export class Renderer {
     return {left,right};
   }
 
-  pfd(c, w, h, ac) {
+  // Two small gauges: a pointer round the rim shows the trend at a glance, the number in the
+  // middle is what you read. `only` draws a single one ('speed' or 'height').
+  pfd(c, w, h, ac, only) {
     c.clearRect(0,0,w,h);
-    const r = Math.min(w / 4.3, h / 2.08);
-    const dial = (x,y,size,label,value,max,step,unit,bands,display=value,redline) => {
-      c.save();
-      c.translate(x,y);
-      c.scale(size/100,size/100);
-      const arc = (radius, color, width, start=0,end=Math.PI*2) => {
-        c.beginPath(); c.arc(0,0,radius,start,end);
-        c.strokeStyle=color; c.lineWidth=width; c.stroke();
-      };
-      const angle=v=>Math.PI*(.75+1.5*v/max);
-      const key=ac.spec.id+label+document.fonts.status;
-      const faces=this.faces??=new Map();
-      let cached=faces.get(key);
-      if(!cached){
-        cached=document.createElement('canvas');
-        cached.width=cached.height=384;
-        faces.set(key,cached);
-        const displayContext=c;
-        c=cached.getContext('2d');
-        c.setTransform(1.92,0,0,1.92,192,192);
-        // bezel: machined ring with a knurled edge, then the recessed face
-        c.fillStyle='#050606';c.beginPath();c.arc(0,0,99,0,7);c.fill();
-        const rim=c.createLinearGradient(0,-100,0,100);
-        rim.addColorStop(0,'#8c9194');rim.addColorStop(.35,'#3b3e40');rim.addColorStop(.7,'#141617');rim.addColorStop(1,'#5d6264');
-        arc(93,rim,10);
-        const face=c.createRadialGradient(0,-10,10,0,0,88);
-        face.addColorStop(0,'#1d2124');face.addColorStop(1,'#08090a');
-        c.fillStyle=face;c.beginPath();c.arc(0,0,88,0,7);c.fill();
-        arc(87,'#000',3);
-
-        for(const [a0,a1,col,rad=80,wd=6] of bands) arc(rad,col,wd,angle(a0),angle(a1));
-        c.textAlign='center';c.textBaseline='middle';c.fillStyle='#f0eee4';
-        for(let i=0;i<=max/step*5;i++){
-          const v=i*step/5,a=angle(v), major=i%5===0;
-          c.save(); c.rotate(a); c.fillRect(major?70:77,major?-1.6:-.8,major?14:6,major?3.2:1.6);c.restore();
-          if(major){ c.font='15px Panel'; c.fillText(v,58*Math.cos(a),58*Math.sin(a)); }
-        }
-        if(redline!==undefined){c.save();c.rotate(angle(redline));c.fillStyle='#ff4a3a';c.fillRect(66,-2,20,4);c.restore();}
-        c.fillStyle='#d8d6cc';
-        c.font='17px Panel';c.fillText(label,0,-34);
-        c.font='11px Panel';c.fillStyle='#a9aba6';c.fillText(unit,0,-18);
-        // drum readout
-        c.fillStyle='#000';c.beginPath();c.roundRect(-34,36,68,30,4);c.fill();
-        c.strokeStyle='#3d4144';c.lineWidth=2;c.stroke();
-        const dr=c.createLinearGradient(0,38,0,64);dr.addColorStop(0,'#2a2d2f');dr.addColorStop(.5,'#0d0e0f');dr.addColorStop(1,'#2a2d2f');
-        c.fillStyle=dr;c.fillRect(-31,39,62,24);
-        c=displayContext;
-      }
-      c.drawImage(cached,-100,-100,200,200);
+    const r = only ? Math.min(w,h)/2-1 : Math.min(w/4.2,h/2-1);
+    const from=Math.PI*.75, sweep=Math.PI*1.5;
+    const dial = (x,label,value,max,step,bands,number,note,alarm) => {
+      const at=v=>from+sweep*clamp(v/max,0,1), k=r/100;
+      const small=Math.max(24,12.5/k); // never under 12 px on screen
+      const ring=(a,b,rad,width,color)=>{c.beginPath();c.arc(0,0,rad,a,b);c.lineWidth=width;c.strokeStyle=color;c.stroke();};
+      c.save();c.translate(x,h/2);c.scale(k,k);
+      c.fillStyle='#0f1112';c.beginPath();c.arc(0,0,99,0,7);c.fill();
+      ring(0,7,98,3,'#5a6165');
+      for(const [v0,v1,color] of bands) ring(at(v0),at(v1),88,9,color);
+      for(let v=0;v<=max+.1;v+=step){c.save();c.rotate(at(v));c.fillStyle='#cfd4d1';c.fillRect(74,-1.5,10,3);c.restore();}
+      c.save();c.rotate(at(value));c.fillStyle='#fff';c.strokeStyle='#0f1112';c.lineWidth=3;
+      c.beginPath();c.moveTo(94,0);c.lineTo(60,-10);c.lineTo(60,10);c.closePath();c.stroke();c.fill();c.restore();
       c.textAlign='center';c.textBaseline='middle';
-      c.fillStyle='#f4f2ea';c.font='22px Panel';c.fillText(Math.round(display),0,52);
-      // needle with a counterweight, casting a soft shadow
-      c.save();c.rotate(angle(clamp(value,0,max)));
-      c.shadowColor='#0009';c.shadowOffsetY=2;
-      c.fillStyle='#f6f4ea';
-      c.beginPath();c.moveTo(-14,-4.5);c.lineTo(58,-3);c.lineTo(80,0);c.lineTo(58,3);c.lineTo(-14,4.5);c.closePath();c.fill();
-      c.shadowColor='transparent';
-      c.fillStyle='#1a1b1c';c.beginPath();c.roundRect(-30,-6,20,12,3);c.fill();
-      c.fillStyle='#ff8a2a';c.fillRect(62,-1.5,16,3);
-      c.restore();
-      const hub=c.createRadialGradient(-2,-2,0,0,0,9);hub.addColorStop(0,'#d7dadb');hub.addColorStop(1,'#2a2c2e');
-      c.fillStyle=hub;c.beginPath();c.arc(0,0,8,0,7);c.fill();
-      c.fillStyle='#111';c.beginPath();c.arc(0,0,2.5,0,7);c.fill();
-      // glass: a broad glare across the upper left and a thin rim catchlight
-      c.save();c.beginPath();c.arc(0,0,88,0,7);c.clip();
-      const gl=c.createLinearGradient(-70,-80,30,40);
-      gl.addColorStop(0,'#ffffff20');gl.addColorStop(.45,'#ffffff08');gl.addColorStop(.46,'#ffffff00');
-      c.fillStyle=gl;c.beginPath();c.ellipse(-20,-35,95,60,-.6,0,7);c.fill();
-      c.restore();
-      arc(88,'#ffffff12',1.2,Math.PI*1.05,Math.PI*1.55);
+      const text=String(number);
+      c.fillStyle=alarm?'#ff8674':'#fff';c.font=(text.length>4?40:50)+'px Panel';c.fillText(text,0,2);
+      c.font=small+'px Panel';c.fillStyle='#aab2b7';c.fillText(label,0,58);
+      if(note){c.fillStyle='#f0f2ed';c.fillText(note,0,-40);}
       c.restore();
     };
-    const speedMax=Math.ceil(ac.spec.vne* KT/100)*100, vne=ac.spec.vne* KT, vr=ac.spec.vr* KT;
-    const cy=h/2, offset=r*1.08;
-    dial(w/2-offset,cy,r,'IAS',ac.ias* KT,speedMax,speedMax/5,'KT',
-      [[vr*.6,vr*1.3,'#e9e6dc',86,2.5],[vr*.9,vne*.82,'#55c46a'],[vne*.82,vne,'#e7c23a']],ac.ias* KT,vne);
-    const alt=ac.alt* FT;
-    dial(w/2+offset,cy,r,'ALT',((alt%1000)+1000)%1000,1000,100,'FT',[],alt);
+    const kt=ac.ias*KT, vne=ac.spec.vne*KT, top=Math.ceil(vne/100)*100, ft=heightFt(ac);
+    const dx=only?0:r*1.06;
+    if(only!=='height') dial(w/2-dx,'KT',kt,top,top/8,
+      [[ac.spec.vr*KT*.9,vne*.82,'#7b8488'],[vne*.82,vne,'#ffc44d'],[vne,top,'#ff5a46']],Math.round(kt),'',ac.stall||kt>vne);
+    // climb or descent beside the height, in hundreds of feet per minute
+    const fpm=Math.round(ac.vs*FPM/100)*100;
+    if(only!=='speed') dial(w/2+dx,'FT',ft%1000,1000,125,[],ft<100?Math.round(ft):Math.round(ft/10)*10,
+      ac.airborne&&fpm?(fpm>0?'▲':'▼')+Math.abs(fpm):'',false);
   }
   // strip map along the top: terrain profile, airfields and the aircraft
   map(ctx2, w, h, ac) {
@@ -774,7 +726,7 @@ export class Renderer {
     };
     const kt = ac.ias * KT, S = ac.spec;
     tape(0, kt, 10, 'IAS KT', 'kt', kt > S.vne * KT || ac.stall);
-    tape(w - tw, ac.alt * FT, 100, 'ALT FT', 'ft', false);
+    tape(w - tw, heightFt(ac), 100, 'HGT FT', 'ft', false);
     // vertical speed
     const vs = ac.vs * FPM;
     c.fillStyle = 'rgba(12,16,22,0.92)'; c.fillRect(tw, ah, w - tw * 2, 0);

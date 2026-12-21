@@ -67,13 +67,15 @@ try {
       await page.setViewportSize({width: w, height: h});
       await page.evaluate(() => { __game.cfg.start = 'impact'; __game.cfg.cine = false; __game.cfg.seenMotion = true; __game.reset(); });
       await page.waitForFunction(() => __game.ac.dead && !warn.disabled, null, {timeout: 20000});
-      await page.tap('#brk'); await page.tap('#flapDn'); await page.tap('#thr .track');
-      assert.ok(await page.evaluate(() => __game.ac.ctl.brake === 1 && __game.ac.ctl.flaps === 1 && __game.ac.ctl.throttle > .2), 'controls after impact');
+      // once it has come to rest the levers give way to the view tools; keys still work
+      await page.waitForFunction(() => document.body.dataset.phase === 'crash', null, {timeout: 20000});
+      assert.ok(await page.isHidden('#stick') && await page.isHidden('#thr') && await page.isVisible('#replay'));
+      const was = await page.evaluate(() => __game.ac.ctl.brake);
       await page.keyboard.press('b');
-      assert.ok(await page.evaluate(() => __game.ac.ctl.brake === 0));
+      assert.notEqual(await page.evaluate(() => __game.ac.ctl.brake), was);
       await page.tap('#warn'); await page.waitForTimeout(450);
-      await page.tap('#backDeck'); await page.tap('#flapUp');
-      assert.ok(await page.evaluate(() => __game.ac.ctl.flaps === 0));
+      await page.tap('#backDeck'); await page.tap('#dmg');
+      assert.equal(await page.getAttribute('#dmg', 'aria-pressed'), 'true');
       await page.selectOption('#camera', 'cabin'); await page.waitForTimeout(300);
     }
     await ctx.close();
@@ -152,7 +154,7 @@ try {
     await page.click('#mFly');
     await page.waitForTimeout(300);
     assert.match(await page.textContent('#warn'), /1\/7 TAP BRAKE/);
-    assert.ok(await page.isHidden('#coach'));
+    assert.ok(await page.evaluate(() => brk.classList.contains('ask') && !gear.offsetHeight), 'the asked control glows, unneeded ones are absent');
     await page.click('#bMenu');
     await page.locator('#mMode button').first().click();
     await page.locator('#mStart button').filter({hasText: 'Custom'}).click();
@@ -166,34 +168,79 @@ try {
     assert.ok(await page.evaluate(() => __game.box.rows.length > 0));
     await page.close();
   }
-  // ---- nothing that speaks over the view may cover the aircraft or another message
-  for (const [w, h] of [[412, 915], [915, 412]]) {
+  // ---- the world stays clear, controls are big enough and text is readable, in every phase
+  await Promise.all([[390, 844], [844, 390], [320, 568], [568, 320]].map(async ([w, h]) => {
     const page = await browser.newPage({viewport: {width: w, height: h}});
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(url);
-    await page.evaluate(() => { Object.assign(__game.cfg, {mode: 'precision', seenMotion: true}); __game.reset(); });
+    await page.waitForFunction(() => window.__game?.ac);
+    const start = async s => { await page.evaluate(s => { Object.assign(__game.cfg, {start: s, mode: 'free', cine: false, seenMotion: true}); __game.reset(); }, s); };
+    const look = async (name, clear) => {
+      const r = await page.evaluate(() => {
+        const W = innerWidth, H = innerHeight, on = e => e.checkVisibility({visibilityProperty: true, opacityProperty: true}) && e.offsetWidth;
+        // anything drawn over the scene canvas counts as covered, found by hit-testing a grid
+        let open = 0, all = 0;
+        for (let y = 3; y < H; y += 6) for (let x = 3; x < W; x += 6) { all++; const e = document.elementFromPoint(x, y); if (e?.id === 'c' && y < __game.viewHeight) open++; }
+        const lum = c => { const f = c.slice(0, 3).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * f[0] + .7152 * f[1] + .0722 * f[2]; };
+        const rgb = c => c.match(/[\d.]+/g).map(Number);
+        const small = [], tiny = [], faint = [];
+        for (const e of document.querySelectorAll('#deck button, #views button, #views select, #result button')) {
+          if (!on(e)) continue;
+          const b = (e.closest('label') || e).getBoundingClientRect();
+          if (b.width < 43.5 || b.height < 43.5) small.push([e.id, b.width, b.height]);
+        }
+        for (const root of ['deck', 'views', 'result']) for (const e of document.getElementById(root).querySelectorAll('*')) {
+          if (!on(e) || e.disabled && e.id !== 'warn' || ![...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())) continue;
+          const s = getComputedStyle(e);
+          if (parseFloat(s.fontSize) < 12) tiny.push([e.id || e.textContent, s.fontSize]);
+          let p = e, bg = null;
+          while (p && !bg) { const c = rgb(getComputedStyle(p).backgroundColor); if (c.length < 4 || c[3] > .9) bg = c; p = p.parentElement; }
+          // gradients: judge against the lightest stop, the worst case for light text
+          for (p = e; p && p.id !== 'deck'; p = p.parentElement) { const g = getComputedStyle(p).backgroundImage.match(/rgb\([^)]+\)/); if (g) { bg = rgb(g[0]); break; } if (rgb(getComputedStyle(p).backgroundColor)[3] !== 0) break; }
+          const a = lum(rgb(s.color)), d = lum(bg), k = (Math.max(a, d) + .05) / (Math.min(a, d) + .05);
+          if (k < 4.5) faint.push([e.id || e.textContent, +k.toFixed(1)]);
+        }
+        const {ac, cam} = __game;
+        const x = (ac.cx - cam.x) * cam.z + W / 2, y = (cam.y - ac.cy) * cam.z + cam.cy;
+        return {clear: open / all, small, tiny, faint, hit: document.elementFromPoint(x, y)?.id, phase: document.body.dataset.phase};
+      });
+      const at = `${w}x${h} ${name}`;
+      assert.ok(r.clear >= clear, `${at}: only ${Math.round(r.clear * 100)}% of the screen is clear`);
+      assert.deepEqual(r.small, [], `${at}: small targets`);
+      assert.deepEqual(r.tiny, [], `${at}: small text`);
+      assert.deepEqual(r.faint, [], `${at}: faint text`);
+      assert.equal(r.hit, 'c', `${at}: ${r.hit} covers the aircraft`);
+      return r;
+    };
+    const big = Math.min(w, h) >= 390 ? .7 : .57;
+    await start('runway'); await page.waitForTimeout(1200);
+    assert.equal((await look('ground', big)).phase, 'ground');
+    assert.ok(await page.isVisible('#brk') && await page.isHidden('#gear'));
+    await start('air'); await page.waitForTimeout(1200);
+    assert.equal((await look('air', big)).phase, 'air');
+    assert.ok(await page.isHidden('#brk') && await page.isVisible('#gear'));
+    assert.ok(await page.isHidden('#views'));
+    await page.click('#bView'); assert.ok(await page.isVisible('#views'));
+    await page.mouse.click(w / 2, 20); assert.ok(await page.isHidden('#views'), 'touching the world closes the tools');
+    await start('impact');
+    await page.waitForFunction(() => document.body.dataset.phase === 'crash', null, {timeout: 30000});
     await page.waitForTimeout(1500);
-    await page.evaluate(() => { __game.ac.fail('wing'); });
-    await page.waitForTimeout(9000);
-    await page.click('#dmg');
-    await page.waitForTimeout(1500);
-    const r = await page.evaluate(() => {
-      const box = el => { const b = el.getBoundingClientRect(); return {l: b.left, t: b.top, r: b.right, b: b.bottom, id: el.id}; };
-      const shown = [...document.querySelectorAll('#stack > *, #parts, #views, header > *')].filter(el => !el.hidden && el.offsetHeight).map(box);
-      const {ac, cam} = __game, W = innerWidth;
-      const plane = {x: (ac.cx - cam.x) * cam.z + W / 2 + (cam.ox || 0), y: (cam.y - ac.cy) * cam.z + cam.cy};
-      // text panels that would talk over the world: none may be visible
-      const talk = [...document.querySelectorAll('#coach, #response, #toasts, #parts')].filter(el => el.offsetHeight).map(el => el.id);
-      return {shown, plane, talk, warn: document.getElementById('warn').textContent};
+    await look('crash', .6);
+    assert.match(await page.textContent('#warn'), /SAFE|IMPACT|LINK/);
+    await page.close();
+  }));
+  // ---- what kills soonest is shown first, even with a fire on board
+  {
+    const page = await browser.newPage();
+    await page.goto(url); await page.waitForFunction(() => window.__game?.ac);
+    const seen = await page.evaluate(() => {
+      const base = {stall: false, airborne: true, vs: 0, agl: 900, ias: 100, fires: [1], spills: [1], fuel: 50, engines: [{alive: true}, {alive: false}], gearPos: 1, ctl: {engine: true}, spec: {vne: 200, mass: {fuelMax: 100}, gear: {}}};
+      return [{stall: true, vs: -30, agl: 50}, {vs: -30, agl: 50}, {}, {fires: []}].map(o => __game.warning({...base, ...o})[0]);
     });
-    assert.deepEqual(r.talk, [], `${w}x${h}: text over the view`);
-    assert.ok(r.warn.trim().length > 0, `${w}x${h}: cockpit display empty`);
-    const hit = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
-    for (let i = 0; i < r.shown.length; i++) for (let j = i + 1; j < r.shown.length; j++)
-      assert.ok(!hit(r.shown[i], r.shown[j]), `${w}x${h}: ${r.shown[i].id || 'header'} overlaps ${r.shown[j].id || 'header'}`);
-    for (const o of r.shown) assert.ok(!(r.plane.x > o.l && r.plane.x < o.r && r.plane.y > o.t && r.plane.y < o.b), `${w}x${h}: ${o.id || 'header'} covers the aircraft`);
+    assert.deepEqual(seen, ['STALL · NOSE DOWN', 'PULL UP', 'FIRE · LAND NOW', 'ENGINE OUT · LAND SOON']);
     await page.close();
   }
+  console.log('clear view, sizes, contrast and warning order passed');
   // ---- stored settings from another version never break the start
   {
     const ctx = await browser.newContext({viewport: {width: 600, height: 400}});
