@@ -63,4 +63,6 @@ Select **Rescue** after impact. The helicopter approaches and the winchman rides
 
 When a cabin bay breaks open, its occupant becomes a ragdoll: 13 verlet points with bone lengths, soft joint limits, air drag, ground friction and buoyancy in water. After coming to rest they lie still for a few seconds, then kneel, stand and walk clear of the wreck. After a very violent ejection they stay down for the search. Nothing graphic is drawn. Replay records the ragdoll poses.
 
+![Rescue crew, ragdoll recovery and seated passengers](docs/people-preview.png)
+
 Run `node tests/people.mjs` to check foot contact through every gait, ragdoll ejection and recovery, and replay. Open `tests/people.html` from the local server for a sheet of characters and poses.
