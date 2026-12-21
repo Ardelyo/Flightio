@@ -1,4 +1,6 @@
 import { clamp, hash as hsh } from './util.js';
+import { drawOccupant } from './occupants.js';
+import { bodySize } from './dolls.js';
 // Aircraft painting: every structural cell carries its own skin panel, livery details and interior,
 // drawn through a transform taken from the cell's current (possibly crushed) shape.
 const sx = (V, x) => (x - V.x) * V.z + V.cw, sy = (V, y) => (V.y - y) * V.z + V.ch;
@@ -83,7 +85,7 @@ export function decorate(ac) {
           for (const sxp of seatAt) if (Math.abs(xm - sxp) < S.ds * 0.5) {
             const v0 = vOf(a, d, sill - 0.25), vh = vOf(a, d, sill + 0.22);
             I.push(['r', 0.2, v0, 0.14, vh - v0 + 0.02, '#4a3b2a']);
-            c.pilot = [['c', 0.52, vh + 0.06, 0.2, 0.075, '#e8e2d2'], ['r', 0.36, v0, 0.3, vh - v0, '#3d5a45'], ['r', 0.42, vh + 0.02, 0.24, 0.035, '#20242a']];
+            c.pilot = true;
           }
         }
       }
@@ -254,7 +256,7 @@ function drawRemnant(ctx, V, c, reach = 1) {
 // A close inspection uses vector detail. At flight scale cache undamaged
 // rectangular panels in material coordinates and keep their live transforms.
 const skins=new WeakMap();
-function drawCell(ctx, V, c, people) {
+function drawCell(ctx, V, c, ac) {
   if (c.dead) { if (c.kind !== 'eng') drawRemnant(ctx, V, c); return; }
   const ns = c.n;
   if(ns.length===4 && !c.skin && !c.glass && !c.soot && !c.ext?.length &&
@@ -283,7 +285,12 @@ function drawCell(ctx, V, c, people) {
   if (c.skin > 0 || c.glass) {
     base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = c.innerCol; ctx.fill();
     tf(ctx, V, c); prims(ctx, c.inner);
-    if (people && c.pilot) prims(ctx, c.pilot);
+    // seen through the canopy: the real person in that seat, whatever has become of them
+    if (ac?.people && c.pilot && c.seat != null && ns.length === 4) {
+      const [l, r] = ns, w = Math.hypot(r.x - l.x, r.y - l.y);
+      ctx.save(); ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); ctx.translate(sx(V, l.x), sy(V, l.y)); ctx.rotate(Math.atan2(l.y - r.y, r.x - l.x)); ctx.scale(V.z, V.z);
+      drawOccupant(ctx, ac, c.seat, w, bodySize(ac)); ctx.restore();
+    }
     if (c.sub === 'cabin' && c.skin > 0) {
       // oxygen masks dropped from the ceiling panel, swinging on their tubes
       tf(ctx, V, c);
@@ -578,7 +585,7 @@ export function drawAircraft(ctx, V, ac) {
   for (const e of ac.engines) if (e.type === 'pod' && e.side < 0) drawPod(ctx, V, e, ac);
   drawGear(ctx, V, ac);
   for (const c of lay.fin) drawCell(ctx, V, c);
-  for (const c of lay.fus) drawCell(ctx, V, c, ac.people && !ac.rescue);
+  for (const c of lay.fus) drawCell(ctx, V, c, ac);
   if(S.id==='meridian'){
     // Paint the registration and titles one bay at a time so they tear with the hull.
     for(const c of lay.fus){

@@ -22,6 +22,8 @@ The airport tower has separate base, shaft, deck, glazing, roof and antenna sect
 
 The simulation compares paths from both ends of the surviving cabin. Each candidate is sampled at half-metre intervals. Three lateral lanes allow detours around debris in a side projection. Ground slope, water, physical structures, nearby heat, wind direction, detached aircraft parts and loose panels affect the route. The selected exit stays fixed after deployment. The path is checked four times per simulated second. A blocked outbound group can hold, then resume once the path clears. Paired passengers and the rescue sequence share the same clock. Separation between lanes is depicted through vertical offset and scale.
 
+js/evac.js works out the walk from seat to door once, when the evacuation starts: reaction time, standing up, the queue and each person's departure. Positions are then a pure function of rescue time, so replay matches. js/cabin.js continues from the sill. js/aisle.js holds the crew, pilots and passengers who are up during flight.
+
 Unrestrained characters outside the cabin use shorter local checks. Passengers do not independently navigate a full 3D cabin, and rescue vehicles follow scripted approaches. Fire, smoke exposure and character outcomes are illustrative.
 
 ## Rendering and audio

@@ -2,7 +2,7 @@ import {captureBays,restoreBays} from './structures.js';
 // Store rendering state instead of video. The live solver stays paused while
 // a separate drawing model is scrubbed, including through random failures.
 const channels = ['V','stall','cx','cy','cvx','cvy','pitch','agl','gearPos','flap','elev','spoil',
-  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart','breachT','masksT','alarmX'];
+  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart','breachT','masksT','alarmX','stick'];
 const particles = ['k','x','y','vx','vy','size','life','max','a','c'];
 function pack(list, keys, limit = list.length) {
   const count = Math.min(limit,list.length);
@@ -45,7 +45,7 @@ export class Recorder {
     // flight keep up to a minute so the whole sequence down to impact can be replayed.
     if (this.frames.length>=(this.event===null && a.breachT==null ? this.pre : this.pre+this.post*20+1)) this.frames.shift();
     const frame={
-      rigs:a.rigs.map(r=>[r.fatal,r.out]),
+      rigs:a.rigs.map(r=>[r.fatal,r.out,r.hurt]),
       events:fx.events.splice(0), scrape:fx.scrapeLvl, flash:fx.flashAmt,
       weather:world.weather, tod:world.tod,
       state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue?{...a.rescue}:undefined},
@@ -88,7 +88,7 @@ export class Recorder {
     const cursor=Math.max(0,Math.min(this.frames.length-1,seconds*20));
     const index=Math.floor(cursor+1e-7);
     const f=this.frames[index], next0=this.frames[index+1];
-    a.rigs.forEach((r,i)=>{[r.fatal,r.out]=f.rigs[i]});
+    a.rigs.forEach((r,i)=>{[r.fatal,r.out,r.hurt]=f.rigs[i]});
     a.pose.set(f.pose); a.mood.set(f.mood);
     a.dolls=f.dolls.map(d=>({...d,pts:Array.from({length:d.pts.length/2},(_,i)=>[d.pts[2*i],d.pts[2*i+1]])}));
     a.aisle=f.aisle.map(w=>({...w}));

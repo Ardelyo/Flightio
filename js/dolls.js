@@ -9,6 +9,8 @@ import { pickUp } from './aisle.js';
 
 const G = 9.81, RAD = [.09, .1, .1, .05, .05, .045, .045, .035, .035, .045, .045, .04, .04];
 export const bodySize = a => a.spec.id === 'meridian' ? 1.32 : 1.04;
+// seats of the small aircraft are raised so that the eyes are level with the canopy
+export const seatLift = a => a.spec.id === 'arrow' ? .6 : a.spec.id === 'finch' ? .34 : 0;
 
 // seat frame -> world: bay floor node l, axis to r, local y down
 export function eject(a, bay, id, pose) {
@@ -21,7 +23,7 @@ export function eject(a, bay, id, pose) {
   const pts = [], prev = [], h = .005;
   const cx = (l.x + r.x) / 2, cy = (l.y + r.y) / 2;
   for (const [px, py] of local) {
-    const bx = w * .38 + S * px, by = -.06 - .36 * size + S * py;
+    const bx = w * .38 + S * px, by = -.06 - .36 * size - seatLift(a) + S * py;
     const x = l.x + ux * bx + vx * -by, y = l.y + uy * bx + vy * -by;
     // rigid rotation of the bay plus a little scatter
     const ox = x - cx, oy = y - cy;
@@ -283,11 +285,13 @@ export function stepDolls(a, dt) {
       const wet = W.height(d.pts[0][0]) < 0 && d.pts[0][1] < .2;
       const hurt = hurtOf(d);
       if (d.inside) {
-        // in flight they get back up once it is steady; after a crash they stay where they lie
+        // in flight they get back up once it is steady; after a crash the badly hurt stay where they lie
         const b = a.deck.find(b => !b.dead) ?? a.deck[0], calm = d.still > 1.1;
-        if (!a.dead && calm && d.t > 2) {
+        const steady = !a.dead || Math.hypot(b.n[0].vx, b.n[0].vy) < .5;
+        if (steady && calm && d.t > 2) {
           d.dead = d.fatal || d.peak > FATAL || hurt > 2.4;
-          if (!d.dead && pickUp(a, d)) { a.dolls.splice(a.dolls.indexOf(d), 1); continue; }
+          // after a crash those who can still walk get up and join the way out
+          if (!d.dead && (!a.dead || hurt < 1.6 && a.evacStart == null) && pickUp(a, d)) { a.dolls.splice(a.dolls.indexOf(d), 1); continue; }
         }
         if (a.dead && calm && Math.hypot(b.n[0].vx, b.n[0].vy) < .3) {
           d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]);

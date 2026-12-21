@@ -1,9 +1,10 @@
 import {escapeRoute,laneAt} from './routes.js';
 import {airlift,drawHelicopter,smooth,spacing} from './airlift.js';
-import { initializeRigs, drawOccupant, REST } from './occupants.js';
-import { look, figure, fk, rig, gait, styleFor, strideLen, stand, slideSit, sitGround, crouch, kneel, hang, crawl, lerpRig, plant, seated, hash, clamp } from './people.js';
-import { bodySize, drawDolls } from './dolls.js';
-import { boardCrew, drawAisle } from './aisle.js';
+import { initializeRigs, drawOccupant } from './occupants.js';
+import { look, figure, fk, rig, gait, styleFor, strideLen, stand, slideSit, sitGround, crouch, kneel, hang, crawl, lerpRig, plant, hash, clamp } from './people.js';
+import { bodySize, seatLift, drawDolls } from './dolls.js';
+import { boardCrew, drawAisle, drawFlightDeck, isCrew } from './aisle.js';
+import { survivors, schedule, drawInside, sillRise, woundsFor } from './evac.js';
 // One visible longitudinal seat row in the side projection.
 export function seatCabin(a) {
   const large=a.spec.id==='meridian';
@@ -27,7 +28,7 @@ export function updateRescue(a) {
       a.routeCheck=a.t+.25;
       const route=escapeRoute(a,r.exit,r.dir,r.length);
       if(route) r.path=route.path;
-      r.waiting=!route && a.t-a.evacStart<r.length/1.25+2;
+      r.waiting=!route && a.t-a.evacStart<r.length/1.25+2+(r.departures.at(-1)??0);
     }
     if(r.waiting) a.evacStart+=a.t-(a.lastRouteTick??a.t);
     a.lastRouteTick=a.t;
@@ -42,10 +43,14 @@ export function updateRescue(a) {
   const safeSpeed = a.ditched ? Math.abs(a.cvx)<3 && Math.abs(a.cvy)<1 :
     a.settledTime>.12 || (slow && a.t-a.slowSince>.8);
   if(!safeSpeed || a.deadT<1 || a.engines.some(en=>en.T>0)) return;
+  // give people thrown about the cabin time to pick themselves up
+  a.tidyFrom??=a.t;
+  if(a.t-a.tidyFrom<9 && (a.dolls?.some(d=>d.inside && d.state==='fall') || a.aisle?.some(w=>w.st==='up'))) return;
   // Only occupants in surviving bays of the main wreck have a route
   // to this exit. The others stay on the rescue search list.
-  const reachable=a.seats.filter(c=>!c.dead && !a.rigs[c.seat]?.fatal && !a.rigs[c.seat]?.out && c.n.every(n=>n.comp===a.mainComp));
-  const exits=reachable.length ? reachable.flatMap(c=>c.n.slice(0,2)) :
+  const reachable=survivors(a), bayAt=u=>a.deck.find(b=>u>=b.x0&&u<=b.x1);
+  const seatRow=reachable.filter(p=>!isCrew(p.id)), rows=(seatRow.length?seatRow:reachable).map(p=>bayAt(p.u));
+  const exits=rows.length ? rows.flatMap(c=>c.n.slice(0,2)) :
     a.nodes.filter(n=>n.comp===a.mainComp);
   const left=exits.reduce((l,n)=>l.x<n.x?l:n);
   const right=exits.reduce((r,n)=>r.x>n.x?r:n);
@@ -62,28 +67,18 @@ export function updateRescue(a) {
   if(!Number.isFinite(cost)){a.routeRetry=a.t+.25;return;}
   const node=dir>0?right:left, exit=node.x;
   const base=Math.max(0,a.world.height(exit));
-  const order=reachable.sort((u,v)=>dir*(v.n[0].x-u.n[0].x)).map(c=>c.seat);
-  // A steadier neighbour goes down first, then waits at the foot of
-  // the slide. Keep the pair together without jumping the exit queue.
-  const partner=order.map(()=>-1), departures=[];
-  const need=id=>a.rigs[id].smoke+a.rigs[id].fear*.45+(a.seats[id].crumple||0);
-  let time=.6;
-  for(let i=0;i<order.length;i++){
-    const u=order[i], v=order[i+1];
-    departures.push(time);
-    if(v!=null && Math.abs(u-v)===1 && Math.max(need(u),need(v))>.25){
-      if(need(u)>need(v)) [order[i],order[i+1]]=[v,u];
-      partner[i]=i+1;partner[i+1]=i;
-      departures.push(time+.58);
-      time+=1.55;
-      i++;
-    } else time+=.52+.3*need(u);
-  }
+  // nearest the exit first, then the crew, the captain last of all
+  const doorBay=rows.find(b=>b.n[0]===node||b.n[1]===node), exitU=doorBay?(doorBay.n[0]===node?doorBay.x0:doorBay.x1):0;
+  const away=p=>Math.abs(p.u-exitU);
+  const rankOf=p=>!isCrew(p.id)?0:p.id%4<2?1:p.id%4===3?2:3;
+  reachable.sort((p,q)=>rankOf(p)-rankOf(q)||away(p)-away(q));
+  const plan=schedule(reachable,exitU);
   a.ctl.engine=false;
-  a.rescue={length,path,partner,departures,dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),order,
-    need:order.map(id=>Math.min(1,need(id))),fear:order.map(id=>a.rigs[id].fear),
-    // injuries come from the crushed bay around the seat, not from smoke or fright
-    hurt:order.map(id=>Math.min(1,(a.seats[id].crumple||0)*3))};
+  a.rescue={length,path,dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),...plan,order:reachable.map(p=>p.id),
+    need:reachable.map(p=>Math.min(1,p.need)),fear:reachable.map(p=>p.fear),hurt:reachable.map(p=>Math.min(1,p.hurt)),wounds:reachable.map(p=>p.wounds??null)};
+  // from here the timetable moves them
+  if(a.aisle) a.aisle=a.aisle.filter(w=>!a.rescue.order.includes(w.id));
+  for(const id of a.rescue.order) if(a.mood[id]===9) a.mood[id]=0;
   a.lastRouteTick=a.evacStart=a.t;
 }
 export function evacuated(a) {
@@ -95,15 +90,15 @@ export function evacuated(a) {
 // Paint in world metres, using each bay's current floor axis.
 export function drawCabin(c,V,a) {
   const z=V.z, X=x=>(x-V.x)*z+V.cw, Y=y=>(V.y-y)*z+V.ch;
-  const departed=evacuated(a), shown=bay=>!(bay.dead || bay.n.length!==4 || (!a.xray && bay.skin<2));
-  const busy=a.people && (a.aisle?.length || a.dolls?.some(d=>d.inside));
+  const shown=bay=>!(bay.dead || bay.n.length!==4 || (!a.xray && bay.skin<2));
+  const busy=a.people && (a.aisle?.length || a.dolls?.some(d=>d.inside) || a.evacStart!=null);
   // cabin walls first, then whoever is in the aisle, then the seats in front of them
   if(busy){
     for(const bay of a.layers.fus) if(shown(bay)) drawBay(bay,true,false);
-    within(()=>drawAisle(c,V,a));
+    within(()=>{drawFlightDeck(c,V,a);drawAisle(c,V,a);drawInside(c,V,a);});
   }
   for(const bay of a.layers.fus) if(shown(bay)) drawBay(bay,!busy,true);
-  if(busy) within(()=>drawDolls(c,V,a,true));
+  if(busy) within(()=>{drawInside(c,V,a,{front:true});drawDolls(c,V,a,true);});
   // only through the open or see-through parts of the hull
   function within(draw){
     const open=a.layers.fus.filter(shown); if(!open.length) return;
@@ -142,20 +137,19 @@ export function drawCabin(c,V,a) {
       }
     }
     if(front && bay.seat!=null){
-      const size=bodySize(a);
+      const size=bodySize(a), lift=seatLift(a);
+      c.save();
+      if(lift){c.fillStyle='#22313d';c.fillRect(width*.16,-lift-size*.2,width*.5,lift+size*.2);c.translate(0,-lift);}
       c.fillStyle='#182636';c.fillRect(width*.12,-size*.84,.14,size*.84);
       c.fillRect(width*.15,-size*.32,width*.54,.16);
       c.fillStyle='#9aaab1';c.fillRect(width*.13,-size*.85,.14,.1);
       c.fillStyle='#6383a0';c.fillRect(width*.16,-size*.34,width*.5,.06);
       c.fillStyle='#d9e0e0';c.fillRect(width*.13,-size*.86,.15,.095);
       c.fillStyle='#9eaeb4';c.fillRect(width*.18,-size*.53,width*.28,.036);
-      if(a.people && !a.rescue?.order.slice(0,departed).includes(bay.seat)) drawOccupant(c,a,bay.seat,width,size);
+      c.restore();
+      if(a.people) drawOccupant(c,a,bay.seat,width,size);
     }
-    if(front && bay.sub==='cockpit' && a.spec.id==='meridian' && bay.lx>13 && bay.lx<14.5){
-      if(a.people){
-        const R=seated(REST,0); R.ua[1]=.95; R.fa[1]=1.55; R.nk=-.05+.04*Math.sin(a.t*.7);
-        c.save();c.translate(width*.4,-.06-.36*1.17);figure(c,look('pilot'),R,1.17,1,{t:a.t});c.restore();
-      }
+    if(front && bay.sub==='cockpit' && a.spec.id==='meridian' && bay.lx>14 && bay.lx<14.5){
       c.fillStyle='#6ce1c3';c.fillRect(width*.75,-.74,width*.2,.085);
     }
     c.restore();
@@ -214,12 +208,23 @@ export function drawRescue(c,V,a) {
   const ground=x=>base-Math.max(0,a.world.height(exit+dir*x));
   const rect=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
   const circle=(color,x,y,r)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()};
-  const end=a.ditched?5:3, rise=R0.rise;
+  const end=a.ditched?5:3, rise=sillRise(a);
   const bob=x=>a.ditched?.035*Math.sin(a.t*1.6+x*.7):0;
   const landing=a.ditched?-.45:ground(end);
   const slideY=x=>-rise+(landing+rise)*x/end;
   const groundAt=x=>x<end?slideY(x):a.ditched?-.45+bob(x):ground(x);
   if(R0.order.length){
+    // the open door in the side of the hull, with whoever is on the last few steps to it
+    const bay=a.deck?.find(b=>!b.dead && R0.exitU>=b.x0-.01 && R0.exitU<=b.x1+.01);
+    if(a.people && !a.xray && bay && bay.skin<2){
+      const big=a.spec.id==='meridian', w=big?1.05:.75, hgt=big?2.05:1.45;
+      c.fillStyle='#c9d2d6';c.beginPath();c.roundRect(-w-.07,-rise-hgt-.07,w+.14,hgt+.12,.12);c.fill();
+      const g=c.createLinearGradient(-w,0,0,0);g.addColorStop(0,'#15232d');g.addColorStop(1,'#2c4250');
+      c.fillStyle=g;c.beginPath();c.roundRect(-w,-rise-hgt,w,hgt+.04,.09);c.fill();
+      rect('rgba(255,214,140,.35)',-w+.08,-rise-hgt+.08,w-.16,.05);
+      c.save();c.beginPath();c.rect(-w,-rise-hgt,w+.7,hgt+.1);c.clip();
+      c.setTransform(V.dpr,0,0,V.dpr,0,0);drawInside(c,V,a,{near:1.6});c.restore();
+    }
     // door sill, inflated slide with side tubes and a lit edge
     rect('#263138',-.28,-rise-.55,.6,.62);
     rect('#adeab0',-.27,-rise-.58,.58,.08);
@@ -234,7 +239,7 @@ export function drawRescue(c,V,a) {
   const pad=a.ditched?-.45:ground(h.site);
   const offset=44*(1-smooth(t/6));
   const truckX=h.site+3+offset;
-  const plan=a.people && R0.order.length ? planRescue(a,end,landing,rise) : null;
+  const plan=a.people && R0.order.length ? planRescue(a,end,landing,R0.rise) : null;
   // nearest fire, in this frame, for the hose crew
   let fire=null;
   for(const n of a.fires){const lx=(n.x-exit)*dir;if(fire==null||Math.abs(lx)<Math.abs(fire[0]))fire=[lx,base-n.y];}
@@ -379,7 +384,7 @@ export function drawRescue(c,V,a) {
     const f=info[i], L=f.L;
     if(t<f.d) continue;
     const o={t:a.t,mood:f.hurry||f.need>.3?1:0,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1};
-    if(f.hurt>.2 && a.blood!==false) o.wounds=f.hurt>.8?[[2,.45,i*7],[9,.5,i*7+1,null,4],[3,.3,i*7+2]]:f.hurt>.5?[[2,.3,i*7],[11,.35,i*7+1]]:[[2,.3,i*7,null,2],[11,.2,i*7+1,null,1]];
+    if(a.blood!==false) o.wounds=R0.wounds?.[i]??woundsFor(f.id,f.hurt);
     o.soot=Math.min(1,Math.max(0,f.need-.35));
     // dressed once the medic has been
     if(o.wounds && visits[i] && t>visits[i].start+1) o.bandage=true;

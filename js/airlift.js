@@ -7,11 +7,12 @@ export function smooth(x){
   return v*v*(3-2*v);
 }
 // spacing of the waiting line: rafts are crowded, open ground is not
-export const spacing=a=>a.ditched?.56:.74;
+export const spacing=a=>a.ditched?.44:.74;
 export function airlift(a,at=a.t){
   const t=at-a.evacStart, r=a.rescue;
   const site=(a.ditched?5:r.staging)+Math.max(0,r.order.length-1)*spacing(a);
-  const arrival=Math.max(11,site/1.25+2);
+  // the pickup waits for the first one out, who has to get up and walk to the door
+  const arrival=Math.max(11,site/1.25+2)+Math.max(0,(r.departures?.[0]??0)-.6);
   const lift=smooth((t-arrival)/6);
   const away=smooth((t-arrival-7)/9);
   const approach=1-smooth(t/7);

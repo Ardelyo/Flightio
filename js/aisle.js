@@ -1,20 +1,31 @@
-// Life in the airliner's aisle: two cabin crew at work, and passengers who get up for the
-// lavatory. Standing people are not strapped in, so a hard enough jolt throws them about the
+// Life in the airliner's aisle: two cabin crew at work, two pilots, and passengers who get up to
+// stretch, chat, fetch a bag or find the lavatory. Standing people are not strapped in, so a hard enough jolt throws them about the
 // cabin as ragdolls (dolls.js); when it passes they pick themselves up. Everything here is
 // plain numbers, so a replay frame is a copy.
 import { look, rigPoints, pointsToP, drawBody, stand, gait, styleFor, strideLen, lerpRig, crouch, seated, smooth, hash, plant } from './people.js';
 import { toss, bodySize } from './dolls.js';
+import { woundsFor } from './evac.js';
+import { seatWounds } from './occupants.js';
 
 export const CREW = 900;            // crew ids start here; passengers use their seat number
-const AFT = -13.3, FWD = 11.9;      // galley and lavatory at either end, aircraft x
+export const PILOT = CREW + 2;      // captain, then first officer
+const AFT = -13.3, FWD = 11.9, COCKPIT = [14.2, 13.5];      // galley and lavatory at either end, aircraft x
 const G = 9.81;
 
 export function boardCrew(a) {
-  a.aisle = [];
-  if (a.spec.id !== 'meridian') return;
-  a.deck = a.layers.fus.filter(c => c.row === 1 && c.x1 > AFT - .4 && c.x0 < FWD + .4).sort((p, q) => p.x0 - q.x0);
-  for (const i of [0, 1]) a.aisle.push(walker(CREW + i, i ? FWD : AFT, i ? -1 : 1));
-  a.nextWalk = 14;
+  a.aisle = []; a.crewN = 0;
+  if (a.spec.id !== 'meridian') {
+    const s = a.seats;
+    a.deck = a.layers.fus.filter(c => c.n.length === 4 && c.x1 > Math.min(...s.map(b => b.x0)) - .01 && c.x0 < Math.max(...s.map(b => b.x1)) + .01).sort((p, q) => p.x0 - q.x0);
+    return;
+  }
+  a.crewN = 4;
+  a.deck = a.layers.fus.filter(c => c.row === 1 && c.x1 > AFT - .4 && c.x0 < COCKPIT[0]).sort((p, q) => p.x0 - q.x0);
+  // a flight that begins low and fast begins with the crew strapped in
+  const n0 = a.nodes[0], low = Math.hypot(n0.vx, n0.vy) > 9 && n0.y - Math.max(0, a.world.height(n0.x)) < 250;
+  for (const i of [0, 1]) a.aisle.push({ ...walker(CREW + i, i ? FWD : AFT, i ? -1 : 1), st: low ? 'belt' : 'idle' });
+  for (const i of [0, 1]) a.aisle.push({ ...walker(PILOT + i, COCKPIT[i], 1), st: 'fly' });
+  a.nextWalk = 8; a.nextBreak = 45;
 }
 const walker = (id, u, face) => ({ id, u, face, st: 'idle', t: 0, dist: 0, v: 0, stop: null, home: u, sway: 0, from: null });
 export const isCrew = id => id >= CREW;
@@ -32,7 +43,7 @@ const rowOf = (a, u) => { let best = 0; a.seats.forEach((s, i) => { if (Math.abs
 // What the crew should be doing now.
 function duty(a) {
   const R = a.rigs, scared = R.some((r, i) => !a.seats[i].dead && r.alert > .3);
-  if (a.dead) return a.evacStart != null && !a.ditched ? 'guide' : 'strap';
+  if (a.dead) return 'strap';
   if (scared || a.stall || a.breachT != null) return 'strap';
   if (!a.airborne) return a.V < 9 ? 'demo' : 'strap';
   if (a.agl < 250 || a.vs < -9) return 'strap';
@@ -40,30 +51,46 @@ function duty(a) {
 }
 
 export function stepAisle(a, dt) {
-  if (!a.aisle?.length && !a.deck) return;
+  if (!a.aisle?.length) return;
   const job = duty(a);
   // now and then someone gets up while it is calm
   if (job === 'serve' && a.t > a.nextWalk) {
-    a.nextWalk = a.t + 16 + 14 * hash(a.t);
+    a.nextWalk = a.t + 7 + 9 * hash(a.t);
     const i = Math.floor(hash(a.t * 1.7) * a.seats.length), r = a.rigs[i], L = look(i);
-    if (!r.out && !r.fatal && r.calm > 9 && !L.kid && r.act !== 2 && !a.aisle.some(w => w.id === i) && a.aisle.length < 4) {
-      const w = walker(i, a.seats[i].lx, 1);
-      w.st = 'rise'; w.stop = i > 9 ? FWD : AFT; a.aisle.push(w);
+    if (!r.out && !r.fatal && r.calm > 9 && !L.kid && r.act !== 2 && !a.aisle.some(w => w.id === i) && a.aisle.length < 4 + (a.crewN || 0)) {
+      const w = walker(i, seatOf(a, i), 1), q = hash(a.t * 2.9 + i);
+      // what for: the lavatory, a word with someone, something from the locker, or just the legs
+      w.st = 'rise'; w.why = q < .35 ? 'lav' : q < .6 ? 'chat' : q < .78 ? 'locker' : 'stretch';
+      const row = Math.max(0, Math.min(a.seats.length - 1, i + (hash(a.t) < .5 ? -1 : 1) * (3 + Math.floor(5 * hash(a.t * 3)))));
+      w.stop = w.why === 'lav' ? (i > 9 ? FWD : AFT) : w.why === 'locker' ? w.u : seatOf(a, row) + .5; a.aisle.push(w);
     }
+  }
+  // the first officer goes back for a break in a long cruise; the captain stays at the controls
+  if (job === 'serve' && a.t > a.nextBreak) {
+    a.nextBreak = a.t + 90; const w = a.aisle.find(v => v.id === PILOT + 1);
+    if (w?.st === 'fly') { w.stop = FWD; w.why = 'lav'; go(w, 'rise'); }
   }
   for (const w of [...a.aisle]) {
     const D = deckAt(a, w.u), crew = isCrew(w.id), L = look(w.id);
     w.t += dt;
     if (!D) { drop(a, w, null); continue; }
-    const strapped = w.st === 'belt', rig = a.rigs[rowOf(a, w.u)];
-    if (strapped && rig.fatal) w.fatal = true;
+    const strapped = w.st === 'belt' || w.st === 'fly', rig = a.rigs[rowOf(a, w.u)];
+    // crew in their own seats take the load of their own piece of floor
+    const lp = Math.min(1, dt / .035), ax = w.vx == null ? 0 : (D.vx - w.vx) / dt, ay = w.vx == null ? 0 : (D.vy - w.vy) / dt;
+    w.vx = D.vx; w.vy = D.vy; w.gF = (w.gF || 0) + (ax * D.ux + ay * D.uy - (w.gF || 0)) * lp; w.gD = (w.gD || 0) + (ay * D.ux - ax * D.uy - (w.gD || 0)) * lp;
+    if (strapped) {
+      const gf = Math.abs(w.gF) / G, gd = Math.abs(w.gD) / G, g = Math.hypot(gf, gd);
+      if (gf > 45 || gd > 25 || g > 50) w.fatal = true;
+      if (a.dead) w.hurt = Math.min(1, Math.max(w.hurt || 0, (g - 14) / 28, (D.bay.crumple || 0) * 3));
+    }
     // a jolt: the load beyond 1 g over the last few hundredths of a second
     const load = Math.hypot(rig.gF || 0, rig.gD || 0) / G;
     w.sway += (Math.min(1, Math.max(0, load - .12) * 1.6) - w.sway) * Math.min(1, dt * (load > .3 ? 14 : 2));
-    if (!strapped && w.st !== 'lav' && load > 1.35) { drop(a, w, D); continue; }
+    if (!strapped && w.st !== 'lav' && load > (a.dead && Math.hypot(D.vx, D.vy) < 2 ? 4 : 1.35)) { drop(a, w, D); continue; }
     if (w.st === 'up') { if (w.t > 2.6) { w.st = 'idle'; w.t = 0; w.from = null; } else continue; }
     if (w.fatal) continue;
-    if (crew) crewStep(a, w, job, L, dt);
+    if (w.id >= PILOT) { if (w.st !== 'fly' && paxStep(a, w, job, L, dt)) go(w, 'fly'); }
+    else if (crew) crewStep(a, w, job, L, dt);
     else if (paxStep(a, w, job, L, dt)) { a.aisle.splice(a.aisle.indexOf(w), 1); a.mood[w.id] = 0; }
   }
   for (const w of a.aisle) if (!isCrew(w.id)) a.mood[w.id] = 9;
@@ -90,14 +117,6 @@ function crewStep(a, w, job, L, dt) {
     if (walk(a, w, w.home, a.dead ? 1.2 : 2.3, dt)) { w.face = k ? -1 : 1; go(w, 'belt'); } else go(w, 'walk');
     return;
   }
-  if (job === 'guide') {
-    // stand by the exit in use and wave people through
-    const right = a.rescue.dir * (a.fwd ?? 1) > 0, seats = a.rescue.order.map(i => a.seats[i].lx);
-    if (!seats.length || a.deck.some(b => !b.dead && b.n[0].comp !== a.mainComp && w.u >= b.x0 && w.u <= b.x1)) { go(w, 'idle'); return; }
-    const goal = right ? Math.max(...seats) - .5 - k * .9 : Math.min(...seats) + .5 + k * .9;
-    if (walk(a, w, goal, 1.6, dt)) { w.face = right ? 1 : -1; go(w, 'guide'); } else go(w, 'walk');
-    return;
-  }
   if (job === 'demo') {
     // the safety demonstration before take-off, one at each end of the cabin
     if (walk(a, w, k ? 9.6 : -2.8, 1.1, dt)) { w.face = 1; go(w, 'demo'); } else go(w, 'walk');
@@ -118,15 +137,16 @@ function crewStep(a, w, job, L, dt) {
   } else go(w, k ? 'walk' : 'push');
 }
 
-// Returns true once the passenger is back in the seat.
+const STAY = { lav: 9, chat: 9, locker: 2.6, stretch: 6 };
+const seatOf = (a, i) => a.seats[i].x0 + (a.seats[i].x1 - a.seats[i].x0) * .38;
+// Returns true once back in the seat.
 function paxStep(a, w, job, L, dt) {
-  const seat = a.seats[w.id], hurry = job !== 'serve', home = seat.lx;
-  if (a.evacStart != null) return true;
+  const hurry = job !== 'serve', home = w.home;
   if (w.st === 'rise') { if (w.t > 1.3) go(w, 'walk'); return false; }
   if (w.st === 'sit') return w.t > 1.2;
-  if (w.st === 'lav') { if (w.t > (hurry ? 1 : 9)) { w.stop = null; go(w, 'walk'); } return false; }
+  if (STAY[w.st]) { if (w.t > (hurry ? .4 : STAY[w.st])) { w.stop = null; go(w, 'walk'); } return false; }
   if (hurry) w.stop = null;
-  if (w.stop != null) { if (walk(a, w, w.stop, L.old ? .55 : .85, dt)) go(w, 'lav'); else go(w, 'walk'); }
+  if (w.stop != null) { if (walk(a, w, w.stop, L.old ? .55 : .85, dt)) go(w, w.why || 'lav'); else go(w, 'walk'); }
   else if (walk(a, w, home, hurry ? 1.9 : L.old ? .55 : .85, dt)) { w.face = 1; go(w, 'sit'); } else go(w, 'walk');
   return false;
 }
@@ -194,7 +214,20 @@ function pose(a, w) {
       else if (ph < .9) { const o = smooth((ph - .62) / .06); R.ua = [-1.35 * o, 1.45 * o]; R.fa = [-1.4 * o, 1.5 * o + .08 * s]; }
       break;
     }
-    case 'guide': { const s = Math.sin(t * 5.2 + k * 2); R = stand(L, t, 0); R.ua[1] = 1.35 + .35 * s; R.fa[1] = 1.7 + .6 * s; R.ua[0] = -.5; R.fa[0] = -.9; R.nk = -.12; R.sp = .08; break; }
+    case 'chat': { const s = Math.sin(t * 2.6 + w.id), q = Math.sin(t * 1.1 + w.id * 2) > 0; R = stand(L, t, 0); R.ua = [.95, q ? .55 + .2 * s : .2]; R.fa = [1.2, q ? 1.6 + .35 * s : .5]; R.nk = .16 + .06 * s; R.sp += .06; break; }
+    case 'stretch': { const u = smooth(w.t / 1) * (1 - smooth((w.t - 4.6) / 1)), s = Math.sin(t * 1.5); R = stand(L, t, 0); R.ua = [2.7 * u, 2.85 * u]; R.fa = [2.9 * u + .25, 3 * u + .25]; R.sp += .2 * u * s; R.nk -= .2 * u; break; }
+    case 'fly': {
+      // hands on the yoke and the thrust levers; the off-duty hand works switches, radio, coffee
+      R = seated(REST, 0); R.y = -.36; R.sp = .02; const fo = w.id > PILOT, ph = (t * .07 + (fo ? .45 : 0)) % 1, st = a.stick || 0;
+      R.ua = [.72 - .16 * st, .86]; R.fa = [1.5 - .1 * st, 1.32 + .05 * Math.sin(t * 1.3)]; R.nk = .06 * Math.sin(t * .7 + w.id);
+      if (w.fatal) { R.sp = .8; R.nk = .6; R.ua = [.3, .2]; R.fa = [.4, .3]; break; }
+      if (a.dead) { R.sp = .22; R.nk = .3; R.ua = [1.0, .5]; R.fa = [2.4, 1.3]; break; }
+      if (a.agl < 25 && a.airborne || a.stall || a.breachT != null) { R.sp = .14; R.nk = -.02; R.ua[1] = .9; break; }
+      if (ph > .2 && ph < .32) { const u = smooth((ph - .2) / .02) * (1 - smooth((ph - .3) / .02)); R.ua[1] += (2.3 - R.ua[1]) * u; R.fa[1] += (2.75 + .08 * Math.sin(t * 6) - R.fa[1]) * u; R.nk -= .35 * u; }
+      else if (ph > .5 && ph < .6) { const u = smooth((ph - .5) / .02) * (1 - smooth((ph - .58) / .02)); R.ua[1] += (1.0 - R.ua[1]) * u; R.fa[1] += (2.5 - R.fa[1]) * u; }
+      else if (ph > .8 && ph < .9) R.nk += .35;
+      break;
+    }
     case 'rise': case 'sit': {
       const u = smooth(w.st === 'rise' ? w.t / 1.3 : 1 - w.t / 1.2), sit = seated(REST, 0); sit.y = -.36;
       const mid = crouch(L, t); R = u < .5 ? lerpRig(sit, mid, u * 2) : lerpRig(mid, stand(L, t, 0), u * 2 - 1); break;
@@ -209,7 +242,7 @@ function pose(a, w) {
     default: R = stand(L, t, isCrew(w.id) ? [3, 0][k] : 0);
   }
   // steadying against the movement of the aircraft: feet apart, a hand on the seat backs
-  if (w.sway > .02 && w.st !== 'belt') {
+  if (w.sway > .02 && w.st !== 'belt' && w.st !== 'fly') {
     const s = w.sway, q = Math.sin(t * 7 + w.id);
     R.th[0] += .22 * s; R.sn[0] += .1 * s; R.th[1] -= .2 * s; R.sn[1] -= .24 * s; R.sp += .12 * s * q;
     R.ua[0] += (1.25 - R.ua[0]) * s; R.fa[0] += (1.3 - R.fa[0]) * s; R.ua[1] += (-.6 - R.ua[1]) * s * .6;
@@ -219,12 +252,24 @@ function pose(a, w) {
 }
 function local(a, w) {
   const L = look(w.id), P = rigPoints(pose(a, w), L);
-  if (w.st !== 'up' || !w.from) return P;
+  if (w.st !== 'up' || !w.from || !w.from.length) return P;
   // lying, up on hands and knees, then standing
   const K = rigPoints(crouch(L, a.t), L), u = w.t / 2.6, mix = (A, B, k) => A.map((p, i) => [p[0] + (B[i][0] - p[0]) * k, p[1] + (B[i][1] - p[1]) * k]);
   return u < .55 ? mix(w.from, K, smooth(u / .55)) : mix(K, P, smooth((u - .55) / .45));
 }
 
+// The two pilots' seats and yokes, there whether or not anyone is in them.
+export function drawFlightDeck(c, V, a) {
+  if (a.spec.id !== 'meridian') return;
+  for (const u of COCKPIT) {
+    const D = deckAt(a, u); if (!D) continue;
+    c.save(); c.translate((D.x - V.x) * V.z + V.cw, (V.y - D.y) * V.z + V.ch); c.rotate(-Math.atan2(D.uy, D.ux)); c.scale(V.z, V.z);
+    const r = (col, x, y, w, h) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+    r('#1c2b38', -.32, -1.2, .14, 1.02); r('#1c2b38', -.32, -.47, .6, .13); r('#9aaab1', -.3, -1.27, .12, .1); r('#4a5b69', -.12, -.36, .2, .34);
+    r('#3b4b58', .62, -.62, .05, .56); r('#55687a', .53, -.7, .2, .07);
+    c.restore();
+  }
+}
 // Drawn between the cabin wall and the seats, inside the clip the caller has set.
 export function drawAisle(c, V, a) {
   if (!a.people || !a.aisle?.length) return;
@@ -240,8 +285,8 @@ export function drawAisle(c, V, a) {
     if (w.id === CREW && ['push', 'serve'].includes(w.st)) trolley(c, .72 * w.face, a.t);
     c.scale(S * w.face, S);
     const shut = Math.sin(a.t * 1.3 + L.phase * 3) > .985 || w.fatal, P = pointsToP(local(a, w));
-    const afraid = w.sway > .5 || (w.st === 'belt' && a.dead);
-    drawBody(c, L, P, { mood: w.fatal ? 2 : afraid ? 1 : w.st === 'demo' || w.st === 'serve' ? 5 : 0, t: a.t, eyes: shut ? 0 : 1, px: z * S, wounds: a.blood !== false ? w.wounds : null });
+    const afraid = w.sway > .5 || ((w.st === 'belt' || w.st === 'fly') && a.dead);
+    drawBody(c, L, P, { mood: w.fatal ? 2 : afraid ? 1 : w.st === 'demo' || w.st === 'serve' ? 5 : 0, t: a.t, eyes: shut ? 0 : 1, px: z * S, pale: w.fatal && a.blood !== false ? .6 : 0, wounds: a.blood !== false ? w.fatal ? seatWounds(w.id) : w.wounds ?? woundsFor(w.id, a.dead ? w.hurt : 0) : null });
     if (w.st === 'serve' && w.t > .5 && w.t < 3.1) { c.fillStyle = '#f4f1ea'; c.fillRect(P.w[1][0] + .02, P.w[1][1] - .05, .036, .055); }
     if (w.st === 'demo') { const ph = (a.t * .16 + (w.id % 2) * .06) % 1; if (ph > .33 && ph < .62) { c.fillStyle = '#f2c230'; c.beginPath(); c.ellipse(P.w[1][0] + .03, P.w[1][1] - .02, .035, .045, 0, 0, 7); c.fill(); } else if (ph < .33) { c.fillStyle = '#c9d2d6'; c.fillRect(P.w[1][0] - .01, P.w[1][1] - .02, .06, .035); } }
     c.restore();

@@ -1,9 +1,10 @@
 // Articulated, lap-belt restrained figures. The seat is a moving reference
 // frame, so a sudden change in floor velocity drives angular momentum.
 import {look,figure,seated} from './people.js';
-import {eject,stepDolls} from './dolls.js';
+import {eject,stepDolls,seatLift} from './dolls.js';
 import {stepAisle} from './aisle.js';
 import {alarm} from './airport.js';
+import {woundsFor,stillSeated} from './evac.js';
 import { clamp, hash as hsh } from './util.js';
 // What a passenger does with their time when nothing is wrong. Moods 10+ in
 // a.mood carry the activity, so the replay draws the same props.
@@ -80,6 +81,18 @@ function gesture(a,i,r){
   a.mood[i]=mode;
   const g=r.goal;
   g.set(r.rest);
+  const place=a.evacStart!=null && a.rescue ? a.rescue.order.indexOf(i) : -1;
+  if(place>=0 && !a.rescue.up[place] && a.t-a.evacStart>a.rescue.react[place]-1){
+    // finds the buckle and lifts it, then leans forward to stand
+    a.mood[i]=1; g[0]=.3; g[1]=.5; g[2]=g[4]=.22; g[3]=g[5]=1.1+.12*Math.sin(a.t*13); return;
+  }
+  // whoever has the controls flies the aeroplane
+  if(!a.dead && a.spec.id!=='meridian' && i===a.seats.length-1){
+    const st=a.stick||0;
+    a.mood[i]=32; g[0]=.02+.02*breath; g[1]=.05+.1*Math.sin(phase*.3); g[2]=.75-.14*st; g[3]=1.0+.1*st; g[4]=.9; g[5]=.55+.05*Math.sin(phase*.5);
+    if(r.fear>.5) {g[0]=.12;g[1]=-.05;} else if(Math.sin(a.t*.23+2)>.93){g[4]=1.25;g[5]=1.3;g[1]=-.25;}
+    return;
+  }
   g[0]+=breath*(.012+.026*r.fear);
   g[1]+=.09*Math.sin(phase*.48);
   if(mode===0 && !a.dead){
@@ -220,6 +233,8 @@ export function stepRigs(a,dt){
     // 25 g up the spine, 50 g combined
     const gf=Math.abs(rig.gF)/9.81, gd=Math.abs(rig.gD)/9.81;
     if(gf>45||gd>25||Math.hypot(gf,gd)>50) rig.fatal=true;
+    // short of that they are hurt: by the load, or by the structure closing in round the seat
+    if(a.dead) rig.hurt=Math.min(1,Math.max(rig.hurt||0,(Math.hypot(gf,gd)-14)/28,(bay.crumple||0)*3));
     gesture(a,i,rig);
     const start=i*joints.length;
     for(let k=0;k<joints.length;k++){
@@ -255,7 +270,7 @@ export function stepRigs(a,dt){
 // and outside, so a passenger keeps their look through the whole sequence.
 // what a fatal impact does to someone held by a belt: head and chest first, then the limbs that flailed
 const belted=new Map();
-function seatWounds(id){
+export function seatWounds(id){
   if(!belted.has(id)){
     const r=k=>hsh(id*6.3+k*2.9), L=[[2,.35+.6*r(1),id*7,null,r(2)<.3?2:0]];
     if(r(3)<.6) L.push([1,.3+.6*r(4),id*7+1,null,r(5)<.4?2:0]);
@@ -266,9 +281,9 @@ function seatWounds(id){
   return belted.get(id);
 }
 export function drawOccupant(c,a,id,w,size){
-  if(a.mood[id]===7 || a.mood[id]===9) return;
+  if(a.mood[id]===7 || a.mood[id]===9 || !stillSeated(a,id)) return;
   const L=look(id);
-  c.save(); c.translate(w*.38,-.06-.36*size);
+  c.save(); c.translate(w*.38,-.06-.36*size-seatLift(a));
   const m=a.mood[id], gone=m===6, act=m>=10&&m<30?m-10:-1, blink=Math.sin(a.t*1.3+L.phase*3)>.985?0:1;
   const o=gone ? {mood:2,t:a.t,eyes:0,pale:a.blood!==false?.6:0,wounds:a.blood!==false ? seatWounds(id) : null}
     : act===2 ? {mood:2,t:a.t,eyes:0}
@@ -277,6 +292,7 @@ export function drawOccupant(c,a,id,w,size){
     : act===4 ? {mood:Math.sin(a.t*7+id)>.2?3:5,t:a.t,eyes:blink}
     : act===7 ? {mood:5,t:a.t,eyes:blink}
     : {mood:act>=0?0:m,t:a.t,eyes:blink};
+  if(a.dead && !gone && a.blood!==false) o.wounds=woundsFor(id,a.rigs[id].hurt);
   const P=figure(c,L,seated(a.pose,id*joints.length),size,1,o);
   if(act>=0){c.save();c.scale(size*L.h,size*L.h);prop(c,L,P,act,a.t,id);c.restore();}
   if(a.masksT!=null) mask(c,a,P,size*L.h,id);

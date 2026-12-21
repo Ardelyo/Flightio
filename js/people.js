@@ -22,7 +22,7 @@ export function look(id) {
   if (cache.has(id)) return cache.get(id);
   let L;
   if (typeof id === 'string') L = crew(id);
-  else if (id >= 900) L = { ...crew(id % 2 ? 'purser' : 'steward'), id };
+  else if (id >= 900) L = { ...crew(['steward', 'purser', 'pilot', 'fo'][(id - 900) % 4]), id };
   else {
     const r = k => hash(id * 13.37 + k * 7.13 + 1);
     const age = r(1) < .1 ? 'child' : r(1) > .86 ? 'old' : 'adult';

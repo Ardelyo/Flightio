@@ -79,7 +79,7 @@ Run `node tests/recorder.mjs` to check that replay preserves the live simulation
 
 The levers stay available until the aircraft comes to rest, then the view tools take their place; the keyboard controls keep working. A disconnected cockpit shows **Link lost**. Commands only affect connected working parts. The initial incident cuts engine power. Restart with the engine switch if a working engine is still connected, dry and fuelled. Ditching and evacuation inhibit restart.
 
-Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards neighbours and cover their faces near smoke. **Rescue** follows the exit. Neighbours can wait for each other and move together down the evacuation route. These are simulated behaviours based on local motion, visible fire sources and nearby passengers. Smoke exposure is an approximation. The game does not simulate lung physiology, injury or independent human reasoning.
+Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards neighbours and cover their faces near smoke. Two pilots fly the airliner while cabin crew work and passengers get up to stretch, chat, open a locker or use the lavatory. All of them can be hurt, killed or thrown about in a crash. Those able to leave unbuckle, stand, queue in the aisle and walk to the door; the crew follow and the captain leaves last. **Rescue** follows the exit. Neighbours can wait for each other and move together down the evacuation route. These are simulated behaviours based on local motion, visible fire sources and nearby passengers. Smoke exposure is an approximation. The game does not simulate lung physiology, injury or independent human reasoning.
 
 ## Instrument panel
 
