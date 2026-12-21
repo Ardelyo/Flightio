@@ -160,7 +160,7 @@ $('speed').onclick=()=>{
   replay.rate=replay.rate===2 ? .25 : replay.rate*2;
   $('speed').textContent=({'0.25':'¼×','0.5':'½×',1:'1×',2:'2×'})[replay.rate];
 };
-function drawView(a,dt,sdt) {
+function drawView(a,dt) {
   const mode=camera.value;
   const middle=a.seats[Math.floor(a.seats.length/2)];
   const row=middle?.dead ? (a.seats.find(s=>!s.dead && s.n[0].comp===a.mainComp) || middle) : middle;
@@ -170,7 +170,7 @@ function drawView(a,dt,sdt) {
   cam.stationary=lock;
   const zoom=mode==='cinema'?(a.dead?Math.max(.36,.86-a.deadT*.14):.8):mode==='runway'?.52:target?2.6:mode==='wide' ? .49 : a.dead ? .82 : 1;
   const z=rescue ? Math.min(R.W/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
-  cam.z+=(z-cam.z)*(replay?1:Math.min(1,dt*7));
+  cam.z+=(z-cam.z)*(replay?1:-Math.expm1(-dt*7));
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
   let x=a.cx+clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
   let y=(a.ditched?Math.max(-viewH*.3,a.cy):a.cy)+viewH*(.3*(1-clamp(agl/(viewH*1.5),0,1))-.12);
@@ -193,9 +193,19 @@ function drawView(a,dt,sdt) {
     fixed.y=Math.max(0,a.world.height(fixed.x))+viewH*.38;
   }
   if(lock && fixed){x=fixed.x;y=fixed.y}
-  const ease=replay||target||lock?1:Math.min(1,dt*5);
-  cam.x+=(x+panX-cam.x)*ease+(1-ease)*(rescue?0:a.cvx*sdt);
-  cam.y+=(y+panY-cam.y)*ease+(1-ease)*(rescue||a.ditched?0:a.cvy*sdt);
+  // Track displacement between rendered poses, including fractional ticks.
+  // Only the framing offset needs damping. Re-anchor on a structural split.
+  const follow=!replay && !target && !lock && !rescue;
+  if(follow && cam.anchor===a && cam.component===a.mainComp && cam.breaks===a.stats.breaks){
+    cam.x+=a.cx-cam.lastX;
+    if(!a.ditched) cam.y+=a.cy-cam.lastY;
+  }
+  cam.anchor=follow?a:null;
+  cam.lastX=a.cx; cam.lastY=a.cy;
+  cam.component=a.mainComp; cam.breaks=a.stats.breaks;
+  const ease=replay||target||lock?1:-Math.expm1(-5*dt);
+  cam.x+=(x+panX-cam.x)*ease;
+  cam.y+=(y+panY-cam.y)*ease;
   a.xray=xray || mode==='cabin';
   a.people=cfg.people; a.blood=cfg.blood;
   R.world=a.world; R.fx=a.fx;
@@ -231,7 +241,7 @@ function drawPlayback(dt){
   $('stamp').textContent=replay.position.toFixed(2)+' / '+recorder.duration.toFixed(2)+' s';
   $('recordInfo').textContent=a.stats.breaks+(a.stats.breaks===1?' BREAK':' BREAKS');
   $('info').textContent=Math.round(Math.hypot(a.cvx,a.cvy)* KT)+' KT';
-  drawView(a,dt,0);
+  drawView(a,dt);
   sound.mute(!cfg.sound||!replay.playing);
   if(replay.playing){
     sound.frame(a,a.fires.length+a.fx.gfires.length*3,a.t,cam,a.xray);
@@ -557,12 +567,12 @@ function frame(now) {
   if (!paused && cfg.cine && cineT > 0) cineT -= dt;
   const target = paused ? 0 : slow ? 0.25 : cineT > 0 ? 0.22 : 1;
   timeScale += (target - timeScale) * Math.min(1, dt * (target < timeScale ? 14 : 2.5));
-  if (paused) {timeScale = 0;acc=0;}
+  if (paused) timeScale = 0;
   acc = Math.min(.2,acc + dt * timeScale);
   // Run controls, component updates and fire propagation on the same clock
   // across 30, 60 and 120 Hz screens. Six structural solves per 10 ms tick.
   const tick = 6 * H;
-  const ticks = Math.min(12, Math.floor(acc / tick));
+  const ticks = paused ? 0 : Math.min(12, Math.floor(acc / tick));
   const sdt = ticks * tick;
   acc -= sdt;
   for (let i = 0; i < ticks; i++) {
@@ -598,7 +608,7 @@ function frame(now) {
       if (landedT > 1.2) { resultShown = true; $('resTitle').textContent = 'Landed'; $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * FPM)}</b> fpm touchdown</span><span><b>${ac.stats.maxG.toFixed(1)}</b> G estimated peak</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
     }
   }
-  motion.render(ac,paused?1:acc/tick,()=>drawView(ac,dt,sdt));
+  motion.render(ac,acc/tick,()=>drawView(ac,dt));
   const agl=ac.cy-Math.max(0,world.height(ac.cx));
   if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
   else R.pfd(pctx, pfd._w, pfd._h, ac);

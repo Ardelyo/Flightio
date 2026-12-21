@@ -100,7 +100,7 @@ export class Recorder {
     const next=this.frames[index+1];
     if (next && next.breaks===f.breaks && next.state.mainComp===a.mainComp) {
       const alpha=Math.max(0,cursor-index);
-      for(const key of ['V','stall','cx','cy','t']) a[key]+=(next.state[key]-a[key])*alpha;
+      for(const key of ['V','cx','cy','cvx','cvy','deadT','t']) a[key]+=(next.state[key]-a[key])*alpha;
       for(let j=0;j<a.pose.length;j++) a.pose[j]+=(next.pose[j]-a.pose[j])*alpha;
       // bodies move smoothly between the 20 Hz frames too
       for(const d of a.dolls){

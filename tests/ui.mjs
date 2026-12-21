@@ -112,6 +112,35 @@ try {
     assert.deepEqual(await page.evaluate(()=>[__game.world.weather,__game.world.tod,__game.fx.maxP]),['rain',3,800]);
     await page.close();
   }
+  // Step the real frame loop at exact display intervals. Inspect the
+  // rendered pose before Motion restores the solver coordinates.
+  {
+    const page=await browser.newPage();
+    await page.addInitScript(()=>{window.requestAnimationFrame=f=>window.nextFrame=f});
+    await page.goto(url);
+    const ranges=await page.evaluate(async()=>{
+      const {Renderer}=await import('./js/render.js');
+      let offset;
+      Renderer.prototype.draw=function(a,c){offset=(a.cx-c.x)*c.z};
+      let time=1;
+      nextFrame(time);
+      const result={};
+      for(const hz of [30,60,120,144]){
+        Object.assign(__game.cfg,{start:'air',wind:0,gust:0});
+        __game.reset();
+        const positions=[];
+        for(let i=0;i<hz*3;i++){
+          nextFrame(time+=1000/hz);
+          if(i>hz*2) positions.push(offset);
+        }
+        result[hz]=Math.max(...positions)-Math.min(...positions);
+      }
+      return result;
+    });
+    for(const [hz,range] of Object.entries(ranges))
+      assert.ok(range<.1,hz+' Hz camera drifted '+range+' pixels');
+    await page.close();
+  }
   // ---- stored settings from another version never break the start
   {
     const ctx = await browser.newContext({viewport: {width: 600, height: 400}});
