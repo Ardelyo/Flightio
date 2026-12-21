@@ -387,6 +387,10 @@ function coach() {
   const text = mode.text(ac);
   if ($('coachText').textContent !== text) $('coachText').textContent = text;
   el.classList.toggle('good', mode.done); el.classList.toggle('bad', mode.failed && !mode.done);
+  // once there is a result, fold to one line: the title carries the score, a tap shows the details
+  const finished = mode.done || mode.failed;
+  if (finished && mode.mini == null) mode.mini = true;
+  el.classList.toggle('mini', !!mode.mini);
   $('coachNext').hidden = !(mode.kind === 'school' && mode.done && mode.lesson === 'takeoff');
   $('coachRetry').hidden = !(mode.done || mode.failed);
   if ((mode.done || mode.failed) && mode.result && !mode.saved) {
@@ -398,22 +402,37 @@ function coach() {
       if (had) toast('New best: ' + mode.result.score, 'good', 4000);
     }
   }
-  if (mode.kind !== 'school') {
-    const b = best[mode.kind + ':' + cfg.plane];
-    $('coachTitle').textContent = mode.title + (b != null ? ' · best ' + b : '');
-  }
+  let title = mode.title;
+  if (finished && mode.result?.score != null && mode.kind !== 'school') title += ' · score ' + mode.result.score;
+  const b = mode.kind !== 'school' ? best[mode.kind + ':' + cfg.plane] : null;
+  if (b != null) title += ' · best ' + b;
+  if (finished) title += mode.mini ? '  ▾' : '  ▴';
+  if ($('coachTitle').textContent !== title) $('coachTitle').textContent = title;
 }
-$('coachRetry').onclick = () => reset();
-$('coachNext').onclick = () => { cfg.lesson = 'landing'; save(); reset(); };
-$('coachExit').onclick = () => { cfg.mode = 'free'; save(); reset(); };
+$('coachRetry').onclick = e => { e.stopPropagation(); reset(); };
+$('coach').onclick = e => { if (mode && !e.target.closest('button')) { mode.mini = !mode.mini; coach(); } };
+$('coachNext').onclick = e => { e.stopPropagation(); cfg.lesson = 'landing'; save(); reset(); };
+$('coachExit').onclick = e => { e.stopPropagation(); cfg.mode = 'free'; save(); reset(); };
 
+// The part of the screen nothing covers: below the header and the message stack, above the
+// view buttons. The camera centres the aircraft there, so messages never sit on top of it.
+function freeView(deckTop = $('deck').getBoundingClientRect().top) {
+  let top = document.querySelector('header').getBoundingClientRect().bottom;
+  for (const el of $('stack').children) {
+    if (el.hidden || !el.offsetHeight) continue;
+    top = Math.max(top, el.getBoundingClientRect().bottom);
+  }
+  const views = $('views').getBoundingClientRect();
+  const bottom = views.height && views.top > top ? views.top : deckTop;
+  return Math.max(deckTop * .3, (top + bottom) / 2);
+}
 function layout() {
   const deck = document.body.classList.contains('focus') ? {top:window.innerHeight} : $('deck').getBoundingClientRect();
   R.viewHeight=deck.top;
   R.resize();
   const W = R.W;
 
-  cam.cy = deck.top * .49;
+  cam.cy = freeView(deck.top);
 
   const L = ac ? ac.spec.Ln + ac.spec.Lt : 30;
   cam.z0 = clamp(Math.min(W * .61, deck.top * 1.34, 740) / L, 2.2, 74);
@@ -641,10 +660,20 @@ function menuVis() {
   $('mSandbox').hidden = cfg.start !== 'sandbox';
 }
 // ---------- damage inspector and black box
+let showParts = false;
+$('dmg').onclick = () => { showParts = !showParts; $('dmg').setAttribute('aria-pressed', showParts); inspector(); };
 function inspector() {
-  const el = $('parts'), show = !replay && (xray || camera.value === 'cabin' || ac.dead);
+  const can = !replay && (xray || camera.value === 'cabin' || ac.dead);
+  if ($('dmg').hidden !== !can) $('dmg').hidden = !can;
+  const el = $('parts'), show = can && showParts;
   if (el.hidden !== !show) el.hidden = !show;
   if (!show) return;
+  // sit just above the view buttons and never reach up into the message stack
+  const v = $('views').getBoundingClientRect();
+  let top = document.querySelector('header').getBoundingClientRect().bottom;
+  for (const c of $('stack').children) if (!c.hidden && c.offsetHeight) top = Math.max(top, c.getBoundingClientRect().bottom);
+  el.style.bottom = (innerHeight - v.top + 8) + 'px';
+  el.style.maxHeight = Math.max(80, v.top - top - 16) + 'px';
   let html = '<h3>Damage</h3>';
   for (const p of health(ac)) {
     const c = p.hp > 70 ? '#7bd88f' : p.hp > 35 ? '#f2c14e' : '#f26b5b';
@@ -828,6 +857,10 @@ function frame(now) {
       if (landedT > 1.2) { resultShown = true; const g = box.grade(); $('resTitle').textContent = 'Landed' + (g ? ' · grade ' + g.letter : ''); $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * FPM)}</b> fpm touchdown</span><span><b>${(g?.g ?? ac.stats.maxG).toFixed(1)}</b> G at touchdown</span><span><b>${g ? g.bounces : 0}</b> bounce${g?.bounces === 1 ? '' : 's'}</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
     }
   }
+  if (cam.cyT) cam.cy += (cam.cyT - cam.cy) * Math.min(1, dt * 4);
+  // an open side panel moves the picture over, so the aircraft stays in the uncovered part
+  const side = $('parts').hidden ? 0 : $('parts').getBoundingClientRect().right / 2;
+  cam.ox = (cam.ox || 0) + (side - (cam.ox || 0)) * Math.min(1, dt * 4);
   motion.render(ac,acc/tick,()=>drawView(ac,dt));
   const agl=ac.cy-Math.max(0,world.height(ac.cx));
   if (!document.body.classList.contains('focus') && now>=(R.nextGauge??0)){
@@ -846,6 +879,7 @@ function frame(now) {
   hudT -= dt;
   if (hudT <= 0) {
     hudT = 0.15; syncButtons(); coach(); inspector();
+    cam.cyT = document.body.classList.contains('focus') ? R.viewHeight * .49 : freeView();
     if (cfg.digital) R.map(mctx,map._w,map._h,ac);
     let best = null;
     for (const r of world.runways) { const d = ac.cx < r.x0 ? r.x0 - ac.cx : ac.cx > r.x1 ? ac.cx - r.x1 : 0; if (!best || d < best.d) best = { d, r, dir: ac.cx < r.x0 ? '→' : ac.cx > r.x1 ? '←' : '' }; }

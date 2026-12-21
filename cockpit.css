@@ -156,7 +156,7 @@ body.focus :is(header,#strip,#deck,#result,#transport,#response,#map,#toasts,#vi
 #notice button{height:42px;flex-shrink:0}
 #hidePeople{margin-left:auto;border:1px solid #ffffff55;padding:0 8px;border-radius:3px}
 #dismiss{width:36px;font:22px sans-serif}
-body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
+body:has(#notice:not([hidden])) :is(#toasts,#response){display:none}
 #views{gap:0}
 #views label,#views button{border-radius:0;border-left:1px solid #ffffff1f;background:linear-gradient(#26343d,#162027);box-shadow:inset 0 1px #ffffff14}
 #views label{border-radius:5px 0 0 5px}
@@ -239,7 +239,7 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
 
 #frames{position:fixed;top:calc(52px + var(--st,0px));left:12px;pointer-events:none;background:#0b141dcc;color:#a5efdc;padding:4px 8px;font:14px Panel,monospace;border-radius:4px;z-index:3}
 /* ---- modes, damage inspector, black box */
-#coach{position:fixed;z-index:2;left:50%;transform:translateX(-50%);top:calc(var(--st) + 2.7vh + 50px);width:min(560px,94vw);
+#coach{width:min(560px,94vw);
   background:#172025ef;border-left:3px solid #5fb8e8;color:#e8eef1;padding:9px 12px;display:grid;gap:4px;font:14px/1.3 system-ui,sans-serif;box-shadow:0 3px 10px #0006}
 #coach[hidden],#parts[hidden]{display:none}
 #coach{grid-template-columns:1fr auto}#coach span{grid-column:1/-1}#coach div{grid-row:1;grid-column:2}
@@ -250,7 +250,7 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
 #coach button{font:12px/1 Panel,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#f1f3f4;background:linear-gradient(#30383d,#181e21);border:1px solid #131719;border-radius:3px;height:32px;padding:0 12px}
 #coach button#coachNext,#coach button#coachRetry{background:linear-gradient(#2f6c8c,#1d4459)}
 .replaying #coach,.report #coach{display:none}
-#parts{position:fixed;z-index:1;left:3vw;top:calc(var(--st) + 2.7vh + 50px);width:178px;background:#141b1fe6;color:#dfe6ea;padding:8px 9px;font:11px/1.2 system-ui,sans-serif;display:grid;gap:3px;border-radius:3px;pointer-events:none}
+#parts{position:fixed;z-index:1;left:3vw;bottom:calc(var(--deck) + var(--sb) + 118px);max-height:calc(100vh - var(--deck) - var(--sb) - 230px);overflow:auto;width:178px;background:#141b1fe6;color:#dfe6ea;padding:8px 9px;font:11px/1.2 system-ui,sans-serif;display:grid;gap:3px;border-radius:3px;pointer-events:none}
 #parts h3{margin:0 0 2px;font:11px/1 Panel,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#9fb3bd}
 #parts div{display:grid;grid-template-columns:1fr 54px 32px;white-space:nowrap;gap:5px;align-items:center}
 #parts i{height:5px;background:#2b3439;position:relative;border-radius:2px;overflow:hidden}
@@ -271,9 +271,23 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
 #menu :is(#mSb,#mCam) .sl{margin:0 0 6px}
 #mCam .tog{margin-top:6px;width:100%}
 @media(max-height:550px){
-#coach{top:calc(var(--st) + 44px);width:min(520px,60vw);font-size:12px;padding:5px 9px}
+#coach{width:100%;font-size:12px;padding:5px 9px}
 #coach button{height:28px}
-#parts{top:calc(var(--st) + 50px);width:310px;font-size:10px;gap:1px 10px;padding:5px 7px;grid-template-columns:1fr 1fr}
+#parts{bottom:calc(var(--deck) + var(--sb) + 52px);max-height:calc(100vh - var(--deck) - var(--sb) - 100px);width:310px;font-size:10px;gap:1px 10px;padding:5px 7px;grid-template-columns:1fr 1fr}
 #parts h3{grid-column:1/-1}
 #parts div{grid-template-columns:1fr 30px 28px}
+}
+
+/* One stack for everything that speaks over the view: items line up, never overlap.
+   The camera frames the aircraft in the space left below it (see freeView in main.js). */
+#stack{position:fixed;z-index:2;top:calc(var(--st) + 2.7vh + 52px);left:3vw;right:3vw;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none}
+#stack>*{position:static!important;transform:none!important;margin:0!important;pointer-events:auto;max-width:100%}
+#stack>#toasts{pointer-events:none;width:100%}
+#stack>#response{pointer-events:none}
+#coach{cursor:pointer}
+#coach.mini span{display:none}
+#coach.mini{padding:5px 10px}
+#views #dmg[hidden]{display:none}
+@media(max-height:550px){
+#stack{top:calc(var(--st) + 4px);left:24vw;right:24vw}
 }

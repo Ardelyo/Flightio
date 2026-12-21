@@ -165,6 +165,30 @@ try {
     assert.ok(await page.evaluate(() => __game.box.rows.length > 0));
     await page.close();
   }
+  // ---- nothing that speaks over the view may cover the aircraft or another message
+  for (const [w, h] of [[412, 915], [915, 412]]) {
+    const page = await browser.newPage({viewport: {width: w, height: h}});
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    await page.evaluate(() => { Object.assign(__game.cfg, {mode: 'precision', seenMotion: true}); __game.reset(); });
+    await page.waitForTimeout(1500);
+    await page.evaluate(() => { __game.ac.fail('wing'); });
+    await page.waitForTimeout(9000);
+    await page.click('#dmg');
+    await page.waitForTimeout(1500);
+    const r = await page.evaluate(() => {
+      const box = el => { const b = el.getBoundingClientRect(); return {l: b.left, t: b.top, r: b.right, b: b.bottom, id: el.id}; };
+      const shown = [...document.querySelectorAll('#stack > *, #parts, #views, header > *')].filter(el => !el.hidden && el.offsetHeight).map(box);
+      const {ac, cam} = __game, W = innerWidth;
+      const plane = {x: (ac.cx - cam.x) * cam.z + W / 2 + (cam.ox || 0), y: (cam.y - ac.cy) * cam.z + cam.cy};
+      return {shown, plane};
+    });
+    const hit = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
+    for (let i = 0; i < r.shown.length; i++) for (let j = i + 1; j < r.shown.length; j++)
+      assert.ok(!hit(r.shown[i], r.shown[j]), `${w}x${h}: ${r.shown[i].id || 'header'} overlaps ${r.shown[j].id || 'header'}`);
+    for (const o of r.shown) assert.ok(!(r.plane.x > o.l && r.plane.x < o.r && r.plane.y > o.t && r.plane.y < o.b), `${w}x${h}: ${o.id || 'header'} covers the aircraft`);
+    await page.close();
+  }
   // ---- stored settings from another version never break the start
   {
     const ctx = await browser.newContext({viewport: {width: 600, height: 400}});

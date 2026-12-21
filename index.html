@@ -59,7 +59,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=40cfec2f">
+<link rel="stylesheet" href="cockpit.css?v=27397daa">
 <link rel="stylesheet" href="deck.css?v=d3d380a9">
 <script type="importmap" id="versions">
 {
@@ -70,18 +70,19 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   "./js/audio.js": "./js/audio.js?v=b6839381",
   "./js/blackbox.js": "./js/blackbox.js?v=7c6b2e46",
   "./js/cabin.js": "./js/cabin.js?v=5ebbe90c",
+  "./js/career.js": "./js/career.js?v=434311e2",
   "./js/dolls.js": "./js/dolls.js?v=bf34bfbe",
   "./js/events.js": "./js/events.js?v=9ce83111",
   "./js/foley.js": "./js/foley.js?v=c2bdaa6a",
   "./js/fx.js": "./js/fx.js?v=6dc2c9a5",
-  "./js/main.js": "./js/main.js?v=eefd6e2c",
+  "./js/main.js": "./js/main.js?v=b5ca9a27",
   "./js/modes.js": "./js/modes.js?v=8d50f539",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=d0c3c48c",
   "./js/people.js": "./js/people.js?v=1c936b1d",
   "./js/physics.js": "./js/physics.js?v=99957a7c",
   "./js/recorder.js": "./js/recorder.js?v=810a2d08",
-  "./js/render.js": "./js/render.js?v=5b36f20d",
+  "./js/render.js": "./js/render.js?v=22774a02",
   "./js/routes.js": "./js/routes.js?v=a8c9a3c7",
   "./js/save.js": "./js/save.js?v=942e1335",
   "./js/scenery.js": "./js/scenery.js?v=7b793250",
@@ -103,20 +104,23 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 </header>
 <canvas id="map" hidden></canvas>
 <button id="focus" aria-label="Hide interface" title="Hide interface" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
-<aside id="notice" hidden role="status"><span><strong>Impact warning</strong>Passengers can be injured or killed in a crash, with blood. Turn off <b>Injuries and blood</b> in Options.</span><button id="hidePeople">Hide people</button><button id="dismiss" aria-label="Dismiss warning">×</button></aside>
-<div id="response" hidden role="status"></div>
 <nav id="views" aria-label="View controls">
 <label><svg viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4z"/></svg>
 <select id="camera" aria-label="Camera"><option value="follow">Follow</option><option value="wide">Wide</option><option value="cabin">Cabin</option><option value="nose">Cockpit</option><option value="wing">Wing</option><option value="tail">Tail</option><option value="cinema">Cinematic</option><option value="runway">Runway</option><option value="fixed">Fixed</option><option value="free">Free</option><option value="rescue">Rescue</option></select></label>
 <button id="xray" aria-pressed="false">X-RAY</button>
+<button id="dmg" aria-pressed="false" hidden>DAMAGE</button>
 <button id="replay" disabled>↶ REPLAY</button>
 </nav>
 <div id="strip">
 <button id="bZout" aria-label="Zoom out">−</button><button id="bZin" aria-label="Zoom in">+</button>
 <button id="center">CENTER</button><span id="wind"></span><span id="info"></span>
 </div>
-<div id="toasts"></div>
+<div id="stack">
+<aside id="notice" hidden role="status"><span><strong>Impact warning</strong>Passengers can be injured or killed in a crash, with blood. Turn off <b>Injuries and blood</b> in Options.</span><button id="hidePeople">Hide people</button><button id="dismiss" aria-label="Dismiss warning">×</button></aside>
 <div id="coach" hidden role="status"><b id="coachTitle"></b><span id="coachText"></span><div><button id="coachNext" hidden>Next lesson</button><button id="coachRetry" hidden>Retry</button><button id="coachExit">Exit</button></div></div>
+<div id="response" hidden role="status"></div>
+<div id="toasts"></div>
+</div>
 <aside id="parts" hidden aria-label="Damage inspector"></aside>
 <dialog id="bbox" aria-label="Black box">
   <div class="bbhead"><b>Black box</b><span id="bbGrade"></span><button id="bbClose" aria-label="Close black box">✕</button></div>
@@ -194,6 +198,6 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=eefd6e2c"></script>
+<script type="module" src="js/main.js?v=b5ca9a27"></script>
 </body>
 </html>

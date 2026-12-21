@@ -108,7 +108,7 @@ export class Renderer {
     const ctx = this.ctx, V = this.V, W = this.W, H = this.viewHeight || this.H, world = this.world, fx = this.fx;
     const sk = SKY[env.tod], night = env.tod === 2 ? 1 : env.tod === 1 ? 0.35 : 0;
     const sh = fx.shakeAmt * fx.shakeAmt * 9 / Math.max(2, cam.z) * (+env.shake || 0);
-    V.z = cam.z; V.x = cam.x + (Math.random() - 0.5) * sh; V.y = cam.y + (Math.random() - 0.5) * sh; V.cw = W / 2; V.ch = cam.cy;
+    V.z = cam.z; V.x = cam.x + (Math.random() - 0.5) * sh; V.y = cam.y + (Math.random() - 0.5) * sh; V.cw = W / 2 + (cam.ox || 0); V.ch = cam.cy;
     const X = x => (x - V.x) * V.z + V.cw, Y = y => (V.y - y) * V.z + V.ch;
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     // ---- sky
