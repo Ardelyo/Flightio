@@ -315,11 +315,17 @@ window.addEventListener('keydown', e => {
     return;
   }
   if (e.target===camera && e.key.startsWith('Arrow')) return;
-  if (e.repeat || (paused && !['Escape','m','M'].includes(e.key))) return; sound.start();
+  if (e.repeat) return;
+  if (paused) {
+    if(e.key.toLowerCase()==='m') openMenu(false);
+    return;
+  }
+  if(e.key==='Escape'||e.key.toLowerCase()==='m'){openMenu(true);return}
+  sound.start();
   const k = e.key.toLowerCase(); keys.add(k);
   if (ac.dead && ['g','f','v','b',' ','e'].includes(k)) return;
   if (k === 'g') act.gear(); else if (k === 'f') act.flapDn(); else if (k === 'v') act.flapUp(); else if (k === 'b' || k === ' ') act.brk();
-  else if (k === 'e') act.eng(); else if (k === 'r') reset(); else if (k === 'm' || k === 'escape') openMenu(!$('menu').classList.contains('show'));
+  else if (k === 'e') act.eng(); else if (k === 'r') reset();
   else if (k === 'z') userZoom = clamp(userZoom * 1.35, 0.12, 4); else if (k === 'x') userZoom = clamp(userZoom / 1.35, 0.12, 4);
   else if (k === 't') { slow = !slow; $('bSlow').classList.toggle('on', slow); }
   if ([' ', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
@@ -334,7 +340,14 @@ function chips(id, items, get, set) {
   for (const [val, label, sub] of items) {
     const b = document.createElement('button');
     b.className = 'chip' + (get() === val ? ' sel' : ''); b.innerHTML = `<b>${label}</b>${sub ? `<i>${sub}</i>` : ''}`;
-    b.addEventListener('click', () => { set(val); save(); chips(id, items, get, set); });
+    b.setAttribute('aria-pressed',get()===val);
+    b.addEventListener('click', () => {
+      set(val); save();
+      for(const chip of el.children){
+        chip.classList.toggle('sel',chip===b);
+        chip.setAttribute('aria-pressed',chip===b);
+      }
+    });
     el.appendChild(b);
   }
 }
@@ -347,7 +360,8 @@ function buildMenu() {
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');
     b.className = 'tog' + (cfg[k] ? ' on' : ''); b.innerHTML = `<span><b>${label}</b>${sub ? `<i>${sub}</i>` : ''}</span><em></em>`;
-    b.addEventListener('click', () => { cfg[k] = !cfg[k]; if(k==='people'){clearTimeout(noticeTimer);$('notice').hidden=true;cfg.seenMotion=false;} b.classList.toggle('on', cfg[k]); save(); applyCfg(); });
+    b.setAttribute('aria-pressed',cfg[k]);
+    b.addEventListener('click', () => { cfg[k] = !cfg[k]; b.setAttribute('aria-pressed',cfg[k]); if(k==='people'){clearTimeout(noticeTimer);$('notice').hidden=true;cfg.seenMotion=false;} b.classList.toggle('on', cfg[k]); save(); applyCfg(); });
     el.appendChild(b);
   }
   const w = $('mWind'), g = $('mGust');
@@ -372,25 +386,40 @@ function applyCfg() {
   fx.enabled = cfg.vfx;
   if (!cfg.vfx) fx.flashAmt = fx.shakeAmt = fx.foam.length = fx.p.length = fx.rings.length = fx.decals.length = 0;
   if (!cfg.cine) cineT = 0;
-  sound.mute(!cfg.sound);
+  sound.mute(paused || !cfg.sound);
 }
 function pageSelect(id){
   for(const el of document.querySelectorAll('#menu .page')) el.hidden=el.id!==id;
   for(const el of $('tabs').children) el.setAttribute('aria-pressed',el.dataset.page===id);
-  $('menu').scrollTop=0;
+  $('menu').querySelector('.in').scrollTop=0;
 }
 for(const tab of $('tabs').children) tab.onclick=()=>pageSelect(tab.dataset.page);
+const menu=$('menu');
 function openMenu(show) {
-  if(show) {
+  if (show===menu.open) return;
+  if (show) {
     if(document.body.classList.contains('focus')) focusMode(false);
+    keys.clear();
+    touches.clear();
+    input.stick=input.keyStick=0;
+    buildMenu();
     pageSelect('flight');
+    menu.showModal();
+  } else {
+    menu.close();
+    syncButtons();
+    if(ac.dead || xray || camera.value==='cabin') warnPassengers();
   }
- $('menu').classList.toggle('show', show); paused = show; if (show) buildMenu();
- else if (ac.dead || xray || camera.value==='cabin') warnPassengers();
+  paused=show;
+  sound.mute(paused || !cfg.sound);
 }
-$('bMenu').addEventListener('click', () => { sound.start(); openMenu(true); });
+menu.addEventListener('cancel',e=>{e.preventDefault();openMenu(false)});
+menu.addEventListener('click',e=>{
+  if(e.target===menu && e.clientY<menu.getBoundingClientRect().top) openMenu(false);
+});
+$('bMenu').addEventListener('click', () => openMenu(true));
 $('mClose').addEventListener('click', () => openMenu(false));
-$('mFly').addEventListener('click', () => { sound.start(); openMenu(false); reset(); });
+$('mFly').addEventListener('click', () => { openMenu(false); reset(); if(cfg.sound) sound.start(); });
 
 // ---------- loop
 function showResult() {

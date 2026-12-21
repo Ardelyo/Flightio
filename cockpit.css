@@ -105,6 +105,7 @@ header button,#strip button{height:36px}
 .wreck #center{display:block;font-size:14px;padding:0 10px}
 .wreck #console{opacity:.65;pointer-events:none}
 .report #console{visibility:hidden}
+.report #console{visibility:hidden}
 .report #result.bad{
   top:auto;bottom:calc(var(--deck)*.05 + var(--sb));height:calc(var(--deck)*.67);
   width:min(520px,96vw);background:#191a1b;border:1px solid #111;
@@ -117,11 +118,12 @@ header button,#strip button{height:36px}
 .report #resTitle{font-size:16px}
 .report #resMenu{border-color:#737373}
 @media(max-height:550px){
-.report #result.bad{padding:2px 8px;height:calc(var(--deck)*.74);bottom:calc(var(--deck)*.01 + var(--sb))}
+.report #rail{visibility:hidden}
+.report #result.bad{padding:2px 8px;height:calc(var(--deck) - 10px);bottom:calc(4px + var(--sb))}
 .report #inspect{top:4px}
 .report #resBody{display:flex;justify-content:space-between;margin:2px 0;font-size:12px}
 .report #resBody b{font-size:14px}
-.report #result .btn{height:30px}
+.report #result .btn{height:clamp(34px,12vh,44px)}
 }
 @media(max-width:360px){
 .report #resBody,.report #resBody b{font-size:14px}
@@ -220,9 +222,9 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
 #views #xray[aria-pressed=true]{border:1px solid #499a98;background:#144245}
 #strip button{background:#131d24cf}
 #strip button:active,#focus:active{background:#111}
-#menu{inset:auto 0 0;height:min(62dvh,490px);border-top:1px solid #66747d;background:#171d21;box-shadow:0 -6px 18px #0003;backdrop-filter:none;overscroll-behavior:contain}
-#menu .in{padding-top:0;padding-bottom:calc(var(--sb) + 92px)}
-#tabs{display:flex;justify-content:center;position:sticky;top:0;background:#20282e;z-index:2;box-shadow:0 1px #080e12;padding-inline:var(--sl) var(--sr)}
+#menu{inset:auto 0 0;height:min(78vh,500px);height:min(78dvh,calc(500px + var(--sb)));border-top:1px solid #66747d;background:#171d21;box-shadow:0 -6px 18px #0003;backdrop-filter:none;overscroll-behavior:contain}
+
+#tabs{display:flex;justify-content:center;background:#20282e;z-index:2;box-shadow:0 1px #080e12;padding-inline:var(--sl) var(--sr)}
 #tabs button{font:15px Panel;flex:1;max-width:110px;text-transform:uppercase;color:#b9c6cd;height:46px;border-bottom:2px solid transparent}
 #tabs button[aria-pressed=true]{color:#ffcb69;border-color:currentColor}
 #menu .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
@@ -236,9 +238,9 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
 #menu .chip b{font-size:15px}
 #menu .fail b{color:#ff9d8c}
 #bar{padding-block:8px calc(var(--sb) + 10px);background:#14191d;border-top:1px solid #39434a}
-#bar .btn{height:42px}
+#bar .btn{height:46px}
 #bar .btn.ghost{background:#222c32}
-#menu.show~#bar{display:block}
+
 @media(max-width:520px){
 #brand{font-size:16px}
 #brand svg{width:23px}
@@ -262,10 +264,33 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
 }
 @media(max-height:550px){
 #focus{top:calc(var(--st) + 4px);height:36px}
-#menu{height:82dvh}
+#menu{height:calc(100vh - var(--st));height:calc(100dvh - var(--st))}
+#deck section{grid-template-rows:49px minmax(0,1fr)}
+#rail{padding-block:3px}
+#console{min-height:0}
 #notice{top:calc(var(--st) + 4px);width:60vw;font-size:12px;padding:3px 5px}
-#tabs button{height:37px}
+#tabs button{height:42px}
 #menu .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 #bar{padding-block:4px calc(var(--sb) + 4px)}
-#bar .btn{height:36px}
+#bar .btn{height:42px}
+}
+
+#menu input{touch-action:pan-y;min-width:0}
+#menu .help{font-size:14px}
+#menu .chip i,#menu .tog i{color:#becbd1}
+#menu button:focus-visible{outline:2px solid #ffcc66;outline-offset:-3px}
+#menu .in{scrollbar-color:#677580 #181f23}
+#deck #bMenu{background:linear-gradient(#38444b,#1d252b);color:#fff}
+@media(min-width:540px){
+  #mToggles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  #mToggles .tog{margin:0}
+}
+@media(max-height:410px) and (min-width:520px){
+  #flight .chip i{display:none}
+  #flight #mStart{grid-template-columns:repeat(4,1fr)}
+  #menu h2{margin:8px 0 4px}
+  #menu .chip{min-height:42px}
+  #menu .in{padding-bottom:6px}
+  #weather .sl{grid-template-columns:80px 1fr 115px;padding:5px 9px}
+  #weather output{grid-column:3}
 }
