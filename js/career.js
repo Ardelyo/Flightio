@@ -50,6 +50,10 @@ export class Job {
     const where = d > 0 ? `BRAVO ${(d / 1000).toFixed(1)} km` : a.cx < rw.x1 ? 'over BRAVO' : 'past BRAVO';
     return `${this.job.brief}  ·  ${where}`;
   }
+  cmd(a) {
+    const rw = a.world.runways[BRAVO], d = rw.x0 - a.cx;
+    return d > 0 ? `BRAVO ${(d / 1000).toFixed(1)} KM` : a.cx < rw.x1 ? 'LAND · STOP ON BRAVO' : 'PAST BRAVO';
+  }
   update(a, dt, box) {
     if (this.done || this.failed) return;
     this.t += dt;

@@ -82,13 +82,12 @@ cfg.tod = [0, 1, 2, 3].includes(cfg.tod) ? cfg.tod : 0;
 cfg.wind = clamp(cfg.wind, -15, 15); cfg.gust = clamp(cfg.gust, 0, 1);
 let lastStart = cfg.start;
 
+// Nothing is written over the world. Messages go to the cockpit message display,
+// one at a time, for a few seconds; real warnings always take priority there.
+let flash = null, tally = '';
 function toast(text, kind = 'info', ms = 3200) {
-  if ([...$('toasts').children].some(t => t.textContent === text)) return;
-  const el = document.createElement('div');
-  el.className = 'toast ' + kind; el.textContent = text;
-  $('toasts').appendChild(el);
-  while ($('toasts').children.length > 2) $('toasts').firstChild.remove();
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
+  flash = { text, kind, until: performance.now() + Math.min(ms, 4000) };
+  if (ac) syncButtons();
 }
 
 let recorder, replay=null, fixed=null, xray=false, sample=0, box=null, mode=null, startKey='runway';
@@ -245,8 +244,6 @@ function drawView(a,dt) {
   // put the live world back even if drawing a replay frame throws
   try { R.draw(a,cam,{tod:a.world.tod??cfg.tod,quality:cfg.quality,flash:cfg.flash,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx?cfg.shakeAmt:0}); overlay(a,dt); }
   finally { R.world=world; R.fx=fx; }
-  const status=$('response');
-  if(status.hidden!==!a.dead) status.hidden=!a.dead;
   if(a.dead){
     const count=evacuated(a);
     const mission=rescue && airlift(a);
@@ -256,12 +253,30 @@ function drawView(a,dt) {
     const D=a.dolls||[], seatDead=(a.rigs||[]).filter(r=>r.fatal&&!r.out).length;
     const safe=count+D.filter(d=>!d.dead&&(d.state==='walk'||d.state==='idle'||d.state==='float'||d.state==='up')).length;
     const hurt=D.filter(d=>!d.dead&&d.state==='rest').length, dead=seatDead+D.filter(d=>d.dead).length;
-    const tally=safe+' SAFE'+(hurt?' · '+hurt+' HURT':'')+(dead?' · '+dead+' DEAD':'');
+    const heads=safe+' SAFE'+(hurt?' · '+hurt+' HURT':'')+(dead?' · '+dead+' DEAD':'');
     const queued=a.rescue?a.rescue.order.length-count:0;
-    const message=a.rescue?.waiting?'ROUTE BLOCKED · '+tally:phase ? phase+' · '+tally : a.evacStart==null?'SOS · '+tally:
-      queued>0 ? (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+tally :
-      safe+hurt+dead<a.seats.length ? 'SEARCH · '+tally : 'ALL ACCOUNTED · '+tally;
-    if(status.textContent!==message) status.textContent=message;
+    const message=a.rescue?.waiting?'ROUTE BLOCKED · '+heads:phase ? phase+' · '+heads : a.evacStart==null?'SOS · '+heads:
+      queued>0 ? (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+heads :
+      safe+hurt+dead<a.seats.length ? 'SEARCH · '+heads : 'ALL ACCOUNTED · '+heads;
+    tally=message;
+  }
+}
+// Paint each structural member by how close it is to failing: green, amber, red.
+function damageTint(a,ctx,X,Y,V){
+  ctx.lineCap='round';
+  const w=clamp(V.z*.09,1,3.5);
+  for(const bm of a.sim.beams){
+    if(bm.broken) continue;
+    const d=Math.min(1,Math.max(bm.damage,Math.abs(bm.def||0)*3));
+    ctx.strokeStyle=d<.25?'rgba(110,220,140,.75)':d<.6?'rgba(245,195,70,.9)':'rgba(255,85,70,.95)';
+    ctx.lineWidth=d<.25?w*.6:w;
+    ctx.beginPath();ctx.moveTo(X(bm.a.x),Y(bm.a.y));ctx.lineTo(X(bm.b.x),Y(bm.b.y));ctx.stroke();
+  }
+  for(const e of a.engines){
+    if(e.alive && !e.fire) continue;
+    const n=e.nodes[0];
+    ctx.strokeStyle=e.fire?'#ff7a3d':'#ff4a3d';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(X(n.x),Y(n.y),Math.max(8,a.spec.R*V.z*.6),0,6.284);ctx.stroke();
   }
 }
 function nextRunway(a){
@@ -298,6 +313,7 @@ function overlay(a,dt){
     ctx.fillStyle='#ffd23f'; ctx.fillRect(X(x-15),Y(y)-2,Math.max(3,30*V.z),4);
     ctx.font='600 12px system-ui,sans-serif'; ctx.textAlign='center'; ctx.fillText('AIM',X(x),Y(y)-8);
   }
+  if(showParts && !replay) damageTint(a,ctx,X,Y,V);
   if(cfg.pathLine && a.airborne && !a.dead && !replay){
     // constant acceleration taken from the recent change in velocity
     const p=cam.pv||{x:a.cvx,y:a.cvy};
@@ -380,46 +396,38 @@ function reset() {
 
 // ---------- modes: a coach banner with the current step or result
 function coach() {
-  const el = $('coach');
-  el.hidden = !mode;
+  $('coach').hidden = true; // nothing is written over the world: commands use the message display
   if (!mode) return;
-  $('coachTitle').textContent = mode.title;
-  const text = mode.text(ac);
-  if ($('coachText').textContent !== text) $('coachText').textContent = text;
-  el.classList.toggle('good', mode.done); el.classList.toggle('bad', mode.failed && !mode.done);
-  // once there is a result, fold to one line: the title carries the score, a tap shows the details
-  const finished = mode.done || mode.failed;
-  if (finished && mode.mini == null) mode.mini = true;
-  el.classList.toggle('mini', !!mode.mini);
-  $('coachNext').hidden = !(mode.kind === 'school' && mode.done && mode.lesson === 'takeoff');
-  $('coachRetry').hidden = !(mode.done || mode.failed);
   if ((mode.done || mode.failed) && mode.result && !mode.saved) {
     mode.saved = true;
-    const key = mode.kind + ':' + cfg.plane;
-    if (mode.result.score > (best[key] ?? -1)) {
-      const had = key in best;
-      best[key] = mode.result.score; save();
-      if (had) toast('New best: ' + mode.result.score, 'good', 4000);
-    }
+    const key = mode.kind + ':' + cfg.plane, had = key in best;
+    const before = best[key];
+    if (mode.result.score != null && mode.result.score > (before ?? -1)) { best[key] = mode.result.score; save(); }
+    modeResult(had && mode.result.score > before);
   }
-  let title = mode.title;
-  if (finished && mode.result?.score != null && mode.kind !== 'school') title += ' · score ' + mode.result.score;
-  const b = mode.kind !== 'school' ? best[mode.kind + ':' + cfg.plane] : null;
-  if (b != null) title += ' · best ' + b;
-  if (finished) title += mode.mini ? '  ▾' : '  ▴';
-  if ($('coachTitle').textContent !== title) $('coachTitle').textContent = title;
 }
-$('coachRetry').onclick = e => { e.stopPropagation(); reset(); };
-$('coach').onclick = e => { if (mode && !e.target.closest('button')) { mode.mini = !mode.mini; coach(); } };
-$('coachNext').onclick = e => { e.stopPropagation(); cfg.lesson = 'landing'; save(); reset(); };
-$('coachExit').onclick = e => { e.stopPropagation(); cfg.mode = 'free'; save(); reset(); };
+// A mode's result uses the result card in the cockpit area, never the view.
+function modeResult(record) {
+  if (ac.dead) return; // the crash report carries it; see showResult
+  resultShown = true;
+  document.body.classList.add('report');
+  $('trail').hidden = true;
+  $('resTitle').textContent = mode.title;
+  const b = best[mode.kind + ':' + cfg.plane];
+  $('resBody').innerHTML = `<span>${mode.result.summary}</span>` + (b != null && mode.kind !== 'school' ? `<span><b>${b}</b> best${record ? ' · new record' : ''}</span>` : '');
+  $('again').textContent = mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson' : 'Fly again';
+  $('result').className = 'show ' + (mode.done ? 'good' : 'bad');
+}
+$('coachRetry').onclick = () => reset();
+$('coachNext').onclick = () => { cfg.lesson = 'landing'; save(); reset(); };
+$('coachExit').onclick = () => { cfg.mode = 'free'; save(); reset(); };
 
 // The part of the screen nothing covers: below the header and the message stack, above the
 // view buttons. The camera centres the aircraft there, so messages never sit on top of it.
 function freeView(deckTop = $('deck').getBoundingClientRect().top) {
   let top = document.querySelector('header').getBoundingClientRect().bottom;
   for (const el of $('stack').children) {
-    if (el.hidden || !el.offsetHeight) continue;
+    if (el.hidden || !el.offsetHeight || el.id === 'notice') continue;
     top = Math.max(top, el.getBoundingClientRect().bottom);
   }
   const views = $('views').getBoundingClientRect();
@@ -490,10 +498,26 @@ function syncButtons() {
     ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' : !c.engine ? 'ENGINES OFF' :
     ac.airborne && ac.vs < -8 && ac.agl < -ac.vs*7 ? 'PULL UP' :
     ac.airborne && ac.agl < 150 && ac.gearPos < .5 && ac.vs < -1 ? 'GEAR' : fuel < 10 ? 'LOW FUEL' : '';
-  $('warn').disabled=!ac.dead;
-  $('warn').classList.toggle('alert',!!alert);
-  $('warn').classList.toggle('red',/FIRE|IMPACT|STALL|PULL UP|ENG FAIL|LEAK|OVERSPEED/.test(alert));
-  $('warn').textContent = ac.dead ? (ac.linked ? alert : 'LINK LOST')+' · REPORT' : alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr* KT) + ' KT');
+  // one display, one message: urgent warnings, then the latest event, then the
+  // lesson or challenge command, then standing cautions, then the flight phase
+  const urgent = /FIRE|IMPACT|STALL|PULL UP|LEAK|OVERSPEED|WATER/.test(alert);
+  const msg = flash && performance.now() < flash.until ? flash : null;
+  const cmd = !ac.dead && mode && !mode.done && !mode.failed && mode.cmd ? mode.cmd(ac) : '';
+  let text, tone = '';
+  if (ac.dead) { text = (tally && cfg.people ? tally : ac.linked ? alert : 'LINK LOST') + ' · REPORT'; tone = 'red'; }
+  else if (urgent) { text = alert; tone = 'red'; }
+  else if (msg) { text = msg.text; tone = msg.kind === 'bad' ? 'red' : msg.kind === 'good' ? 'good' : 'alert'; }
+  else if (cmd) { text = cmd; tone = 'cmd'; }
+  else if (alert) { text = alert; tone = /ENG FAIL/.test(alert) ? 'red' : 'alert'; }
+  else text = c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr* KT) + ' KT';
+  const w = $('warn');
+  w.disabled=!ac.dead;
+  w.classList.toggle('alert', tone === 'alert');
+  w.classList.toggle('red', tone === 'red');
+  w.classList.toggle('good', tone === 'good');
+  w.classList.toggle('cmd', tone === 'cmd');
+  w.classList.toggle('long', text.length > 22);
+  if (w.textContent !== text) w.textContent = text;
 }
 const act = {
   eng() { ac.ctl.engine = !ac.ctl.engine && ac.canPower; },
@@ -518,7 +542,11 @@ function seekWreck(e) {
 }
 $('trail').onpointerdown = e => { $('trail').setPointerCapture(e.pointerId); seekWreck(e); };
 $('trail').onpointermove = e => { if ($('trail').hasPointerCapture(e.pointerId)) seekWreck(e); };
-$('again').addEventListener('click', reset);
+$('again').addEventListener('click', () => {
+  if ($('again').textContent === 'Next lesson') { cfg.lesson = 'landing'; save(); }
+  $('again').textContent = 'Fly again';
+  reset();
+});
 $('resMenu').addEventListener('click', () => openMenu(true));
 
 // pinch / wheel zoom on the view
@@ -663,23 +691,9 @@ function menuVis() {
 let showParts = false;
 $('dmg').onclick = () => { showParts = !showParts; $('dmg').setAttribute('aria-pressed', showParts); inspector(); };
 function inspector() {
-  const can = !replay && (xray || camera.value === 'cabin' || ac.dead);
+  // damage is shown on the aircraft itself (see overlay), so only the switch is needed here
+  const can = !replay && (xray || camera.value === 'cabin' || ac.dead || ac.stats.breaks > 0);
   if ($('dmg').hidden !== !can) $('dmg').hidden = !can;
-  const el = $('parts'), show = can && showParts;
-  if (el.hidden !== !show) el.hidden = !show;
-  if (!show) return;
-  // sit just above the view buttons and never reach up into the message stack
-  const v = $('views').getBoundingClientRect();
-  let top = document.querySelector('header').getBoundingClientRect().bottom;
-  for (const c of $('stack').children) if (!c.hidden && c.offsetHeight) top = Math.max(top, c.getBoundingClientRect().bottom);
-  el.style.bottom = (innerHeight - v.top + 8) + 'px';
-  el.style.maxHeight = Math.max(80, v.top - top - 16) + 'px';
-  let html = '<h3>Damage</h3>';
-  for (const p of health(ac)) {
-    const c = p.hp > 70 ? '#7bd88f' : p.hp > 35 ? '#f2c14e' : '#f26b5b';
-    html += `<div><span>${p.name}${p.fire ? ' · fire' : ''}</span><i style="--hp:${p.hp}%;--c:${c}"></i><b>${p.hp}%</b></div>`;
-  }
-  el.innerHTML = html;
 }
 const bbox = $('bbox'), bbChart = $('bbChart');
 let bbCursor = null;
@@ -778,6 +792,10 @@ function showResult() {
       <span><b id="distance">${Math.round(water.travel)}</b> m travelled</span>
       <span><b>${st.breaks}</b> members failed</span>`;
   }
+  // the weakest parts, in words, instead of a panel over the view
+  const worst = health(ac).filter(p => p.hp < 60).sort((a, b) => a.hp - b.hp).slice(0, 4);
+  if (worst.length) $('resBody').innerHTML += `<span class="parts">${worst.map(p => `${p.name.toLowerCase()} <b>${p.hp}%</b>`).join(', ')}</span>`;
+  if (mode?.result) $('resBody').innerHTML += `<span class="parts">${mode.title}: ${mode.result.summary}</span>`;
   $('result').className = 'show bad';
 }
 // Drawing, not physics, is what runs slow on phones: when frames take too long for a
@@ -854,7 +872,7 @@ function frame(now) {
     }
     if (!ac.dead && !ac.airborne && ac.stats.touchdown && Math.hypot(ac.cvx,ac.cvy) < 1.5 && !resultShown) {
       landedT += sdt;
-      if (landedT > 1.2) { resultShown = true; const g = box.grade(); $('resTitle').textContent = 'Landed' + (g ? ' · grade ' + g.letter : ''); $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * FPM)}</b> fpm touchdown</span><span><b>${(g?.g ?? ac.stats.maxG).toFixed(1)}</b> G at touchdown</span><span><b>${g ? g.bounces : 0}</b> bounce${g?.bounces === 1 ? '' : 's'}</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
+      if (landedT > 1.2 && !mode) { resultShown = true; document.body.classList.add('report'); const g = box.grade(); $('resTitle').textContent = 'Landed' + (g ? ' · grade ' + g.letter : ''); $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * FPM)}</b> fpm touchdown</span><span><b>${(g?.g ?? ac.stats.maxG).toFixed(1)}</b> G at touchdown</span><span><b>${g ? g.bounces : 0}</b> bounce${g?.bounces === 1 ? '' : 's'}</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
     }
   }
   if (cam.cyT) cam.cy += (cam.cyT - cam.cy) * Math.min(1, dt * 4);

@@ -23,14 +23,14 @@ export const LESSONS = {
     title: 'Lesson 1 · Takeoff',
     start: 'runway',
     steps: [
-      ['Release the brakes: tap BRAKE (or press B).', a => a.ctl.brake < .5],
-      ['Push the throttle lever on the right all the way up.', a => a.ctl.throttle > .9],
-      [a => `Keep straight and let the speed build to ${Math.round(a.spec.vr * KT)} kt.`, a => a.ias >= a.spec.vr],
-      ['Drag the left grip DOWN to raise the nose and lift off.', a => a.airborne && a.agl > 3],
-      ['Hold a gentle climb, about 10° nose up, through 300 ft.', a => ftAgl(a) > 300],
-      ['Raise the gear: tap GEAR.', a => a.spec.gear.fixed || a.gearPos < .1],
+      ['Release the brakes: tap BRAKE (or press B).', a => a.ctl.brake < .5, 'TAP BRAKE TO RELEASE'],
+      ['Push the throttle lever on the right all the way up.', a => a.ctl.throttle > .9, 'THROTTLE FULL ▲'],
+      [a => `Keep straight and let the speed build to ${Math.round(a.spec.vr * KT)} kt.`, a => a.ias >= a.spec.vr, a => `WAIT FOR ${Math.round(a.spec.vr * KT)} KT`],
+      ['Drag the left grip DOWN to raise the nose and lift off.', a => a.airborne && a.agl > 3, 'ROTATE · GRIP DOWN ▼'],
+      ['Hold a gentle climb, about 10° nose up, through 300 ft.', a => ftAgl(a) > 300, a => `CLIMB · ${Math.round(ftAgl(a))} / 300 FT`],
+      ['Raise the gear: tap GEAR.', a => a.spec.gear.fixed || a.gearPos < .1, 'GEAR UP'],
       ['Bring the throttle back to about 70% and level off (V/S near 0) for 4 seconds.',
-        hold(4, a => a.ctl.throttle < .82 && Math.abs(a.vs * FPM) < 400 && a.agl > 60)],
+        hold(4, a => a.ctl.throttle < .82 && Math.abs(a.vs * FPM) < 400 && a.agl > 60), 'THROTTLE 70% · LEVEL OFF'],
     ],
     next: 'landing',
   },
@@ -39,11 +39,11 @@ export const LESSONS = {
     start: 'final',
     steps: [
       [a => `You are on final with gear and flaps down. Hold ${Math.round(a.spec.vapp * KT)} kt (±10) for 4 seconds with the throttle.`,
-        hold(4, a => Math.abs(a.ias - a.spec.vapp) * KT < 10)],
-      ['Keep descending toward the runway lights, about −700 fpm.', a => ftAgl(a) < 400],
-      ['Below 50 ft, pull back gently to flare and slow the descent.', a => ftAgl(a) < 50],
-      ['Let the main wheels touch down.', a => !a.airborne && a.stats.touchdown !== 0],
-      ['Throttle to idle and hold BRAKE until you stop.', a => a.ctl.throttle < .1 && stopped(a)],
+        hold(4, a => Math.abs(a.ias - a.spec.vapp) * KT < 10), a => `HOLD ${Math.round(a.spec.vapp * KT)} KT`],
+      ['Keep descending toward the runway lights, about −700 fpm.', a => ftAgl(a) < 400, 'DESCEND −700 FPM'],
+      ['Below 50 ft, pull back gently to flare and slow the descent.', a => ftAgl(a) < 50, a => `FLARE AT 50 FT · ${Math.round(ftAgl(a))}`],
+      ['Let the main wheels touch down.', a => !a.airborne && a.stats.touchdown !== 0, 'HOLD IT OFF · TOUCH DOWN'],
+      ['Throttle to idle and hold BRAKE until you stop.', a => a.ctl.throttle < .1 && stopped(a), 'IDLE · BRAKE TO STOP'],
     ],
   },
 };
@@ -81,6 +81,19 @@ export class Mode {
     }
     return this.failAt != null ? 'Fly toward runway ALFA. Something is going to fail.' :
       'Emergency! Land anywhere you can and bring the aircraft to a stop.';
+  }
+  // a short command for the cockpit message display
+  cmd(a) {
+    if (this.kind === 'school') {
+      const st = LESSONS[this.lesson].steps[this.step];
+      if (!st) return '';
+      const c = st[2] ?? '';
+      return `${this.step + 1}/${LESSONS[this.lesson].steps.length} ` + (typeof c === 'function' ? c(a) : c);
+    }
+    const rw = a.world.runways[0], d = rw.x0 + (this.kind === 'precision' ? AIM : 0) - a.cx;
+    const dist = d > 0 ? ` · ${(d / 1000).toFixed(1)} KM` : '';
+    if (this.kind === 'precision') return 'LAND ON AIM' + dist;
+    return this.failAt != null ? 'FLY TO ALFA' + dist : 'LAND AND STOP';
   }
   update(a, dt, box) {
     if (this.done || this.failed) return;

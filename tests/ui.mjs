@@ -151,9 +151,10 @@ try {
     assert.ok(await page.isHidden('#mStartBox') && await page.isVisible('#mLessonBox'));
     await page.click('#mFly');
     await page.waitForTimeout(300);
-    assert.match(await page.textContent('#coach'), /Release the brakes/);
-    await page.click('#coachExit');
+    assert.match(await page.textContent('#warn'), /1\/7 TAP BRAKE/);
+    assert.ok(await page.isHidden('#coach'));
     await page.click('#bMenu');
+    await page.locator('#mMode button').first().click();
     await page.locator('#mStart button').filter({hasText: 'Custom'}).click();
     assert.ok(await page.isVisible('#mSb'));
     await page.click('#mFly');
@@ -181,8 +182,12 @@ try {
       const shown = [...document.querySelectorAll('#stack > *, #parts, #views, header > *')].filter(el => !el.hidden && el.offsetHeight).map(box);
       const {ac, cam} = __game, W = innerWidth;
       const plane = {x: (ac.cx - cam.x) * cam.z + W / 2 + (cam.ox || 0), y: (cam.y - ac.cy) * cam.z + cam.cy};
-      return {shown, plane};
+      // text panels that would talk over the world: none may be visible
+      const talk = [...document.querySelectorAll('#coach, #response, #toasts, #parts')].filter(el => el.offsetHeight).map(el => el.id);
+      return {shown, plane, talk, warn: document.getElementById('warn').textContent};
     });
+    assert.deepEqual(r.talk, [], `${w}x${h}: text over the view`);
+    assert.ok(r.warn.trim().length > 0, `${w}x${h}: cockpit display empty`);
     const hit = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1;
     for (let i = 0; i < r.shown.length; i++) for (let j = i + 1; j < r.shown.length; j++)
       assert.ok(!hit(r.shown[i], r.shown[j]), `${w}x${h}: ${r.shown[i].id || 'header'} overlaps ${r.shown[j].id || 'header'}`);
