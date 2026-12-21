@@ -49,13 +49,25 @@ export class FX {
   scrape(k) { this.scrapeLvl = Math.max(this.scrapeLvl, k); }
   chirp(k) { this.audio?.chirp(k); }
 
-  panel(pts, vx, vy, col, win, col2) {
+  panel(pts, vx, vy, col, win, skin) {
     let cx = 0, cy = 0;
     for (const p of pts) { cx += p[0] / pts.length; cy += p[1] / pts.length; }
     let r = 0;
+    // Preserve the pre-fracture texture coordinates on both halves.
+    let mapping;
+    if(skin?.paint){
+      const [a,b,c,d]=skin.points;
+      const u=[b[0]-a[0],b[1]-a[1]], v=[(d||c)[0]-a[0],(d||c)[1]-a[1]];
+      if(d) for(let i=0;i<2;i++){
+        u[i]=(u[i]+c[i]-d[i])/2;
+        v[i]=(v[i]+c[i]-b[i])/2;
+      }
+      const origin=d?a.map((_,i)=>(a[i]+b[i]+c[i]+d[i])/4-(u[i]+v[i])/2):a;
+      mapping={matrix:[...u,...v,origin[0]-cx,origin[1]-cy],paint:skin.paint,creases:skin.creases};
+    }
     const loc = pts.map(p => { const dx = p[0] - cx, dy = p[1] - cy; r = Math.max(r, Math.hypot(dx, dy)); return [dx, dy]; });
     const sp = Math.hypot(vx, vy);
-    this.debris.push({ kind: 0, pts: loc, x: cx, y: cy, vx: vx + rnd(-1, 1) * (3 + sp * 0.08), vy: vy + rnd(-0.3, 1) * (3 + sp * 0.08), a: 0, va: rnd(-6, 6), col, col2, win, r, drag: 0.06 / Math.max(0.3, r), rest: 0, age: 0 });
+    this.debris.push({ kind: 0, pts: loc, x: cx, y: cy, vx: vx + rnd(-1, 1) * (3 + sp * 0.08), vy: vy + rnd(-0.3, 1) * (3 + sp * 0.08), a: 0, va: rnd(-6, 6), col, mapping, win, r, drag: 0.06 / Math.max(0.3, r), rest: 0, age: 0 });
     this.trim();
   }
   frag(x, y, vx, vy, n, col, spread = 6) {
@@ -69,7 +81,7 @@ export class FX {
   }
   item(kind, x, y, vx, vy) {
     const seat = kind === 'seat';
-    this.debris.push({ kind: seat ? 2 : 3, pts: null, x, y, vx: vx + rnd(-4, 4), vy: vy + rnd(0, 6), a: rnd(6.28), va: rnd(-8, 8), col: seat ? '#2f5fa8' : ['#7a4b2a', '#2d2f36', '#a33b3b', '#2e6b4f'][Math.random() * 4 | 0], r: seat ? 0.45 : 0.32, drag: 0.02, rest: 0, age: 0 });
+    this.debris.push({ kind: seat ? 2 : 3, pts: null, x, y, vx: vx + rnd(-4, 4), vy: vy + rnd(0, 6), a: rnd(6.28), va: rnd(-8, 8), col: seat ? '#2f5fa8' : ['#7a4b2a', '#2d2f36', '#a33b3b', '#2e6b4f'][Math.random() * 4 | 0], r: seat ? .64 : .34, drag: 0.02, rest: 0, age: 0 });
     this.trim();
   }
   trim() {
@@ -168,6 +180,7 @@ export class FX {
       if (f.life<=0) this.foam.splice(i,1);
     }
     // debris
+    let plumeBudget=2;
     for (const d of this.debris) {
       if (d.rest) { d.age += dt; continue; }
       const rx = d.vx - wind.x, ry = d.vy - wind.y, sp = Math.hypot(rx, ry);
@@ -185,7 +198,11 @@ export class FX {
       // Support the rotated outline at its lowest corner, including slopes.
       const support = () => {
         const cs = Math.cos(d.a), sn = Math.sin(d.a);
-        if (!d.pts) return d.kind === 2 ? .53 : .2;
+        if (!d.pts) {
+          const extent=(x,y)=>W.height(d.x+cs*x-sn*y)-gh-sn*x-cs*y;
+          const corners=d.kind===2?[[-.22,-.49],[-.22,.58],[-.06,.58],[.38,-.08],[.38,-.24]]:[[-.28,-.18],[-.28,.18],[.28,-.18],[.28,.18]];
+          return Math.max(...corners.map(([x,y])=>extent(x,y)));
+        }
         let bottom = -Infinity;
         for (const [x,y] of d.pts) {
           bottom = Math.max(bottom, W.height(d.x+cs*x-sn*y)-sn*x-cs*y);
@@ -193,6 +210,9 @@ export class FX {
         return bottom-gh;
       };
       if (gh < 0 && d.y < 0) {
+        if(this.enabled && d.kind===0 && d.vy< -4 && d.y-d.vy*dt>=0 && plumeBudget-- > 0){
+          for(let j=0;j<7;j++) this.add({k:5,x:d.x,y:.04,vx:d.vx*.24+rnd(-3,3),vy:rnd(1,Math.min(9,-d.vy)),size:.07,life:1.6,max:1.6,a:1});
+        }
         d.vx *= 1 - Math.min(1, dt * 4); d.vy *= 1 - Math.min(1, dt * 6); d.vy += (d.kind === 1 ? 5 : 12) * dt;
         if (Math.abs(d.vy) < 0.5 && d.y > -0.4) { d.rest = 2; d.y = -0.05; d.a = 0; }
       } else if (d.y - d.r*1.3 < gh && d.y < gh + support()) {
@@ -201,6 +221,14 @@ export class FX {
         if (Math.hypot(d.vx, d.vy) < 2.5) { d.rest = 1; d.a = Math.atan(sl) + (Math.cos(d.a) < 0 ? Math.PI : 0); d.y = gh + support(); d.vx = d.vy = d.va = 0; }
         else { const norm = Math.hypot(1,sl);
           const vn = (d.vy-sl*d.vx)/norm, vt = (d.vx+sl*d.vy)/norm;
+          if(this.enabled && d.kind===0 && vn< -3 && plumeBudget-- > 0){
+            const surface=W.surface(d.x).id;
+            const energy=Math.min(1,(-vn+.22*Math.abs(vt))*d.r/18);
+            if(surface===0 || surface===3){
+              for(let i=0;i<Math.floor(energy*7);i++)
+                this.spark(d.x,gh+.04,d.vx*rnd(.25,.8)+rnd(-2,2),rnd(1,2+energy*5),rnd(.09,.38));
+            } else this.dust(d.x,gh+.1,d.vx*.13,energy*3,.3+energy,1.25,surface===4?3:surface===2?1:0);
+          }
           const bounce = Math.max(0,-vn) * (d.kind === 0 ? .15 : .28);
           const slide = Math.sign(vt)*Math.max(0,Math.abs(vt)-W.surface(d.x).mu*Math.abs(vn)*1.3);
           d.vy = (bounce+sl*slide)/norm; d.vx = (slide-sl*bounce)/norm; d.va = -d.vx / Math.max(0.3, d.r) * 0.5 + rnd(-3, 3); }

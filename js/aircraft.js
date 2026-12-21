@@ -766,14 +766,19 @@ export class Aircraft {
     this.shedBudget += full ? 6 : 2;
     fx.frag(cx, cy, vx, vy, full ? 5 : 2, col, 4 + sp * 0.15);
     if (!full) return;
+    const skin={points,paint:c.prims,creases:c.creases};
     if (ns.length === 4 && Math.random() < 0.6) {
       // split the panel in two along its length
       const mid = (a,b) => [(a[0]+b[0])/2,(a[1]+b[1])/2];
       const [a,b,d,e] = points, lo = mid(a,b), hi = mid(d,e);
-      fx.panel([a,lo,hi,e],vx,vy,col,c.win,c.col2);
-      fx.panel([lo,b,d,hi],vx,vy,col,c.win,c.col2);
-    } else fx.panel(points, vx, vy, col, c.win, c.col2);
-    if (c.sub === 'cabin') { for (let i = 0; i < 2; i++) if (Math.random() < 0.6) fx.item('seat', cx + rnd(-0.4, 0.4), cy - 0.2, vx, vy); fx.frag(cx, cy, vx, vy, 3, '#e9d9a8', 6); }
+      const seam=[.23,.36,.55,.63,.84].map((v,i)=>{
+        const u=i%2 ? .39 : .57;
+        return lo.map((_,j)=>(a[j]*(1-u)+b[j]*u)*(1-v)+(e[j]*(1-u)+d[j]*u)*v);
+      });
+      fx.panel([a,lo,...seam,hi,e],vx,vy,col,c.win,skin);
+      fx.panel([lo,b,d,hi,...seam.reverse()],vx,vy,col,c.win,skin);
+    } else fx.panel(points, vx, vy, col, c.win, skin);
+    if (c.sub === 'cabin') { if (c.seat!=null && (ns.some(n=>n.comp!==ns[0].comp)||c.beams.filter(b=>b.broken).length>=c.beams.length-2)) fx.item('seat', cx + rnd(-0.4, 0.4), cy - 0.2, vx, vy); fx.frag(cx, cy, vx, vy, 3, '#e9d9a8', 6); }
     else if (c.sub === 'hold') { for (let i = 0; i < 2; i++) if (Math.random() < 0.55) fx.item('bag', cx + rnd(-0.4, 0.4), cy, vx, vy); }
     else if (c.kind === 'wing' || c.kind === 'fin' || c.kind === 'stab') fx.frag(cx, cy, vx, vy, 3, '#7d8792', 5);
   }

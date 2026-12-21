@@ -152,6 +152,18 @@ function prims(ctx, list) {
   }
 }
 
+export function panelPaint(ctx,mapping){
+  ctx.save();
+  ctx.transform(...mapping.matrix);
+  prims(ctx,mapping.paint);
+  prims(ctx,mapping.creases);
+  ctx.fillStyle='#19263596';
+  ctx.fillRect(0,.07,1,.023);
+  ctx.fillStyle='#e8f1f2bd';
+  for(let i=0;i<12;i++)ctx.fillRect(i/12,.078,.018,.012);
+  ctx.restore();
+}
+
 function drawCell(ctx, V, c, people) {
   if (c.dead) return;
   const ns = c.n;

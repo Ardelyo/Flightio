@@ -1,3 +1,4 @@
+import { airlift } from './airlift.js';
 import { stepRigs } from './occupants.js';
 import { Recorder } from './recorder.js';
 import { seatCabin, updateRescue, evacuated } from './cabin.js';
@@ -132,8 +133,8 @@ function drawView(a,dt,sdt) {
   const target=({cabin:row?.n[0],nose:a.cockpit,wing:a.wings[0].nodes[2],tail:a.tailN})[mode];
   const rescue=mode==='rescue' && a.rescue;
   const lock=mode==='fixed'||mode==='free';
-  const zoom=target?2.6:mode==='wide' ? .49 : rescue ? Math.min(1.6,(a.spec.Ln+a.spec.Lt)/19):a.dead ? .82 : 1;
-  const z=mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
+  const zoom=target?2.6:mode==='wide' ? .49 : a.dead ? .82 : 1;
+  const z=rescue ? Math.min(R.W/Math.max(26,rescue.staging+rescue.order.length*.56+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
   cam.z+=(z-cam.z)*(replay?1:Math.min(1,dt*7));
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
   let x=a.cx+clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
@@ -145,8 +146,8 @@ function drawView(a,dt,sdt) {
   }
   if(rescue){
     const drift=a.ditched?a.cx-rescue.origin:0;
-    x=rescue.exit+drift+rescue.dir*(a.ditched?7:(rescue.staging+12)/2);
-    y=rescue.base+viewH*.2;
+    x=rescue.exit+drift+rescue.dir*((a.ditched?5:rescue.staging)+rescue.order.length*.56+7)/2;
+    y=rescue.base+4.7;
   }
   if(lock && fixed){x=fixed.x;y=fixed.y}
   const ease=replay||target||lock?1:Math.min(1,dt*5);
@@ -161,7 +162,10 @@ function drawView(a,dt,sdt) {
   status.hidden=!a.dead;
   if(a.dead){
     const count=evacuated(a);
-    status.textContent=a.evacStart==null?'SOS · RESCUE DISPATCHED':
+    const mission=rescue && airlift(a);
+    const phase=mission && mission.away<1 && a.people && rescue.order.length &&
+      (mission.lift===1?'AIRLIFT OUTBOUND':mission.lift>0?'HOISTING':mission.lower>0?'WINCH DOWN':'HELICOPTER INBOUND');
+    status.textContent=phase ? phase+' · '+count+'/'+a.seats.length : a.evacStart==null?'SOS · RESCUE DISPATCHED':
       count===a.seats.length?'RESCUE · '+count+' EVACUATED':
       count===a.rescue.order.length ? count+' EVACUATED · SEARCH IN PROGRESS':
       (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+count+' / '+a.seats.length;

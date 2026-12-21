@@ -1,6 +1,6 @@
 import { drawCabin, drawRescue } from "./cabin.js";
 // World, effects and instrument rendering.
-import { drawAircraft, drawLights } from './acdraw.js';
+import { drawAircraft, drawLights, panelPaint } from './acdraw.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -228,14 +228,24 @@ export class Renderer {
           sheen.addColorStop(1,'#28374366'); ctx.fillStyle=sheen;ctx.fill();
           ctx.lineWidth=.055;ctx.strokeStyle='#798590';ctx.stroke();
           ctx.fillStyle='#39455288';ctx.fillRect(-d.r,-.04,d.r*2,.04);
-          if (d.win) {
+          if(d.mapping) panelPaint(ctx,d.mapping);
+          else if (d.win) {
             ctx.fillStyle='#95a1aa';ctx.fillRect(-.18,-.23,.36,.46);
             ctx.fillStyle='#1a2531';ctx.fillRect(-.15,-.2,.3,.4);
           }
           ctx.restore();
         }
-      } else if (d.kind === 2) { ctx.fillStyle = d.col; ctx.fillRect(-0.2, -0.1, 0.13, 0.62); ctx.fillRect(-0.2, -0.1, 0.5, 0.16); ctx.fillStyle = '#d9dde2'; ctx.fillRect(-0.2, 0.42, 0.13, 0.1); }
-      else { ctx.fillStyle = d.col; ctx.fillRect(-0.28, -0.18, 0.56, 0.36); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-0.28, -0.02, 0.56, 0.04); }
+      } else if (d.kind === 2) {
+        ctx.fillStyle='#8c989e';ctx.fillRect(-.22,-.49,.09,.43);ctx.fillRect(-.22,-.49,.38,.035);
+        ctx.fillStyle='#182636';ctx.fillRect(-.22,-.24,.16,.82);ctx.fillRect(-.21,-.24,.59,.16);
+        ctx.fillStyle='#6383a0';ctx.fillRect(-.12,-.13,.5,.055);
+        ctx.fillStyle='#d9e0e0';ctx.fillRect(-.22,.48,.16,.1);
+        ctx.fillStyle='#a6b1ba';ctx.fillRect(-.14,.13,.38,.039);
+      } else {
+        ctx.fillStyle=d.col;ctx.fillRect(-.28,-.18,.56,.36);
+        ctx.fillStyle='#151d2688';for(const x of [-.19,.14])ctx.fillRect(x,-.18,.047,.36);
+        ctx.fillStyle='#dbc594';ctx.fillRect(.04,-.07,.13,.09);
+      }
     }
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     // ---- water
@@ -295,8 +305,9 @@ export class Renderer {
         ctx.globalAlpha = Math.min(1, t * 2.2) * 0.22;
         ctx.drawImage(spr.fire[t > 0.62 ? 2 : t > 0.3 ? 1 : 0], x - r, y - r, r * 2, r * 2);
       } else if (q.k === 2) {
+        const t=q.life/q.max;
         const x = X(q.x), y = Y(q.y);
-        ctx.globalAlpha = .58*Math.min(1, q.life * 4); ctx.strokeStyle = '#ffcf7a'; ctx.lineWidth = Math.max(1, 0.07 * V.z);
+        ctx.globalAlpha = .58*Math.min(1, q.life * 4); ctx.strokeStyle = t>.66?'#fff5c7':t>.33?'#ffbc54':'#f66923'; ctx.lineWidth = Math.max(.75, 0.034 * V.z);
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - q.vx * 0.018 * V.z, y + q.vy * 0.018 * V.z); ctx.stroke();
       }
     }

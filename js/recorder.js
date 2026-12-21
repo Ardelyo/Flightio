@@ -54,7 +54,7 @@ export class Recorder {
       ground:pack(fx.gfires,['x','size']),
       decals:fx.decals.slice(-32).map(d=>({...d})),
       pieces:fx.debris.map(d=>{
-        if (!this.templates.has(d)) this.templates.set(d,{kind:d.kind,r:d.r,pts:d.pts,col:d.col,win:d.win});
+        if (!this.templates.has(d)) this.templates.set(d,{kind:d.kind,r:d.r,pts:d.pts,col:d.col,win:d.win,mapping:d.mapping});
         return this.templates.get(d);
       }),
       motion:pack(fx.debris,['x','y','a','rest'])

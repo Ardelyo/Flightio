@@ -1,5 +1,7 @@
+import {airlift,drawHelicopter,smooth} from './airlift.js';
 import { initializeRigs, drawOccupant } from './occupants.js';
 // One visible longitudinal seat row in the side projection.
+const bodySize=a=>a.spec.id==='meridian'?1.32:1.04;
 const colors=['#39b8b4','#ee9154','#d6e0ea','#698ede','#e9bc55','#bc81b1'];
 export function seatCabin(a) {
   const large=a.spec.id==='meridian';
@@ -109,7 +111,7 @@ export function drawCabin(c,V,a) {
       }
     }
     if(bay.seat!=null){
-      const size=a.spec.id==='meridian'?1.32:1.04;
+      const size=bodySize(a);
       c.fillStyle='#182636';c.fillRect(width*.12,-size*.84,.14,size*.84);
       c.fillRect(width*.15,-size*.32,width*.54,.16);
       c.fillStyle='#9aaab1';c.fillRect(width*.13,-size*.85,.14,.1);
@@ -143,35 +145,49 @@ export function drawRescue(c,V,a) {
     rect('#adeab0',-.27,-rise-.58,.58,.08);
     for(const [width,col] of [[.34,'#9c6726'],[.22,'#fcd459']]){
       c.lineWidth=width;c.strokeStyle=col;c.beginPath();
-      c.moveTo(0,-rise);c.lineTo(end,ground(end)-.12);c.stroke();
+      c.moveTo(0,-rise);c.lineTo(end,(a.ditched?-.45:ground(end))-.12);c.stroke();
     }
   }
-  const offset=Math.max(0,17-6*t);
+  const h=airlift(a);
+  const pad=a.ditched?-.45:ground(h.site);
+  const offset=44*(1-smooth(t/6));
   if(!a.ditched){
-    const x=staging+10+offset, y=ground(x);
+    const x=h.site+3+offset, y=ground(x);
     rect('#992f24',x,y-2.1,5.6,1.65);rect('#d14c30',x+.15,y-2.65,1.8,2.1);
     rect('#263b47',x+.22,y-2.47,1.5,.85);rect('#f3d773',x,y-1.22,5.6,.22);
     for(let i=0;i<3;i++)rect('#acb6b6',x+2.16+i*1.1,y-1.99,.96,.63);
     for(const k of [.95,4.6]){circle('#202428',x+k,y-.48,.5);circle('#909ca4',x+k,y-.48,.22)}
     rect(a.fx.enabled && Math.sin(t*12)>0?'#fef8d1':'#cd3431',x+.4,y-2.9,.8,.24);
-    if(t>3 && a.people){
+    for(let i=0;i<7;i++)rect('#738695',x+2.16,y-1.96+i*.085,3.15,.018);
+    rect('#e0e7e6',x+1.19,y-2.46,.055,.78);
+    rect('#fef4cb',x,y-.85,.2,.18);
+    rect('#383f48',x+1.48,y-1.52,.28,.065);
+    if(t>6 && a.people){
       person(c,x-1,y,1.72,4,'stand');
       rect('#e4fa8f',x-1.25,y-1,.43,.085);
       rect('#ffcb43',x-1.34,y-1.78,.55,.12);
     }
   } else {
     rect('#363638',4,-.25,11,.48);
+    rect('#a84b28',3.72,-.4,11.65,.48);
     rect('#fb8029',3.7,-.55,11.6,.53);
-    for(let i=0;i<5;i++)rect('#43302c',4+i*2.6,-.55,.14,.53);
+    rect('#ffb656',3.8,-.51,11.48,.085);
+    for(let i=0;i<5;i++){
+      rect('#43302c',4+i*2.6,-.55,.14,.53);
+      rect('#f8efb8',4.3+i*2.6,-.34,.33,.12);
+    }
+    for(const u of [3.8,15.27])circle('#ec6c21',u,-.27,.29);
   }
   if(t>2 && a.fx.enabled) {
-    circle(Math.sin(t*9)>0?'#fd5e39':'#813e36',a.ditched?4:staging+10+offset,a.ditched?-.7:ground(staging+10+offset)-2.2,.11);
+    circle(Math.sin(t*9)>0?'#fd5e39':'#813e36',a.ditched?4:h.site+3+offset,a.ditched?-.7:ground(h.site+3+offset)-2.2,.11);
   }
+  drawHelicopter(c,a,h,pad);
   if(!a.people) { c.restore(); return; }
   const {partner,departures,order}=a.rescue;
   const count=evacuated(a), speed=a.ditched?3:2.3;
   const target=i=>(a.ditched?5:staging)+(order.length-1-i)*.56;
-  const groundAt=x=>x<end ? -rise*(1-x/end)+ground(end)*x/end : a.ditched?-.45:ground(x);
+  const landing=a.ditched?-.45:ground(end);
+  const groundAt=x=>x<end ? -rise*(1-x/end)+landing*x/end : a.ditched?-.45:ground(x);
   const positions=[];
   for(let i=0;i<count;i++){
     const age=t-departures[i], other=partner[i];
@@ -185,9 +201,19 @@ export function drawRescue(c,V,a) {
     positions.push(Math.min(target(i),x,i?positions[i-1]-.47:Infinity));
     x=positions[i];
     const seated=x<end||a.ditched;
+    const stand=a.ditched?0:smooth((x-end)/.9);
     const waiting=other>i && (t-departures[other])*speed<end && x>=end;
-    person(c,x,groundAt(x),seated?1.15:1.62,order[i],seated?'sit':'stand',x<target(i)&&!waiting?age*9:0);
-    if(i>0 && other===i-1 && x>=end-.5){
+    const lifting=i===0 && h.lift>0;
+    const stride=x<target(i)-.01&&!waiting?Math.sin(age*10)*stand:0;
+    if(!lifting || h.away<1){
+      const size=bodySize(a);
+      const u=lifting?x+(h.x-x)*h.lift:x;
+      const v=groundAt(x)-h.lift*(i===0?h.height-.62:0);
+      c.save();c.translate(u,v+.06);
+      drawOccupant(c,a,order[i],0,size,{stand:stand*(lifting?1-h.lift:1),stride,tilt:waiting?-.32:.03,harness:lifting});
+      c.restore();
+    }
+    if(i>0 && other===i-1 && x>=end-.5 && (other!==0 || h.lift===0)){
       const leader=positions[i-1], shoulder=seated?.68:.99;
       const mid=(x+leader)*.5, hand=groundAt(leader)-shoulder+.18;
       c.lineWidth=.105;c.strokeStyle='#d49b78';c.lineCap='round';

@@ -52,3 +52,9 @@ Run `node tests/recorder.mjs` to check that replay preserves the live simulation
 Pitch, throttle, flaps, brakes and gear remain accessible after an incident. A disconnected cockpit shows **Link lost**. Commands only affect connected working parts. The initial incident cuts engine power. Restart with the engine switch if a working engine is still connected, dry and fuelled. Ditching and evacuation inhibit restart.
 
 Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards neighbours and cover their faces near smoke. **Rescue** follows the exit. Neighbours can wait for each other and move together down the evacuation route. These are simulated behaviours based on local motion, visible fire sources and nearby passengers. Smoke exposure is an approximation. The game does not simulate lung physiology, injury or independent human reasoning.
+
+## Helicopter rescue
+
+Select **Rescue** after impact. Once the aircraft slows enough for evacuation, the camera frames the exit and pickup zone. A helicopter approaches over the truck or raft, lowers a winch, lifts the first evacuee and departs. The other passengers stay at the staging area. This is a scripted rescue sequence with accelerated timing. Replay shows the portion captured during the recording window.
+
+The same passenger artwork, proportions and clothing carry from the seat to the slide and hoist. **VFX off** suppresses rotor wash, searchlight glow, flashing beacons and impact particles while keeping the aircraft, debris and rescue equipment visible.

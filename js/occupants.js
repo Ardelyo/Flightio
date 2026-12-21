@@ -113,7 +113,7 @@ export function stepRigs(a,dt){
 const shirts=['#2bafaf','#e68542','#dce3e6','#6093db','#e7b04a','#bb7cae'];
 const skins=['#b9764e','#edbc91','#905a41','#d49b78'];
 const hair=['#332726','#684631','#27272a','#3e2e2a','#b77942'];
-export function drawOccupant(c,a,id,w,size){
+export function drawOccupant(c,a,id,w,size,outside=null){
   const k=id*joints.length,q=a.pose;
   const skin=skins[id%4], shirt=shirts[id%6], dark=hair[id%5];
   c.save(); c.translate(w*.38,-.06); c.scale(size,size); c.lineCap='round';
@@ -123,10 +123,13 @@ export function drawOccupant(c,a,id,w,size){
   const oval=(color,x,y,rx,ry)=>{
     c.fillStyle=color;c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fill();
   };
-  const spine=q[k], hip=-.36;
+  const stand=outside?.stand??0, stride=outside?.stride??0;
+  const spine=outside ? .07+.08*(1-stand) : q[k], hip=-.36-.24*stand;
   const sx=Math.sin(spine)*.38, sy=hip-Math.cos(spine)*.38;
   for(const side of [0,1]){
-    const thigh=q[k+6+2*side], shin=q[k+7+2*side];
+    const step=side?stride:-stride;
+    const thigh=outside?stand*(1.49-.39*step):q[k+6+2*side];
+    const shin=outside ? .92*(1-stand)+stand*(.32*step-.09):q[k+7+2*side];
     const kneeX=.275*Math.cos(thigh),kneeY=hip+.275*Math.sin(thigh);
     const footX=kneeX+.275*Math.sin(shin),footY=Math.min(-.058,kneeY+.275*Math.cos(shin));
     const jeans=side?'#466280':'#203249';
@@ -136,7 +139,8 @@ export function drawOccupant(c,a,id,w,size){
     line('#c5cacc',.016,footX-.04,footY+.035,footX+.111,footY+.045);
   }
   const arm=side=>{
-    const shoulder=q[k+2+side*2],elbow=q[k+3+side*2]+shoulder;
+    const shoulder=outside ? .35-.3*stand+(side?-1:1)*stride*.42 : q[k+2+side*2];
+    const elbow=shoulder+(outside ? .37+.75*(1-stand) : q[k+3+side*2]);
     const ex=sx+Math.sin(shoulder)*.192,ey=sy+Math.cos(shoulder)*.192;
     const hx=ex+Math.sin(elbow)*.19,hy=ey+Math.cos(elbow)*.19;
     line(side?shirt:'#263f54',.1,sx,sy,ex,ey);
@@ -146,11 +150,13 @@ export function drawOccupant(c,a,id,w,size){
   arm(0);
   line('#182331',.225,0,hip,sx,sy);
   line(shirt,.20,.008,hip,sx+.008,sy);
+  if(!outside || outside.harness){
   line('#112534',.045,-.075,hip-.036,.088,hip+.005);
   c.fillStyle='#e4e7df';c.fillRect(.038,hip-.03,.046,.04);
   line('#203542',.032,-.115,-.75,.062,hip-.015);
   line('#b5c0cb',.009,-.111,-.75,.068,hip-.015);
-  c.save();c.translate(sx,sy);c.rotate(spine+q[k+1]);
+  }
+  c.save();c.translate(sx,sy);c.rotate(spine+(outside?.tilt??q[k+1]));
   line(skin,.083,0,-.03,0,-.114);
   oval(skin,.012,-.16,.091,.116);
   oval(skin,.1,-.145,.022,.018);
