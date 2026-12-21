@@ -1,3 +1,4 @@
+import { drawCabin, drawRescue } from "./cabin.js";
 // World, effects and instrument rendering.
 import { drawAircraft, drawLights } from './acdraw.js';
 
@@ -208,6 +209,7 @@ export class Renderer {
     if (ac) {
       this.shadows(ctx,ac,X,Y,V.z,env.tod);
       drawAircraft(ctx, V, ac);
+      drawCabin(ctx,V,ac);
     }
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     // ---- debris
@@ -265,6 +267,7 @@ export class Renderer {
       ctx.fill();
       ctx.fillRect(x-width*.48,Y(0)+width*.14,width*.6,1);
     }
+    drawRescue(ctx,V,ac);
     // ---- soft particles
     const P = fx.p, spr = this.spr;
     for (let i = 0; i < P.length; i++) {

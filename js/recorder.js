@@ -1,0 +1,101 @@
+// Store rendering state instead of video. The live solver stays paused while
+// a separate drawing model is scrubbed, including through random failures.
+const channels = ['cx','cy','cvx','cvy','pitch','agl','gearPos','flap','elev','spoil',
+  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart'];
+const particles = ['k','x','y','vx','vy','size','life','max','a','c'];
+function pack(list, keys, limit = list.length) {
+  const count = Math.min(limit,list.length);
+  const out = new Float32Array(count*keys.length);
+  let p=0;
+  for(let i=0;i<count;i++) {
+    const item=list[Math.floor(i*list.length/count)];
+    for(const key of keys) out[p++]=item[key] ?? 0;
+  }
+  return out;
+}
+function unpack(list,keys,data) {
+  list.length=data.length/keys.length;
+  let p=0;
+  for(let i=0;i<list.length;i++) {
+    const item=list[i] ??= {};
+    for(const key of keys) item[key]=data[p++];
+  }
+}
+
+export class Recorder {
+  constructor(a) {
+    this.frames=[];
+    this.event=null;
+    this.templates=new WeakMap();
+    // Exclude audio, terrain and aircraft construction functions.
+    const {world,fx,sim,prof,...model}=a;
+    this.view=structuredClone({...model,sim:{beams:sim.beams}});
+    this.view.world=Object.assign(Object.create(world),{obst:structuredClone(world.obst)});
+    this.view.fx={p:[],debris:[],rings:[],shakeAmt:0,flashAmt:0};
+    this.capture(a);
+  }
+  capture(a) {
+    if (this.event!==null && a.t-this.event>30) return;
+    const {fx,world}=a;
+    if (a.dead && this.event===null) this.event=a.waterEntry?.time ?? a.strike?.time ?? a.t;
+    if (this.event===null && this.frames.length>=120) this.frames.shift();
+    const frame={
+      state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue},
+      time:world.time, breaks:a.stats.breaks,
+      positions:pack(a.nodes,['x','y','spin','stowed','comp']),
+      cells:pack(a.cells,['skin','dead','crumple','soot']),
+      beams:Uint8Array.from(a.sim.beams,b=>b.broken),
+      engines:pack(a.engines,['n','spin','alive','bent']),
+      fires:a.fires.map(n=>[n.id,n.fire.size]),
+      obstacles:world.obst.flatMap((o,i)=>o.gone||o.fall ? [[i,o.gone,o.fall,o.fallDir]]:[]),
+      particles:pack(fx.p,particles,180),
+      foam:pack(fx.foam,['x','size','life','max']),
+      ground:pack(fx.gfires,['x','size']),
+      decals:fx.decals.slice(-32).map(d=>({...d})),
+      pieces:fx.debris.map(d=>{
+        if (!this.templates.has(d)) this.templates.set(d,{kind:d.kind,r:d.r,pts:d.pts,col:d.col,win:d.win});
+        return this.templates.get(d);
+      }),
+      motion:pack(fx.debris,['x','y','a','rest'])
+    };
+    this.frames.push(frame);
+  }
+  get duration() {return (this.frames.length-1)*.05}
+  at(seconds,enabled) {
+    const a=this.view, fx=a.fx;
+    const cursor=Math.max(0,Math.min(this.frames.length-1,seconds*20));
+    const index=Math.floor(cursor+1e-7);
+    const f=this.frames[index];
+    Object.assign(a,f.state); a.stats.breaks=f.breaks;
+    a.world.time=f.time;
+    unpack(a.nodes,['x','y','spin','stowed','comp'],f.positions);
+    // Interpolate only within a continuous structural state. Never bridge
+    // a fracture with a stretched skin or interpolate between components.
+    const next=this.frames[index+1];
+    if (next && next.breaks===f.breaks && next.state.mainComp===a.mainComp) {
+      const alpha=Math.max(0,cursor-index);
+      for(const key of ['cx','cy','t']) a[key]+=(next.state[key]-a[key])*alpha;
+      for(let i=0;i<a.nodes.length;i++){
+        const n=a.nodes[i];
+        n.x+=(next.positions[i*5]-n.x)*alpha;
+        n.y+=(next.positions[i*5+1]-n.y)*alpha;
+      }
+    }
+    unpack(a.cells,['skin','dead','crumple','soot'],f.cells);
+    unpack(a.engines,['n','spin','alive','bent'],f.engines);
+    a.sim.beams.forEach((b,i)=>b.broken=f.beams[i]);
+    for (const o of a.world.obst) {o.gone=false;o.fall=0;}
+    for (const [i,gone,fall,fallDir] of f.obstacles) Object.assign(a.world.obst[i],{gone,fall,fallDir});
+    for(const n of a.nodes) n.fire=null;
+    a.fires=f.fires.map(([id,size])=>{const n=a.nodes[id]; n.fire={size}; return n;});
+    fx.enabled=enabled;
+    fx.debris.length=f.pieces.length;
+    f.pieces.forEach((d,i)=>Object.assign(fx.debris[i] ??= {},d));
+    unpack(fx.debris,['x','y','a','rest'],f.motion);
+    unpack(fx.p,particles,enabled?f.particles:[]);
+    unpack(fx.foam ??= [],['x','size','life','max'],enabled?f.foam:[]);
+    unpack(fx.gfires ??= [],['x','size'],enabled?f.ground:[]);
+    fx.decals=enabled?f.decals:[];
+    return a;
+  }
+}

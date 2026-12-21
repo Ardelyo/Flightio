@@ -32,3 +32,13 @@ Under **Menu → Start**, try **Ditching** for a shallow water entry or **Water 
 After a ground crash, drag the scene or pinch to zoom. Once the wreck settles, tap or drag the strip in the cockpit report to jump along the debris field. Amber marks initial contact, white marks the main wreck and the outlined area shows the camera view. **Center** returns to the largest section.
 
 See [the realism audit](AUDIT.md) for the scenarios, changes and model limitations.
+
+## Replay, cameras and cabin
+
+**Replay** pauses the live simulation. Drag the recording timeline, jump to **Impact**, or cycle through ¼×, ½×, 1× and 2×. **Back to live** resumes where you left off. The recorder keeps roughly six seconds of recent flight and up to 30 seconds after the incident, in memory only. Restarting or reloading clears it. Playback is silent and samples visual particles to limit mobile memory usage.
+
+The view selector works in live flight and replay. Follow and Wide track the main section. Cockpit, Wing and Tail follow their respective structural nodes, even after separation. Fixed holds a world position. Free lets you pan. Rescue tracks the exit once evacuation starts. Turn on **X-ray** to see the side cutaway, passenger seats and cargo.
+
+SOS is a simulated event and does not contact emergency services. Once the wreck slows, the game stages a response vehicle or raft. The count represents one visible row of seats. Only intact bays connected to the main wreck contribute to the exit sequence. Remaining seats are marked for search. This is a visual simulation with no injury prediction.
+
+Run `node tests/recorder.mjs` to check that replay preserves the live simulation, structural damage, debris and emergency response.

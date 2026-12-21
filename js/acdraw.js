@@ -162,7 +162,18 @@ function drawCell(ctx, V, c) {
     tf(ctx, V, c); prims(ctx, c.inner);
   }
   if (c.glass && !c.skin) { tf(ctx,V,c); prims(ctx,c.prims); ctx.restore(); return; }
-  if (c.skin >= 2) { ctx.restore(); return; }
+  if (c.skin >= 2) {
+    // Exposed bulkhead, stringer ends and a pair of loose service lines.
+    tf(ctx,V,c);
+    for(const [y,col] of [[.86,'#ce8b50'],[.91,'#83a5b1']]){
+      ctx.strokeStyle=col;ctx.lineWidth=.016;ctx.beginPath();
+      ctx.moveTo(.06,y);ctx.bezierCurveTo(.24,y-.31,.46,y-.02,.82,y-.23);ctx.stroke();
+    }
+    ctx.fillStyle='#b7c2c4';ctx.fillRect(.018,0,.043,1);
+    ctx.fillStyle='#202932';
+    for(let i=1;i<12;i++)ctx.fillRect(.029,i/12,.022,.015);
+    ctx.restore(); return;
+  }
   const torn = c.skin === 1;
   if (torn) {
     ctx.save(); tf(ctx, V, c);
@@ -189,6 +200,12 @@ function drawCell(ctx, V, c) {
     ctx.closePath();
     ctx.lineWidth=.035; ctx.strokeStyle='#929ea6'; ctx.stroke();
     ctx.lineWidth=.012; ctx.strokeStyle='#e6ebec'; ctx.stroke();
+    for(let i=0;i<c.hole.length;i+=2){
+      const [x,y]=c.hole[i], [u,v]=c.hole[i+1];
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);
+      ctx.lineTo(x*.8+.1,y*.8+.1);ctx.closePath();
+      ctx.fillStyle=i%4?'#586875':'#bbc4cb';ctx.fill();
+    }
   }
   ctx.restore();
 }
@@ -219,6 +236,13 @@ function drawPod(ctx, V, e, ac) {
     ctx.fillStyle = '#b7bec6'; ctx.fillRect(0.93, 0.03, 0.07, 0.94);
     ctx.fillStyle = '#20252b'; ctx.beginPath(); ctx.ellipse(0.985, 0.5, 0.03, 0.43, 0, 0, 6.2832); ctx.fill();
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0.3, 0.03, 0.012, 0.94);
+    // Inlet fan, nacelle fasteners and service hatch.
+    ctx.strokeStyle='#697784';ctx.lineWidth=.009;
+    ctx.strokeRect(.4,.33,.21,.28);
+    for(let i=0;i<8;i++){
+      ctx.fillStyle='#8999a4';ctx.fillRect(.925,.1+i*.105,.012,.014);
+    }
+    ctx.fillStyle='#9caab3';ctx.beginPath();ctx.ellipse(.985,.5,.014,.093,0,0,6.29);ctx.fill();
     if (c.skin === 1 || c.crumple > 0.04) { ctx.fillStyle = '#2a2e34'; ctx.beginPath(); ctx.moveTo(0.35, 0.2); ctx.lineTo(0.62, 0.32); ctx.lineTo(0.7, 0.75); ctx.lineTo(0.5, 0.62); ctx.lineTo(0.38, 0.8); ctx.fill(); }
   } else {
     ctx.fillStyle = '#2f343a'; ctx.fillRect(0.1, 0.22, 0.78, 0.56);
@@ -267,6 +291,13 @@ function drawGear(ctx, V, ac) {
       const cx = x + off[0] * V.z, cy = y - off[1] * V.z, r = wr * V.z;
       ctx.fillStyle = off[2] < 1 ? '#0d0e10' : '#191b1f'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
       ctx.fillStyle = off[2] < 1 ? '#4d535a' : '#8c939b'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.48, 0, 6.2832); ctx.fill();
+      if (r>6) {
+        ctx.strokeStyle='#444b54';ctx.lineWidth=r*.07;ctx.beginPath();ctx.arc(cx,cy,r*.78,0,6.29);ctx.stroke();
+        for(let i=0;i<6;i++){
+          const a=i*Math.PI/3+wn.spin;
+          ctx.fillStyle='#30363c';ctx.beginPath();ctx.arc(cx+Math.cos(a)*r*.32,cy+Math.sin(a)*r*.32,r*.064,0,6.29);ctx.fill();
+        }
+      }
       if (off[2] === 1 && r > 3) { ctx.strokeStyle = '#3a3f45'; ctx.lineWidth = Math.max(1, r * 0.14); ctx.beginPath(); ctx.moveTo(cx - Math.cos(wn.spin) * r * 0.45, cy - Math.sin(wn.spin) * r * 0.45); ctx.lineTo(cx + Math.cos(wn.spin) * r * 0.45, cy + Math.sin(wn.spin) * r * 0.45); ctx.stroke(); }
     }
   }
@@ -297,7 +328,13 @@ export function drawAircraft(ctx, V, ac) {
       if (!bm.broken || bm.tag!=='fus') continue;
       for(const n of [bm.a,bm.b]){
         const link=n.links.find(l=>!l.broken);
-        if(!link) continue;
+        if(!link) {
+          // A separated frame joint retains a small bent mounting plate.
+          const x=sx(V,n.x),y=sy(V,n.y),r=n.r*V.z;
+          ctx.fillStyle='#606b72';ctx.fillRect(x-r,y-r*.55,r*2,r);
+          ctx.fillStyle='#c0c6c8';ctx.fillRect(x-r,y-r*.55,r*1.7,r*.24);
+          continue;
+        }
         const m=link.a===n?link.b:link.a;
         const other=bm.a===n?bm.b:bm.a;
         const rot=Math.atan2(m.y-n.y,m.x-n.x)-Math.atan2(m.ly-n.ly,m.lx-n.lx);
@@ -308,6 +345,11 @@ export function drawAircraft(ctx, V, ac) {
         ctx.lineTo(x+len*Math.cos(a+.22),y-len*Math.sin(a+.22));
         ctx.lineWidth=Math.max(1,.065*V.z);ctx.strokeStyle='#64717c';ctx.stroke();
         ctx.lineWidth=Math.max(.5,.022*V.z);ctx.strokeStyle='#d3dbe0';ctx.stroke();
+        if(n.id%3===0 && len>3){
+          ctx.beginPath(); ctx.moveTo(x,y);
+          ctx.quadraticCurveTo(x+len*Math.cos(a),y-len*Math.sin(a),x+len*1.4*Math.cos(a),y+len*.5);
+          ctx.lineWidth=Math.max(.7,.019*V.z); ctx.strokeStyle='#bc7e47';ctx.stroke();
+        }
       }
     }
   }

@@ -1,3 +1,5 @@
+import { Recorder } from './recorder.js';
+import { seatCabin, updateRescue, evacuated } from './cabin.js';
 import { Sim } from './physics.js';
 import { World } from './world.js';
 import { Aircraft, SPECS } from './aircraft.js';
@@ -44,7 +46,107 @@ function toast(text, kind = 'info', ms = 3200) {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
 }
 
+let recorder, replay=null, fixed=null, xray=false, sample=0;
+const camera=$('camera');
+function selectCamera(id) {
+  camera.value=id;
+  fixed={x:cam.x,y:cam.y};
+  panX=panY=0;
+}
+camera.onchange=()=>selectCamera(camera.value);
+$('xray').onclick=()=>{
+  xray=!xray;
+  $('xray').setAttribute('aria-pressed',xray);
+  if(!xray && !ac.dead) panX=panY=0;
+};
+function leaveReplay(){
+  if(!replay) return;
+  replay=null;
+  document.body.classList.remove('replaying');
+  $('transport').hidden=true;
+  input.stick=input.keyStick=0;
+  sound.mute(!cfg.sound);
+  hudT=0;
+  selectCamera('follow');
+  cam.x=ac.cx;cam.y=ac.cy;
+}
+$('replay').onclick=()=>{
+  if(recorder.duration<=0) return;
+  const impact=recorder.event==null?null:clamp(recorder.event-recorder.frames[0].state.t,0,recorder.duration);
+  replay={position:impact==null?0:Math.max(0,impact-2),impact,playing:true,rate:.5};
+  $('seek').max=recorder.duration;
+  $('seek').style.setProperty('--cue',impact===null?'-20%':(100*impact/recorder.duration)+'%');
+  $('speed').textContent='½×';
+  $('jump').disabled=impact==null;
+  $('jump').textContent=impact==null?'NO IMPACT':'IMPACT';
+  $('transport').hidden=false;
+  document.body.classList.add('replaying');
+  sound.mute(true); keys.clear(); input.stick=input.keyStick=0;
+  selectCamera('follow');
+};
+$('live').onclick=leaveReplay;
+$('seek').oninput=e=>{replay.position=+e.target.value;replay.playing=false};
+$('jump').onclick=()=>{replay.position=replay.impact;replay.playing=false};
+$('playback').onclick=()=>{
+  if(replay.position>=recorder.duration) replay.position=0;
+  replay.playing=!replay.playing;
+};
+$('speed').onclick=()=>{
+  replay.rate=replay.rate===2 ? .25 : replay.rate*2;
+  $('speed').textContent=({'0.25':'¼×','0.5':'½×',1:'1×',2:'2×'})[replay.rate];
+};
+function drawView(a,dt,sdt) {
+  const mode=camera.value;
+  const target=({nose:a.cockpit,wing:a.wings[0].nodes[2],tail:a.tailN})[mode];
+  const rescue=mode==='rescue' && a.rescue;
+  const lock=mode==='fixed'||mode==='free';
+  const zoom=target?2.6:mode==='wide' ? .49 : rescue ? Math.min(1.6,(a.spec.Ln+a.spec.Lt)/19):a.dead ? .82 : 1;
+  const z=cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
+  cam.z+=(z-cam.z)*(replay?1:Math.min(1,dt*7));
+  const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
+  let x=a.cx+clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
+  let y=(a.ditched?Math.max(-viewH*.3,a.cy):a.cy)+viewH*(.3*(1-clamp(agl/(viewH*1.5),0,1))-.12);
+  if(target){x=target.x;y=target.y}
+  if(rescue){
+    const drift=a.ditched?a.cx-rescue.origin:0;
+    x=rescue.exit+drift+rescue.dir*(a.ditched?7:(rescue.staging+12)/2);
+    y=rescue.base+viewH*.2;
+  }
+  if(lock && fixed){x=fixed.x;y=fixed.y}
+  const ease=replay||target||lock?1:Math.min(1,dt*5);
+  cam.x+=(x+panX-cam.x)*ease+(1-ease)*(rescue?0:a.cvx*sdt);
+  cam.y+=(y+panY-cam.y)*ease+(1-ease)*(rescue||a.ditched?0:a.cvy*sdt);
+  a.xray=xray;
+  R.world=a.world; R.fx=a.fx;
+  R.draw(a,cam,{tod:cfg.tod,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx});
+  R.world=world; R.fx=fx;
+  const status=$('response');
+  status.hidden=!a.dead;
+  if(a.dead){
+    const count=evacuated(a);
+    status.textContent=a.evacStart==null?'SOS · RESCUE DISPATCHED':
+      count===a.seats.length?'RESCUE · '+count+' EVACUATED':
+      count===a.rescue.order.length ? count+' EVACUATED · SEARCH IN PROGRESS':
+      (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+count+' / '+a.seats.length;
+  }
+}
+function drawPlayback(dt){
+  if(replay.playing) replay.position=Math.min(recorder.duration,replay.position+dt*replay.rate);
+  if(replay.position>=recorder.duration) replay.playing=false;
+  const a=recorder.at(replay.position,cfg.vfx);
+  $('playback').textContent=replay.playing?'PAUSE':'PLAY';
+  $('seek').value=replay.position;
+  $('stamp').textContent=replay.position.toFixed(2)+' / '+recorder.duration.toFixed(2)+' s';
+  $('recordInfo').textContent=a.stats.breaks+(a.stats.breaks===1?' BREAK':' BREAKS');
+  $('info').textContent=Math.round(Math.hypot(a.cvx,a.cvy)*1.944)+' KT';
+  drawView(a,dt,0);
+}
+
 function reset() {
+  leaveReplay();
+  selectCamera('follow');
+  $('replay').disabled=true;
+  sample=0;
   panX = panY = 0; bounds = null;
   document.body.classList.remove('wreck','report');
   world.reset(); fx.clear();
@@ -53,7 +155,7 @@ function reset() {
   const S = SPECS[cfg.plane];
   ac = new Aircraft(sim, world, fx, cfg.plane, STARTS[cfg.start](S));
   ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel;
-  decorate(ac);
+  decorate(ac); seatCabin(ac); recorder=new Recorder(ac);
   if (cfg.start === 'runway') { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
   cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
   $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
@@ -139,9 +241,10 @@ $('bReset').addEventListener('click', () => { sound.start(); reset(); });
 $('bZin').addEventListener('click', () => { userZoom = clamp(userZoom * 1.35, 0.12, 4); });
 $('bZout').addEventListener('click', () => { userZoom = clamp(userZoom / 1.35, 0.12, 4); });
 $('bSlow').addEventListener('click', () => { slow = !slow; $('bSlow').classList.toggle('on', slow); });
-$('center').addEventListener('click', () => { panX = panY = 0; userZoom = 1; });
+$('center').addEventListener('click', () => { selectCamera('follow'); userZoom = 1; });
 function seekWreck(e) {
   if (!bounds) return;
+  if(camera.value!=='follow') selectCamera('follow');
   const rect = $('trail').getBoundingClientRect();
   const x = bounds.left + clamp((e.clientX-rect.left)/rect.width,0,1)*(bounds.right-bounds.left);
   panX=x-ac.cx;
@@ -156,7 +259,7 @@ $('resMenu').addEventListener('click', () => openMenu(true));
 const touches = new Map(); let pinch0 = 0, zoom0 = 1;
 $('c').addEventListener('pointerdown', e => { sound.start(); $('c').setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); zoom0 = userZoom; } });
 $('c').addEventListener('pointermove', e => { if (!touches.has(e.pointerId)) return;
-  if (ac.dead && touches.size===1) {
+  if ((ac.dead || replay || camera.value==='free' || xray) && touches.size===1) {
     const prev = touches.get(e.pointerId);
     panX = clamp(panX+(prev.clientX-e.clientX)/cam.z,-1200,1200);
     panY = clamp(panY+(e.clientY-prev.clientY)/cam.z,-100,100);
@@ -167,6 +270,12 @@ $('c').addEventListener('wheel', e => { userZoom = clamp(userZoom * (e.deltaY < 
 
 const keys = new Set();
 window.addEventListener('keydown', e => {
+  if (replay) {
+    if(e.key==='Escape') leaveReplay();
+    else if(e.code==='Space'){e.preventDefault();$('playback').click()}
+    return;
+  }
+  if (e.target===camera && e.key.startsWith('Arrow')) return;
   if (e.repeat || (paused && !['Escape','m','M'].includes(e.key))) return; sound.start();
   const k = e.key.toLowerCase(); keys.add(k);
   if (ac.dead && ['g','f','v','b',' ','e'].includes(k)) return;
@@ -251,6 +360,7 @@ function showResult() {
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+  if(replay){drawPlayback(dt);return}
   // input
   const ks = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0);
   input.keyStick += clamp(ks - input.keyStick, -dt * 5, dt * 5);
@@ -275,6 +385,9 @@ function frame(now) {
     world.time += tick;
     ac.update(tick);
     fx.update(tick, ac.wind);
+    updateRescue(ac);
+    if(++sample%5===0) recorder.capture(ac);
+    if(sample===5) $('replay').disabled=false;
   }
   if (ticks) {
     for (const m of ac.msgs) toast(m.text, m.kind); ac.msgs.length = 0;
@@ -296,12 +409,8 @@ function frame(now) {
       if (landedT > 1.2) { resultShown = true; $('resTitle').textContent = 'Landed'; $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * 196.85)}</b> fpm touchdown</span><span><b>${ac.stats.maxG.toFixed(1)}</b> G estimated peak</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
     }
   }
-  // camera
-  const z = cam.z0 * userZoom * (ac.dead ? .82 : 1); cam.z += (z - cam.z) * Math.min(1, dt * 6);
-  const viewH = cam.cy / cam.z, agl = ac.cy - Math.max(0, world.height(ac.cx));
-  const tx = ac.cx + panX + clamp(ac.cvx * 0.25, -R.W * 0.11 / cam.z, R.W * 0.11 / cam.z), ty = panY + (ac.ditched ? Math.max(-viewH*.3,ac.cy) : ac.cy) + viewH * 0.3 * (1 - clamp(agl / (viewH * 1.5), 0, 1)) - viewH * 0.12;
-  cam.x += ac.cvx * sdt + (tx - cam.x) * Math.min(1, dt * 4); cam.y += (ac.ditched ? 0 : ac.cvy * sdt) + (ty - cam.y) * Math.min(1, dt * 4);
-  R.draw(ac, cam, { tod: cfg.tod, time: world.time, shake: cfg.shake && cfg.vfx });
+  drawView(ac,dt,sdt);
+  const agl=ac.cy-Math.max(0,world.height(ac.cx));
   if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
   else R.pfd(pctx, pfd._w, pfd._h, ac);
   if (ac.dead && resultShown && !ac.ditched) {
