@@ -25,7 +25,7 @@ export function updateRescue(a) {
   if(!safeSpeed || a.deadT<1 || a.engines.some(en=>en.T>0)) return;
   // Only occupants in surviving bays of the main wreck have a route
   // to this exit. The others stay on the rescue search list.
-  const reachable=a.seats.filter(c=>!c.dead && c.n.every(n=>n.comp===a.mainComp));
+  const reachable=a.seats.filter(c=>!c.dead && !a.rigs[c.seat]?.fatal && c.n.every(n=>n.comp===a.mainComp));
   const exits=reachable.length ? reachable.flatMap(c=>c.n.slice(0,2)) :
     a.nodes.filter(n=>n.comp===a.mainComp);
   const left=exits.reduce((l,n)=>l.x<n.x?l:n);

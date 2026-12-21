@@ -250,8 +250,11 @@ export class Renderer {
       if (d.x + d.w < xl || d.x - d.w > xr) continue;
       if (d.kind === 'blood') {
         if (ac && ac.blood === false) continue;
-        const gx = X(d.x), gy = Y(world.height(d.x));
-        ctx.fillStyle = `rgba(105,8,12,${d.a})`; ctx.beginPath(); ctx.ellipse(gx, gy + .03 * V.z, Math.max(1.5, d.w * .5 * V.z), Math.max(1, .05 * V.z), 0, 0, 6.2832); ctx.fill();
+        // splatter: a main stain with smaller drops flung either side
+        const gx = X(d.x), gy = Y(world.height(d.x)), hw = Math.max(1.5, d.w * .5 * V.z), th = Math.max(1, .05 * V.z), sd = d.x * 7.31;
+        ctx.fillStyle = `rgba(98,6,10,${d.a})`; ctx.beginPath(); ctx.ellipse(gx, gy + .03 * V.z, hw, th, 0, 0, 6.2832);
+        if (V.z > 4) for (let k = 0; k < 5; k++) { const o = (hash(sd + k) - .5) * hw * 3.2, rr = hw * (.08 + .14 * hash(sd + k * 3)); ctx.moveTo(gx + o + rr, gy + .03 * V.z); ctx.ellipse(gx + o, gy + .03 * V.z, rr, th * .7, 0, 0, 6.2832); }
+        ctx.fill();
         continue;
       }
       const a = d.x - d.w / 2, b = d.x + d.w / 2;
@@ -363,7 +366,14 @@ export class Renderer {
       const t = q.life / q.max;
       if (k === 0) { ctx.globalAlpha = q.a * Math.min(1, t * 1.6) * Math.min(1, (1 - t) * 8 + 0.2); ctx.drawImage(spr.smoke[q.c < 0.25 ? 0 : q.c < 0.75 ? 1 : 2][(q.max * 97 | 0) % 3], x - r, y - r, r * 2, r * 2); }
       else if (k === 4) { ctx.globalAlpha = q.a * t; ctx.drawImage(spr.dust[q.c], x - r, y - r, r * 2, r * 2); }
-      else if (k === 7) { if (ac && ac.blood === false) continue; ctx.globalAlpha = 1; ctx.fillStyle = '#8e0c12'; const s = Math.max(1.2, r); ctx.beginPath(); ctx.ellipse(x, y, s * .7, s, Math.atan2(q.vx, q.vy), 0, 6.2832); ctx.fill(); }
+      else if (k === 7) {
+        // a drop stretched along its flight, dark core and a tiny wet glint
+        if (ac && ac.blood === false) continue;
+        const sp = Math.hypot(q.vx, q.vy), s = Math.max(1.1, r), st = 1 + Math.min(2.2, sp * .12), an = Math.atan2(-q.vy, q.vx);
+        ctx.globalAlpha = 1; ctx.fillStyle = '#7d0910'; ctx.beginPath(); ctx.ellipse(x, y, s * st * .8, s * .75, an, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = '#a3121a'; ctx.beginPath(); ctx.arc(x + Math.cos(an) * s * st * .35, y + Math.sin(an) * s * st * .35, s * .7, 0, 6.2832); ctx.fill();
+        if (s > 2) { ctx.fillStyle = 'rgba(255,200,200,.5)'; ctx.fillRect(x - s * .2, y - s * .45, s * .35, s * .25); }
+      }
       else if (k === 6) { ctx.globalAlpha = Math.min(1, t * 3) * .7; ctx.fillStyle = q.c ? '#d4b04a' : '#cfc8b4'; const s = Math.max(.8, r * .8), ro = q.a + q.life * 2; ctx.beginPath(); ctx.ellipse(x, y, s, s * .6, ro, 0, 6.2832); ctx.ellipse(x + Math.cos(ro) * s * .7, y + Math.sin(ro) * s * .7, s * .55, s * .45, -ro, 0, 6.2832); ctx.fill(); }
       else if (k === 3) { ctx.globalAlpha = 1; ctx.fillStyle = DIRTC[q.c]; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s); }
       else { ctx.globalAlpha = .8*t; ctx.fillStyle = '#e0f5ff'; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s * 1.4); }

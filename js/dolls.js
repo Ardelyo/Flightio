@@ -27,7 +27,7 @@ export function eject(a, bay, id, pose) {
     const kx = vel[0] - spin * oy + (hash(id + px * 9) - .5) * 2, ky = vel[1] + spin * ox + (hash(id + py * 7) - .2) * 2;
     pts.push([x, y]); prev.push([x - kx * h, y - ky * h]);
   }
-  const d = { id, S, face: ux >= 0 ? 1 : -1, pts, prev, state: 'fall', t: 0, still: 0, peak: Math.hypot(vel[0], vel[1]) * .6, mood: 2, seed: hash(id * 3.1 + 7), wounds: [], pool: 0, cover: 0, dead: false };
+  const d = { id, S, face: ux >= 0 ? 1 : -1, pts, prev, state: 'fall', t: 0, still: 0, peak: Math.hypot(vel[0], vel[1]) * .6, mood: 2, seed: hash(id * 3.1 + 7), wounds: [], pool: 0, cover: 0, dead: false, fatal: !!a.rigs?.[id]?.fatal };
   (a.dolls ??= []).push(d);
   return d;
 }
@@ -36,9 +36,11 @@ function wound(a, d, i, iv, p) {
   const s = Math.min(1, (iv - 11) / 22);
   const w = d.wounds.find(w => w[0] === i);
   if (w) w[1] = Math.max(w[1], s);
-  else if (d.wounds.length < 6) d.wounds.push([i, s, d.id * 13 + i + d.wounds.length * .37]);
-  const fx = a.fx, n = 2 + Math.round(s * 7);
-  for (let k = 0; k < n; k++) fx.blood(p[0], p[1] + .05, (hash(d.id + k * 3.3 + iv) - .5) * (2 + 5 * s), 1 + 4 * s * hash(k + iv));
+  else if (d.wounds.length < 6) d.wounds.push([i, s, d.id * 13 + i + d.wounds.length * .37, a.t]);
+  // spray from the impact: a fan of drops thrown along the body's motion
+  const fx = a.fx, n = 3 + Math.round(s * 12), q = d.prev[i], vx = (p[0] - q[0]) * 60;
+  for (let k = 0; k < n; k++) fx.blood(p[0], p[1] + .05, vx * .25 + (hash(d.id + k * 3.3 + iv) - .5) * (2 + 6 * s), 1 + 5 * s * hash(k + iv));
+  if (s > .3) fx.decal(p[0] + vx * .02, .25 + .6 * s, 'blood', .25 + .4 * s);
 }
 
 function physics(a, d, dt) {
@@ -76,6 +78,7 @@ function physics(a, d, dt) {
       const iv = (q[1] - p[1]) / h;
       d.peak = Math.max(d.peak, iv);
       if (iv > 11) wound(a, d, i, iv, p);
+      if (d.wounds.length && (i < 3) && Math.abs(p[0] - q[0]) / h > 2 && hash(d.t * 31 + i) < .15) a.fx.decal(p[0], .5, 'blood', .12);
       // inelastic contact with sliding friction
       p[1] = gh + r; q[1] = p[1];
       q[0] = p[0] - (p[0] - q[0]) * .55;
@@ -103,7 +106,7 @@ export function stepDolls(a, dt) {
       d.still = v < .45 ? d.still + dt : 0;
       const wet = W.height(d.pts[0][0]) < 0 && d.pts[0][1] < .2;
       if (wet && d.t > 1.5 && v < 2.5) { d.state = 'float'; d.t = 0; d.x = d.pts[0][0]; d.mood = 1; }
-      else if (d.still > .9 || d.t > 14) { d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]); d.dead = d.peak > 38; d.wait = 2.5 + 3 * d.seed + (d.dead ? 1e9 : 0); }
+      else if (d.still > .9 || d.t > 14) { d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]); d.dead = d.fatal || d.peak > 38 || d.wounds.reduce((m, w) => m + w[1], 0) > 2.4; d.wait = 2.5 + 3 * d.seed + (d.dead ? 1e9 : 0); }
       continue;
     }
     if (d.state === 'rest') {
@@ -140,6 +143,7 @@ export function stepDolls(a, dt) {
       const ahead = W.height(d.x + d.face * 1.5);
       if (ahead < -.1 || (d.goal - d.x) * d.face <= 0) { d.state = 'idle'; d.t = 0; }
       else { d.x += d.face * speed * dt; d.dist += speed * dt; }
+      if (hurt > .3 && a.blood !== false && hash(a.t * 17.3 + d.id) < dt * 2.5 * hurt) a.fx.blood(d.x - d.face * .1, .7 * d.S, d.face * .3, 0);
       const R = gait(L, d.dist / strideLen(L, g), g);
       d.pts = worldPose(d, R, L, d.x, Math.max(0, W.height(d.x)));
       d.mood = 1;
@@ -178,11 +182,23 @@ export function drawDolls(c, V, a) {
     if (blood && d.pool > .01) {
       // pool on the ground under the torso
       const mx = d.poolX ?? (d.pts[0][0] + d.pts[1][0]) / 2, gy = a.world.height(mx);
-      const sx = (mx - V.x) * z + V.cw, sy = (V.y - gy) * z + V.ch, r = (.25 + .75 * d.pool) * d.S * z;
+      const slope = a.world.slope(mx), run = -Math.sign(slope) * Math.min(.6, Math.abs(slope) * 6) * d.pool;
+      const sx = (mx + run * .5 - V.x) * z + V.cw, sy = (V.y - gy) * z + V.ch, r = (.25 + .75 * d.pool) * d.S * z * (1 + Math.abs(run) * .4);
+      const th = Math.max(1.5, .08 * z * d.S), dry = Math.min(1, (d.t || 0) / 90);
       c.save(); c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
       const g = c.createRadialGradient(sx, sy, 0, sx, sy, r);
-      g.addColorStop(0, 'rgba(92,6,10,.85)'); g.addColorStop(.75, 'rgba(110,8,12,.7)'); g.addColorStop(1, 'rgba(110,8,12,0)');
-      c.fillStyle = g; c.beginPath(); c.ellipse(sx, sy + .02 * z, r, Math.max(1.5, .07 * z * d.S), 0, 0, Math.PI * 2); c.fill();
+      g.addColorStop(0, `rgba(${70 - 20 * dry | 0},4,8,.92)`); g.addColorStop(.7, `rgba(${112 - 30 * dry | 0},8,12,.82)`); g.addColorStop(1, `rgba(${96 - 30 * dry | 0},6,10,.55)`);
+      c.fillStyle = g; c.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const o = (hash(d.id * 3 + k) - .5) * 1.5 * r, rr = r * (.35 + .45 * hash(d.id * 7 + k)) * (1 - Math.abs(o) / (r * 1.6));
+        c.moveTo(sx + o + Math.max(1, rr), sy + th * .15);
+        c.ellipse(sx + o, sy + th * .15, Math.max(1, rr), th * (.6 + .5 * hash(d.id + k * 5)), 0, 0, Math.PI * 2);
+      }
+      c.fill();
+      // satellite drops at the edges and a glossy streak while it is still wet
+      c.fillStyle = 'rgba(100,6,10,.8)';
+      for (let k = 0; k < 5; k++) { const o = (hash(d.id * 11 + k) > .5 ? 1 : -1) * r * (1 + .4 * hash(d.id * 13 + k)); c.beginPath(); c.ellipse(sx + o, sy + th * .2, Math.max(.8, r * .05), th * .3, 0, 0, Math.PI * 2); c.fill(); }
+      if (dry < .8) { c.fillStyle = `rgba(255,190,190,${.28 * (1 - dry)})`; c.fillRect(sx - r * .5, sy - th * .35, r * .6, Math.max(.7, th * .18)); }
       c.restore();
     }
     c.save(); c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);

@@ -48,6 +48,10 @@ function perceive(a,dt){
   }
 }
 function gesture(a,i,r){
+  if(r.fatal){
+    // slumped forward in the belt, head down, no breathing
+    a.mood[i]=6; const g=r.goal; g.set(r.rest); g[0]=.78; g[1]=.65; return;
+  }
   const phase=r.phase;
   const breath=Math.sin(phase);
   const bracing=r.shock>.38 || (!a.dead && r.fear>.56);
@@ -90,6 +94,8 @@ export function stepRigs(a,dt){
     const forward=clamp(ax*cs+ay*sn,-320,320);
     const down=clamp(ax*sn-ay*cs-9.81,-220,220);
     if(Math.hypot(forward,down)>29) rig.shock=1;
+    // a deceleration this violent is not survivable even with the seat intact
+    if(Math.hypot(forward,down)>370) rig.fatal=true;
     gesture(a,i,rig);
     const start=i*joints.length;
     for(let k=0;k<joints.length;k++){
@@ -124,7 +130,10 @@ export function stepRigs(a,dt){
 export function drawOccupant(c,a,id,w,size){
   const L=look(id);
   c.save(); c.translate(w*.38,-.06-.36*size);
-  figure(c,L,seated(a.pose,id*joints.length),size,1,{mood:a.mood[id],t:a.t,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1});
+  const gone=a.mood[id]===6;
+  const o=gone ? {mood:2,t:a.t,eyes:0,wounds:a.blood!==false ? [[2,.75,id*7],[1,.6,id*7+1],[9,.5,id*7+2],[3,.4,id*7+3]] : null}
+    : {mood:a.mood[id],t:a.t,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1};
+  figure(c,L,seated(a.pose,id*joints.length),size,1,o);
   c.restore();
 }
 export const REST=joints.map(j=>j[0]);

@@ -253,6 +253,23 @@ function cap(c, a, b, r1, r2, col) {
   c.fill();
 }
 const at = (a, b, u) => [mix(a[0], b[0], u), mix(a[1], b[1], u)];
+// rounded volume on a limb: a soft lit edge on the upper side and a shadowed one below
+function limbShade(c, a, b, r) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1e-6;
+  let nx = -dy / l, ny = dx / l; if (ny > 0) { nx = -nx; ny = -ny; }
+  c.lineWidth = r * .32;
+  c.strokeStyle = 'rgba(255,255,255,.14)'; c.beginPath(); c.moveTo(a[0] + nx * r * .5 + dx * .1, a[1] + ny * r * .5 + dy * .1); c.lineTo(b[0] + nx * r * .45 - dx * .1, b[1] + ny * r * .45 - dy * .1); c.stroke();
+  c.strokeStyle = 'rgba(0,0,0,.16)'; c.beginPath(); c.moveTo(a[0] - nx * r * .6 + dx * .1, a[1] - ny * r * .6 + dy * .1); c.lineTo(b[0] - nx * r * .55 - dx * .1, b[1] - ny * r * .55 - dy * .1); c.stroke();
+}
+// a hand: palm, thumb and the line of the knuckles
+function hand(c, col, w, d, k) {
+  const cx = w[0] + Math.cos(d) * .03, cy = w[1] + Math.sin(d) * .03;
+  oval(c, col, cx, cy, .04, .03, d);
+  oval(c, sh(col, .93), cx - Math.sin(d) * .024 + Math.cos(d) * .005, cy + Math.cos(d) * .024 + Math.sin(d) * .005, .017, .011, d + .6);
+  c.strokeStyle = sh(col, .78 * k); c.lineWidth = .006; c.beginPath();
+  c.moveTo(cx + Math.cos(d) * .02 - Math.sin(d) * .02, cy + Math.sin(d) * .02 + Math.cos(d) * .02);
+  c.lineTo(cx + Math.cos(d) * .02 + Math.sin(d) * .02, cy + Math.sin(d) * .02 - Math.cos(d) * .02); c.stroke();
+}
 function oval(c, col, x, y, rx, ry, r = 0) { c.fillStyle = col; c.beginPath(); c.ellipse(x, y, rx, ry, r, 0, TAU); c.fill(); }
 function poly(c, col, pts) { c.fillStyle = col; c.beginPath(); for (const [x, y] of pts) c.lineTo(x, y); c.closePath(); c.fill(); }
 function curve(c, col, pts) {
@@ -281,7 +298,12 @@ export function drawBody(c, L, P, o = {}) {
     if (L.top === 'turnout' || L.top === 'hiviz' || L.top === 'flight') cap(c, at(P.e[i], P.w[i], .55), at(P.e[i], P.w[i], .68), .04, .037, sh(L.top2, k));
     const d = Math.atan2(P.w[i][1] - P.e[i][1], P.w[i][0] - P.e[i][0]);
     const gl = L.top === 'turnout' || L.top === 'flight';
-    oval(c, gl ? sh('#2b2622', k) : skc, P.w[i][0] + Math.cos(d) * .03, P.w[i][1] + Math.sin(d) * .03, .042, .032, d);
+    if (detail) {
+      limbShade(c, P.s, P.e[i], .05); limbShade(c, P.e[i], P.w[i], .04);
+      // fold of cloth inside the elbow
+      if (sleeve) { c.strokeStyle = sh(L.topC, .7 * k); c.lineWidth = .008; c.beginPath(); c.arc(P.e[i][0], P.e[i][1], .03, d + 2, d + 3); c.stroke(); }
+      hand(c, gl ? sh('#2b2622', k) : skc, P.w[i], d, k);
+    } else oval(c, gl ? sh('#2b2622', k) : skc, P.w[i][0] + Math.cos(d) * .03, P.w[i][1] + Math.sin(d) * .03, .042, .032, d);
   };
   const leg = (i, k) => {
     const pc = sh(legC, k), shoe = sh(L.shoe, k);
@@ -290,6 +312,15 @@ export function drawBody(c, L, P, o = {}) {
     cap(c, P.k[i], P.a[i], .054, .04, lowC);
     if (L.bottom === 'shorts') cap(c, [P.p[0], P.p[1]], at(P.p, P.k[i], .78), .08 * b, .062, sh(L.botC, k));
     if (L.top === 'turnout') cap(c, at(P.k[i], P.a[i], .5), at(P.k[i], P.a[i], .62), .054, .05, sh(L.top2, k));
+    if (detail) {
+      limbShade(c, P.p, P.k[i], .07); limbShade(c, P.k[i], P.a[i], .048);
+      // knee crease and the outer seam of trousers
+      if (pantsFull) {
+        const dk = Math.atan2(P.a[i][1] - P.k[i][1], P.a[i][0] - P.k[i][0]);
+        c.strokeStyle = sh(legC, .68 * k); c.lineWidth = .008; c.beginPath(); c.arc(P.k[i][0], P.k[i][1], .04, dk + 2.2, dk + 3.1); c.stroke();
+        c.strokeStyle = sh(legC, .82 * k); c.lineWidth = .006; c.beginPath(); c.moveTo(...at(P.p, P.k[i], .2)); c.lineTo(...P.k[i]); c.lineTo(...at(P.k[i], P.a[i], .85)); c.stroke();
+      }
+    }
     // shoe: heel to toe with sole
     const d = Math.atan2(P.t[i][1] - P.hl[i][1], P.t[i][0] - P.hl[i][0]), nx = -Math.sin(d), ny = Math.cos(d);
     const boot = L.top === 'turnout' || L.top === 'flight';
@@ -357,26 +388,46 @@ export function drawBody(c, L, P, o = {}) {
     c.lineTo(P.p[0] + .1, P.p[1] + .14); c.lineTo(P.p[0] - .16, P.p[1] + .16); c.quadraticCurveTo(P.c[0] - .2, P.c[1] + .1, P.top[0] - .09, P.top[1] - .01);
     c.fill();
   }
-  if (o.wounds && o.wounds.length) drawWounds(c, P, o.wounds, detail);
+  if (o.wounds && o.wounds.length) drawWounds(c, P, o.wounds, detail, o.t || 0);
 }
 
 // Wounds as blood soaking into skin and clothing: [point index, severity 0..1, seed].
 // Point order as rigPoints. Head wounds bleed down the face.
-export function drawWounds(c, P, list, detail = true) {
+// Each wound may carry the time it was made (index 3): the soaked patch then
+// spreads for a while and drips run further down. Canvas +y is down.
+export function drawWounds(c, P, list, detail = true, now = 0) {
   const pts = [P.p, P.c, P.hd, P.k[0], P.k[1], P.a[0], P.a[1], P.t[0], P.t[1], P.e[0], P.e[1], P.w[0], P.w[1]];
-  for (const [i, s, seed] of list) {
-    const q = pts[i]; if (!q) continue;
-    const r = (i === 0 || i === 1 ? .06 : .035) + .05 * s;
-    for (let k = 0, m = detail ? 5 : 1; k < m; k++) {
-      const a = hash(seed * 7 + k) * TAU, d = hash(seed * 3 + k * 5) * r * .7, rr = r * (.35 + .5 * hash(seed + k * 11));
-      c.fillStyle = k ? 'rgba(122,10,14,.55)' : 'rgba(150,14,18,.75)';
+  for (const w of list) {
+    const [i, s, seed] = w, q = pts[i]; if (!q) continue;
+    const age = w[3] != null ? Math.max(0, now - w[3]) : 30, grow = 1 + .9 * smooth(age / 25) * s;
+    const r = ((i === 0 || i === 1 ? .06 : .035) + .05 * s) * grow;
+    if (!detail) { c.fillStyle = 'rgba(130,10,14,.75)'; c.beginPath(); c.ellipse(q[0], q[1], r * .8, r * .6, 0, 0, TAU); c.fill(); continue; }
+    // soaked cloth and skin: an irregular blot of overlapping lobes, drier and darker at the rim
+    c.fillStyle = 'rgba(88,6,10,.5)';
+    c.beginPath();
+    for (let k = 0; k < 9; k++) { const a = k / 9 * TAU, rr = r * (.75 + .45 * hash(seed * 5 + k)); c.lineTo(q[0] + Math.cos(a) * rr, q[1] + Math.sin(a) * rr * .85); }
+    c.closePath(); c.fill();
+    for (let k = 0; k < 5; k++) {
+      const a = hash(seed * 7 + k) * TAU, d = hash(seed * 3 + k * 5) * r * .55, rr = r * (.3 + .4 * hash(seed + k * 11));
+      c.fillStyle = k ? 'rgba(128,10,16,.6)' : 'rgba(152,14,20,.8)';
       c.beginPath(); c.ellipse(q[0] + Math.cos(a) * d, q[1] + Math.sin(a) * d, rr, rr * .75, a, 0, TAU); c.fill();
     }
-    c.fillStyle = 'rgba(70,4,8,.7)'; c.beginPath(); c.ellipse(q[0], q[1], r * .28, r * .2, 0, 0, TAU); c.fill();
-    if (i === 2 && s > .15) {
-      // a trickle down from the hairline, following gravity in the figure's frame
-      c.strokeStyle = 'rgba(140,10,16,.8)'; c.lineWidth = .014 + .01 * s; c.beginPath();
-      c.moveTo(q[0] + .03, q[1] - .03); c.quadraticCurveTo(q[0] + .06, q[1] + .04, q[0] + .045, q[1] + .04 + .08 * s); c.stroke();
+    // the open wound itself: a dark gash with a glossy wet edge
+    const ga = hash(seed * 13) * Math.PI, gl = r * (.35 + .25 * s);
+    c.strokeStyle = 'rgba(52,2,6,.9)'; c.lineWidth = .012 + .014 * s; c.beginPath();
+    c.moveTo(q[0] - Math.cos(ga) * gl, q[1] - Math.sin(ga) * gl); c.quadraticCurveTo(q[0] + Math.sin(ga) * gl * .3, q[1] - Math.cos(ga) * gl * .3, q[0] + Math.cos(ga) * gl, q[1] + Math.sin(ga) * gl); c.stroke();
+    c.fillStyle = 'rgba(255,215,215,.35)'; c.beginPath(); c.ellipse(q[0] - r * .25, q[1] - r * .3, r * .16, r * .07, -.5, 0, TAU); c.fill();
+    // runs of blood following gravity, longer as the wound keeps bleeding
+    const runs = 1 + Math.round(s * 2), flow = Math.min(1, age / 6);
+    for (let k = 0; k < runs; k++) {
+      const ox = (hash(seed * 17 + k) - .5) * r * 1.2, len = (.04 + .14 * s * hash(seed * 19 + k)) * flow * (i === 2 ? 1.2 : 1);
+      if (len < .01) continue;
+      const x0 = q[0] + ox, y0 = q[1] + r * .4, wv = .012 + .008 * s;
+      c.strokeStyle = 'rgba(132,8,14,.85)'; c.lineWidth = wv; c.beginPath();
+      c.moveTo(x0, y0); c.quadraticCurveTo(x0 + (hash(seed + k * 3) - .5) * .03, y0 + len * .5, x0 + (hash(seed + k * 7) - .5) * .02, y0 + len); c.stroke();
+      // a bead gathering at the end of the run
+      oval(c, 'rgba(120,6,12,.95)', x0 + (hash(seed + k * 7) - .5) * .02, y0 + len + wv * .4, wv * .9, wv * 1.2);
+      c.fillStyle = 'rgba(255,220,220,.4)'; c.beginPath(); c.arc(x0 + (hash(seed + k * 7) - .5) * .02 - wv * .3, y0 + len, wv * .3, 0, TAU); c.fill();
     }
   }
 }

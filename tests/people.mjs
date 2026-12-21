@@ -62,4 +62,19 @@ assert.ok(a.dolls.filter(d=>d.state==='walk'||d.state==='idle').every(d=>!d.dead
   assert.ok(dead.every(d=>d.state==='rest'&&d.mood===2));
   assert.ok(dead.some(d=>d.pool>.3));
 }
+// A violent impact with the hull intact is fatal in the seats too: those
+// passengers slump and are left out of the evacuation.
+{
+  const world=new World(),sim=new Sim(world),fx=new FX(world);fx.sim=sim;
+  const a=new Aircraft(sim,world,fx,'meridian',{x:600,alt:120,speed:120,gamma:-.35,throttle:.4});
+  decorate(a);seatCabin(a);
+  for(let i=1;i<=1500;i++){
+    for(let j=0;j<6;j++){a.applyForces(1/600);sim.step(1/600)}
+    world.time+=.01;a.update(.01);fx.update(.01,a.wind);stepRigs(a,.01);updateRescue(a);
+  }
+  const fatal=a.rigs.map((r,i)=>r.fatal?i:-1).filter(i=>i>=0);
+  assert.ok(fatal.length>0);
+  assert.ok(fatal.every(i=>a.mood[i]===6));
+  if(a.rescue) assert.ok(fatal.every(i=>!a.rescue.order.includes(i)));
+}
 console.log('Character model, gait contact, ragdoll ejection, recovery, injuries, casualties and replay passed');
