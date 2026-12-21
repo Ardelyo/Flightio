@@ -3,6 +3,10 @@
 import {look,figure,seated} from './people.js';
 import {eject,stepDolls} from './dolls.js';
 const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+const hsh=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
+// What a passenger does with their time when nothing is wrong. Moods 10+ in
+// a.mood carry the activity, so the replay draws the same props.
+export const ACTS=8; // read, phone, sleep, drink, talk, window, laptop, music
 const joints=[
   // angle at rest, lower and upper stops, spring, damping, effective lever
   [-.12,-.23,.88,115,12,.32], // spine
@@ -21,7 +25,8 @@ export function initializeRigs(a){
     const [l,r]=bay.n;
     const rest=joints.map(([v],k)=>v+.028*Math.sin(3*i+5*k));
     a.pose.set(rest,i*joints.length);
-    return {rest,goal:new Float32Array(rest),fear:0,shock:0,smoke:0,phase:i*2.4,omega:new Float32Array(joints.length),
+    const act=Math.floor(hsh(i*3.7+1.3)*ACTS);
+    return {rest,goal:new Float32Array(rest),fear:0,shock:0,smoke:0,alert:0,calm:30,act,actT:20+hsh(i*5.1)*60,phase:i*2.4,omega:new Float32Array(joints.length),
       vx:.6*l.vx+.4*r.vx,vy:.6*l.vy+.4*r.vy,spin:0};
   });
 }
@@ -44,6 +49,13 @@ function perceive(a,dt){
     r.phase+=dt*(2.7+r.fear*4);
     r.shock=Math.max(0,r.shock-dt*.6);
     const danger=Math.max(r.shock,imminent?1:0,a.dead ? .5 : 0,a.stall ? .45 : 0,r.smoke);
+    // awareness short of fear: a jolt, a lurch, an alarm or flames out of the window
+    const jolt=Math.min(1,Math.max(0,Math.abs((a.gN??1)-1)-.3)*1.8), seen=a.airborne&&a.fires.length?.7:0, alarm=a.stall||a.overspeed?.6:0;
+    const notice=Math.max(jolt,seen,alarm,r.shock,danger);
+    r.alert+=(notice-r.alert)*dt*(notice>r.alert?5:.25);
+    r.calm=r.alert>.3?0:r.calm+dt;
+    r.actT-=dt;
+    if(r.actT<0){r.act=(r.act+1+Math.floor(hsh(a.t*.37+i)*(ACTS-1)))%ACTS;r.actT=45+hsh(a.t+i*9)*60;}
     r.fear+=(danger-r.fear)*dt*(danger>r.fear?6/(1+i%4):.48);
   }
 }
@@ -67,10 +79,40 @@ function gesture(a,i,r){
   g.set(r.rest);
   g[0]+=breath*(.012+.026*r.fear);
   g[1]+=.09*Math.sin(phase*.48);
+  if(mode===0 && !a.dead){
+    if(r.alert>.32 || r.calm<4){
+      // noticed something: look up and around, hands on the armrests
+      a.mood[i]=1; g[1]=.05+.3*Math.sin(phase*.7+i); g[0]-=.06; g[2]=g[4]=.12; g[3]=g[5]=.75;
+    } else activity(a,i,r,g);
+    return;
+  }
   if(mode===1){g[0]+=.17;g[1]+=.19*breath;g[4]=.62;g[5]=1.65;}
   if(mode===2){g[0]=.61+.14*Math.sin(i*4);g[1]=.42+.1*breath;g[2]=g[4]=1.26;g[3]=g[5]=2.18;g[6]=g[8]=-.22;}
   if(mode===3){g[0]=.36+.11*breath;g[1]=.29;g[4]=1.26;g[5]=2.26;g[3]=1.7;}
   if(mode===4){g[0]=.38;g[1]=-.28;g[4]=1.27;g[5]=.48+.19*breath;}
+}
+
+function activity(a,i,r,g){
+  const t=a.t, ph=i*1.7, act=r.act;
+  a.mood[i]=10+act;
+  switch(act){
+    case 0: // reading: book held in both hands, head bent, a page now and then
+      g[1]=.42; g[2]=.78; g[3]=1.75; g[4]=.82; g[5]=1.72; if(Math.sin(t*.4+ph)>.97) g[5]=1.4; break;
+    case 1: // phone in the near hand, thumb working
+      g[1]=.5; g[4]=.72; g[5]=1.95+.04*Math.sin(t*9+ph); g[2]=.5; g[3]=1.5; break;
+    case 2: // asleep: head dropped to one side, slow breathing, the odd nod
+      g[0]=-.2+.015*Math.sin(t*1.1+ph); g[1]=.55+.08*Math.max(0,Math.sin(t*.13+ph))**8; break;
+    case 3: { // drinking: lift the cup every few seconds
+      const sip=Math.max(0,Math.sin(t*.55+ph))**6; g[4]=.55+.5*sip; g[5]=1.6+.75*sip; g[1]=.1-.25*sip; break; }
+    case 4: // talking to the next row: head up, hand gesturing
+      g[1]=-.05+.05*Math.sin(t*2.3+ph); g[4]=.5+.25*Math.max(0,Math.sin(t*1.7+ph)); g[5]=1.5+.3*Math.sin(t*2.9+ph); g[0]=-.05; break;
+    case 5: // watching out of the window
+      g[1]=-.22+.05*Math.sin(t*.3+ph); g[0]=.05; break;
+    case 6: // laptop on the tray, both hands typing
+      g[1]=.35; g[2]=.62; g[3]=1.55+.05*Math.sin(t*11+ph); g[4]=.66; g[5]=1.5+.05*Math.sin(t*12.3+ph+1); break;
+    case 7: // music: head bobbing to the beat
+      g[1]=.12+.07*Math.sin(t*6.5+ph); g[0]=-.1; break;
+  }
 }
 
 export function stepRigs(a,dt){
@@ -130,10 +172,59 @@ export function stepRigs(a,dt){
 export function drawOccupant(c,a,id,w,size){
   const L=look(id);
   c.save(); c.translate(w*.38,-.06-.36*size);
-  const gone=a.mood[id]===6;
+  const m=a.mood[id], gone=m===6, act=m>=10?m-10:-1, blink=Math.sin(a.t*1.3+L.phase*3)>.985?0:1;
   const o=gone ? {mood:2,t:a.t,eyes:0,wounds:a.blood!==false ? [[2,.75,id*7],[1,.6,id*7+1],[9,.5,id*7+2],[3,.4,id*7+3]] : null}
-    : {mood:a.mood[id],t:a.t,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1};
-  figure(c,L,seated(a.pose,id*joints.length),size,1,o);
+    : act===2 ? {mood:2,t:a.t,eyes:0}
+    : act===4 ? {mood:Math.sin(a.t*7+id)>.2?3:5,t:a.t,eyes:blink}
+    : act===7 ? {mood:5,t:a.t,eyes:blink}
+    : {mood:act>=0?0:m,t:a.t,eyes:blink};
+  const P=figure(c,L,seated(a.pose,id*joints.length),size,1,o);
+  if(act>=0){c.save();c.scale(size*L.h,size*L.h);prop(c,L,P,act,a.t,id);c.restore();}
   c.restore();
 }
 export const REST=joints.map(j=>j[0]);
+
+// the fold-down tray with the laptop's lower half, drawn behind the arms
+function prop(c,L,P,act,t,id){
+  const W0=P.w[0], W1=P.w[1];
+  const rr=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h);};
+  switch(act){
+    case 0: { // open book between the hands
+      const cx=(W0[0]+W1[0])/2+.03, cy=(W0[1]+W1[1])/2-.03, col=['#7a2f2a','#2c4f7a','#2f6a4a','#c9a23a'][id%4];
+      c.save();c.translate(cx,cy);c.rotate(-.9);
+      rr(-.075,-.055,.15,.11,col); rr(-.068,-.05,.065,.1,'#f3eee2'); rr(.003,-.05,.065,.1,'#ebe5d6');
+      c.fillStyle='rgba(60,60,60,.35)';for(let k=0;k<5;k++){c.fillRect(-.06,-.038+k*.018,.05,.004);c.fillRect(.01,-.038+k*.018,.05,.004);}
+      c.restore();break;
+    }
+    case 1: { // phone with a lit screen
+      c.save();c.translate(W1[0]+.02,W1[1]-.02);c.rotate(-1.1);
+      rr(-.022,-.04,.044,.08,'#1b1e22'); rr(-.018,-.034,.036,.068,'#7fb7e8');
+      c.fillStyle='rgba(255,255,255,.5)';c.fillRect(-.014,-.03,.028,.012);
+      c.restore();break;
+    }
+    case 2: { // travel pillow round the neck
+      c.strokeStyle=['#6b4f9a','#3f7f8f','#9a5a3a'][id%3];c.lineWidth=.05;c.lineCap='round';
+      c.beginPath();c.moveTo(P.top[0]-.04,P.top[1]-.06);c.quadraticCurveTo(P.top[0]+.02,P.top[1]+.04,P.top[0]+.08,P.top[1]-.02);c.stroke();break;
+    }
+    case 3: { // paper cup in the near hand
+      c.save();c.translate(W1[0]+.02,W1[1]-.03);
+      c.fillStyle='#f4f1ea';c.beginPath();c.moveTo(-.022,-.05);c.lineTo(.022,-.05);c.lineTo(.016,.03);c.lineTo(-.016,.03);c.fill();
+      rr(-.022,-.05,.044,.008,'#c9bfa9');rr(-.02,-.02,.04,.02,'#2f6aa8');
+      c.restore();break;
+    }
+    case 6: { // laptop screen tilted up, lit
+      const lx=Math.min(W0[0],W1[0])-.03, ly=Math.max(W0[1],W1[1])+.015;
+      rr(lx,ly,.26,.022,'#5b636c'); rr(lx+.03,ly-.008,.19,.01,'#3a4048');
+      c.save();c.translate(lx+.25,ly);c.rotate(-1.78);
+      rr(0,-.012,.19,.014,'#2b3036');rr(.012,-.008,.166,.006,'#9fc6e6');
+      c.restore();break;
+    }
+    case 7: { // over-ear headphones
+      const h=P.hd,r=L.hr;c.save();c.translate(h[0],h[1]);c.rotate(P.ha);
+      c.strokeStyle='#22262b';c.lineWidth=.022;c.beginPath();c.arc(0,-.01,r*1.08,Math.PI*1.05,Math.PI*1.95);c.stroke();
+      c.fillStyle='#2e333a';c.beginPath();c.ellipse(-.01,.0,.032,.042,0,0,6.283);c.fill();
+      c.fillStyle='#d8433a';c.beginPath();c.ellipse(-.01,.0,.012,.018,0,0,6.283);c.fill();
+      c.restore();break;
+    }
+  }
+}
