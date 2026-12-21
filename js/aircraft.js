@@ -672,6 +672,7 @@ export class Aircraft {
     // --- structural events
     for (const ev of sim.events) {
       if(ev.type==='breach'){
+        if(!this.dead){this.hitKind=ev.part.parent.kind;this.hitAt=this.t;}
         const b=ev.part,n=ev.n,glass=b.material==='glass';
         emit(this,glass?'shatter':'buckle',n,ev.sp,b.material);
         fx.frag(n.x,n.y,n.vx*.23,3,glass?14:7,glass?'#95bec9':'#80858b',9);
@@ -679,7 +680,7 @@ export class Aircraft {
         fx.shake(Math.min(.7,ev.sp/110));
       }
       else if (ev.type === 'break') this.onBreak(ev);
-      else if (ev.type === 'hit') this.onHit(ev);
+      else if (ev.type === 'hit') { if (ev.wall && !this.dead) { this.hitKind = ev.obstacle.kind; this.hitAt = this.t; } this.onHit(ev); }
       else if (ev.type === 'splash') {
         emit(this,'splash',ev.n,ev.entry,'water');
         if (this.t >= (this.sprayAt || 0)) {
@@ -689,7 +690,7 @@ export class Aircraft {
         }
         for (const en of this.engines) if (en.alive && en.nodes.includes(ev.n)) this.killEngine(en,false);
       }
-      else if (ev.type === 'obst') { emit(this,'impact',ev.n,ev.sp,ev.o.kind);fx.obstHit(ev.o, ev.n, ev.sp); this.stats.maxImpact = Math.max(this.stats.maxImpact, ev.sp * 0.3); }
+      else if (ev.type === 'obst') { if (!this.dead) { this.hitKind = ev.o.kind; this.hitAt = this.t; } emit(this,'impact',ev.n,ev.sp,ev.o.kind);fx.obstHit(ev.o, ev.n, ev.sp); this.stats.maxImpact = Math.max(this.stats.maxImpact, ev.sp * 0.3); }
       else if (ev.type === 'obstGone') fx.obstFall(ev.o, ev.n);
     }
     sim.events.length = 0;

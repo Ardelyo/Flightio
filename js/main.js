@@ -17,11 +17,16 @@ import { BlackBox, drawCharts, health } from './blackbox.js';
 import { Mode, MODES, AIM } from './modes.js';
 import { Job, JOBS, unlocked, stars, nextJob, cleanProgress } from './career.js';
 import { Aftermath, runOver } from './aftermath.js';
+import { FirstFlight } from './first.js';
+import { Rewind, restoreFlight, restoreWorld } from './rewind.js';
+import { verdict } from './verdict.js';
 
 const $ = id => document.getElementById(id);
 const H = 1 / 600;
 
 const saved = loadSave();
+// someone with no save at all is new: their first flight starts in the air, with help
+const newcomer = !Object.keys(saved.cfg).length;
 const cfg = Object.assign({}, saved.cfg);
 const best = saved.best, career = cleanProgress(saved.career);
 const save = () => {
@@ -61,7 +66,7 @@ const STARTS = {
 };
 const SB = { airport: 'ALFA', dist: 6, alt: 1500, speed: 160, fuel: 60, payload: 100, g: 9.81 };
 // Stored settings come from older versions too: keep only values this build understands.
-const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,fps:false,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false, mode: 'free', lesson: 'takeoff', job: 'hop', keep: true, sb: { ...SB }, camLead: 1, camSmooth: .5, autoZoom: true, shakeAmt: 1, pathLine: false };
+const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,fps:false,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false, mode: 'free', lesson: 'takeoff', job: 'hop', keep: true, landed: false, sb: { ...SB }, camLead: 1, camSmooth: .5, autoZoom: true, shakeAmt: 1, pathLine: false };
 for (const k of Object.keys(cfg)) {
   const d = DEFAULTS[k], v = cfg[k];
   if (d === undefined) delete cfg[k];
@@ -74,7 +79,9 @@ if (!['ALFA', 'BRAVO'].includes(cfg.sb.airport)) cfg.sb.airport = 'ALFA';
 Object.assign(cfg.sb, { dist: clamp(cfg.sb.dist, 0, 20), alt: clamp(cfg.sb.alt, 0, 15000), speed: clamp(cfg.sb.speed, 0, 450), fuel: clamp(cfg.sb.fuel, 5, 100), payload: clamp(cfg.sb.payload, 0, 150), g: clamp(cfg.sb.g, 1.6, 25) });
 if (!MODES.some(m => m[0] === cfg.mode)) cfg.mode = 'free';
 if (!JOBS.some((j, i) => j.id === cfg.job && unlocked(career, i))) cfg.job = JOBS[nextJob(career)].id;
-if (!['takeoff', 'landing'].includes(cfg.lesson)) cfg.lesson = 'takeoff';
+if (!['first', 'takeoff', 'landing'].includes(cfg.lesson)) cfg.lesson = 'takeoff';
+if (newcomer) { cfg.mode = 'school'; cfg.lesson = 'first'; }
+else if (cfg.lesson === 'first' && cfg.landed) { cfg.mode = 'free'; cfg.lesson = 'takeoff'; }
 cfg.camLead = clamp(cfg.camLead, 0, 2); cfg.camSmooth = clamp(cfg.camSmooth, 0, 1); cfg.shakeAmt = clamp(cfg.shakeAmt, 0, 1);
 if (!SPECS[cfg.plane]) cfg.plane = DEFAULTS.plane;
 if (!STARTS[cfg.start] || cfg.start === 'custom') cfg.start = DEFAULTS.start;
@@ -394,7 +401,14 @@ let keeping = false, damagedWorld = null;
 function clearWorld() { aftermath.clear(); damagedWorld = null; keeping = false; }
 // a job brings its own weather and time of day
 const env = () => mode?.env ?? cfg;
-function reset() {
+// what the running flight was started from, so a rewind can rebuild it
+let built = null, rewinder = new Rewind(), crashAt = 0, untouched = false;
+const lessonMode = () => cfg.mode === 'school' && cfg.lesson === 'first' ? new FirstFlight() : new Mode(cfg.mode, cfg.lesson);
+function backInTime() {
+  const s = rewinder.pick(ac.t - ac.deadT);
+  if (s) reset(s);
+}
+function reset(from = null) {
   leaveReplay();
   selectCamera('follow');
   $('replay').disabled=true;
@@ -404,37 +418,55 @@ function reset() {
   showParts=false; $('dmg').setAttribute('aria-pressed','false');
   phase=''; flown=false; urgentHold=null; flash=null;
   sound.clear(); motion=new Motion();
+  crashAt = 0;
   $('again').textContent='Fly again'; $('retry').hidden=true; $('backDeck').hidden=false;
   // a mode chooses its own start; a scripted spawn (custom) always wins
   const free = cfg.start === 'custom' || cfg.mode === 'free';
-  if (keeping) { aftermath.collect(ac, fx); damagedWorld = world.take(); }
-  mode = free ? null : cfg.mode === 'career' ? new Job(cfg.job) : new Mode(cfg.mode, cfg.lesson);
-  keeping = free && cfg.keep && (cfg.start !== 'custom' || !!custom.keep);
-  world.reset();
-  if (keeping && damagedWorld) world.give(damagedWorld);
-  world.tod=free&&cfg.start==='slide'?1:env().tod; world.time=0; fx.clear();
+  if (from) restoreWorld(world, from); // same flight, same mode, same world: only the crash is undone
+  else {
+    if (keeping) { aftermath.collect(ac, fx); damagedWorld = world.take(); }
+    mode = free ? null : cfg.mode === 'career' ? new Job(cfg.job) : lessonMode();
+    keeping = free && cfg.keep && (cfg.start !== 'custom' || !!custom.keep);
+    world.reset();
+    if (keeping && damagedWorld) world.give(damagedWorld);
+    world.tod=free&&cfg.start==='slide'?1:env().tod; world.time=0;
+  }
+  fx.clear();
 
   applyCfg();
   if (keeping) aftermath.place(world, fx);
   R.aftermath = keeping ? aftermath : null;
   sim = new Sim(world); fx.sim = sim;
-  const plane = mode?.plane ?? cfg.plane, S = SPECS[plane];
-  const ms = mode?.start(S);
-  startKey = typeof ms === 'string' ? ms : ms ? 'mode' : cfg.start;
-  world.g = startKey === 'sandbox' ? cfg.sb.g : 9.81;
-  ac = new Aircraft(sim, world, fx, plane, ms && typeof ms === 'object' ? ms : STARTS[startKey](S));
-  box = new BlackBox(ac);
+  if (!from) {
+    const plane = mode?.plane ?? cfg.plane, ms = mode?.start(SPECS[plane]);
+    startKey = typeof ms === 'string' ? ms : ms ? 'mode' : cfg.start;
+    world.g = startKey === 'sandbox' ? cfg.sb.g : 9.81;
+    built = { plane, start: ms && typeof ms === 'object' ? ms : STARTS[startKey](SPECS[plane]) };
+  }
+  const S = SPECS[built.plane];
+  ac = new Aircraft(sim, world, fx, built.plane, built.start);
+  if (!from) { box = new BlackBox(ac); rewinder = new Rewind(); }
   coach();
   ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel;
-  decorate(ac); seatCabin(ac); recorder=new Recorder(ac,cfg.quality===0);
+  decorate(ac); seatCabin(ac);
+  if (from) {
+    restoreFlight(ac, from, mode, box);
+    rewinder.shots = rewinder.shots.filter(s => s.t <= from.t); rewinder.next = from.t + 1;
+    flown = ac.airborne || from.t > 5;
+  }
+  else if (startKey === 'runway' || mode?.onRunway || (startKey === 'sandbox' && cfg.sb.alt <= 0)) { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
+  if (!from) rewinder.sample(ac, mode, box);
+  recorder=new Recorder(ac,cfg.quality===0);
   if(['hillside','slide','hangar'].includes(startKey)) selectCamera('cinema');
-  if (startKey === 'runway' || mode?.onRunway || (startKey === 'sandbox' && cfg.sb.alt <= 0)) { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
   cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
   $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
   document.body.classList.toggle('fixedgear', !!S.gear.fixed);
   syncButtons(); layout(); cam.auto = cfg.autoZoom ? autoZoom(ac) : 1; cam.z = cam.z0 * userZoom * cam.auto; setThrottleUI();
   if(xray || ['impact','plunge','water','hillside','slide','hangar'].includes(startKey)) warnPassengers();
+  document.body.classList.toggle('first', mode?.kind === 'first');
+  if (from) { timeScale = 0; toast('SAME MOMENT · TRY AGAIN', 'info', 2200); return; } // time eases back in
+  if (mode?.kind === 'first') toast('LAND THIS PLANE', 'info', 2600);
   if (startKey === 'sandbox' && world.g !== 9.81) toast('Experimental gravity: ' + world.g.toFixed(2) + ' m/s²', 'warn', 4000);
   if (keeping && ['runway', 'final'].includes(startKey) && aftermath.onRunway(world)) toast('DEBRIS ON RUNWAY', 'warn', 4000);
   else if (startKey === 'final' && !mode) toast('LAND ON ALFA', 'info', 4000);
@@ -446,11 +478,14 @@ function coach() {
   if ((mode.done || mode.failed) && mode.result && !mode.saved) {
     mode.saved = true;
     if (mode.kind === 'career') {
+      if (mode.rewound && mode.result.stars > 2) { mode.result.stars = 2; mode.result.summary += ' · two stars at most after going back'; }
       const id = mode.job.id, before = career[id] || 0;
       if (mode.result.stars > before) { career[id] = mode.result.stars; save(); }
       modeResult(false);
       return;
     }
+    if (mode.kind === 'first') { if (mode.done) { cfg.landed = true; save(); modeResult(false); } return; }
+    if (mode.rewound && mode.result.score != null) { mode.result.summary += ' · not counted as a best after going back'; modeResult(false); return; }
     const key = mode.kind + ':' + cfg.plane, had = key in best;
     const before = best[key];
     if (mode.result.score != null && mode.result.score > (before ?? -1)) { best[key] = mode.result.score; save(); }
@@ -466,13 +501,14 @@ function modeResult(record) {
   $('trail').hidden = true;
   $('resTitle').textContent = mode.title;
   const b = best[mode.kind + ':' + cfg.plane];
-  $('resBody').innerHTML = `<span>${mode.result.summary}</span>` + (b != null && mode.kind !== 'school' ? `<span><b>${b}</b> best${record ? ' · new record' : ''}</span>` : '');
+  $('resBody').innerHTML = `<span class="say">${mode.result.summary}</span>` + (b != null && mode.kind !== 'school' ? `<span><b>${b}</b> best${record ? ' · new record' : ''}</span>` : '');
   if (mode.kind === 'career') {
     const total = stars(career), all = JOBS.length * 3;
     $('resTitle').textContent = `${mode.job.name}  ${starRow(mode.result.stars)}`;
     $('resBody').innerHTML = `<span class="say">${mode.result.summary}</span><span class="say"><b>${total}</b> of ${all} stars${total === all ? ' · career complete' : ''}</span>`;
   }
-  const next = mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson'
+  if (mode.kind === 'first') $('resTitle').textContent = 'You landed it';
+  const next = mode.kind === 'first' ? 'Learn takeoff' : mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson'
     : mode.kind === 'career' && mode.done && JOBS.some(j => !career[j.id]) ? 'Next job' : '';
   $('again').textContent = next || 'Fly again';
   $('retry').hidden = !next; $('backDeck').hidden = !!next;
@@ -603,7 +639,7 @@ function syncButtons() {
   }
   else if (alert?.[1] === 'red') [text, tone, ask = ''] = alert;
   else if (msg) { text = msg.text; tone = msg.kind === 'bad' || msg.kind === 'warn' ? 'alert' : ''; }
-  else if (cmd && !(alert && mode && mode.kind !== 'school')) { text = cmd; tone = 'cmd'; ask = ASKS.find(([re]) => re.test(cmd))?.[1] ?? ''; }
+  else if (cmd && !(alert && mode && mode.kind !== 'school' && !(mode.kind === 'first' && ac.agl < 8))) { text = cmd; tone = 'cmd'; ask = ASKS.find(([re]) => re.test(cmd))?.[1] ?? ''; }
   else if (alert) [text, tone, ask = ''] = alert;
   else text = !ac.airborne && c.brake > .5 ? 'BRAKE ON' : place || 'IN FLIGHT';
   for (const id of ['stick', 'thr', 'gear', 'brk']) $(id).classList.toggle('ask', id === ask);
@@ -644,11 +680,15 @@ function seekWreck(e) {
 $('trail').onpointerdown = e => { $('trail').setPointerCapture(e.pointerId); seekWreck(e); };
 $('trail').onpointermove = e => { if ($('trail').hasPointerCapture(e.pointerId)) seekWreck(e); };
 $('again').addEventListener('click', () => {
+  if ($('again').textContent === 'Learn takeoff') { cfg.mode = 'school'; cfg.lesson = 'takeoff'; save(); }
   if ($('again').textContent === 'Next lesson') { cfg.lesson = 'landing'; save(); }
   if ($('again').textContent === 'Next job') { cfg.job = JOBS[nextJob(career)].id; save(); }
   reset();
 });
 $('retry').addEventListener('click', () => reset());
+$('rewind').addEventListener('click', backInTime);
+$('watch').addEventListener('click', () => $('replay').click());
+$('bSkip').addEventListener('click', () => { cfg.mode = 'free'; cfg.lesson = 'takeoff'; save(); reset(); });
 $('resMenu').addEventListener('click', () => openMenu(true));
 
 // pinch / wheel zoom on the view
@@ -665,6 +705,7 @@ for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('c').addEvent
 $('c').addEventListener('wheel', e => { userZoom = clamp(userZoom * (e.deltaY < 0 ? 1.12 : 0.89), 0.12, 4); e.preventDefault(); }, { passive: false });
 
 const keys = new Set();
+for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { untouched = false; }, true);
 window.addEventListener('keydown', e => {
   if(e.key==='Escape' && document.body.classList.contains('focus')) {focusMode(false);return}
   if(e.key==='Escape' && document.body.classList.contains('tools')) {showTools(false);return}
@@ -719,7 +760,7 @@ function buildMenu() {
   const showKeep = () => { keep.classList.toggle('on', cfg.keep); keep.setAttribute('aria-pressed', cfg.keep); };
   keep.onclick = () => { cfg.keep = !cfg.keep; if (!cfg.keep) clearWorld(); showKeep(); save(); };
   showKeep();
-  chips('mLesson', [['takeoff', 'Lesson 1', 'Takeoff'], ['landing', 'Lesson 2', 'Landing']], () => cfg.lesson, v => cfg.lesson = v);
+  chips('mLesson', [['first', 'First flight', 'Land with help'], ['takeoff', 'Lesson 1', 'Takeoff'], ['landing', 'Lesson 2', 'Landing']], () => cfg.lesson, v => cfg.lesson = v);
   chips('mAirport', [['ALFA', 'ALFA', '2,800 m'], ['BRAVO', 'BRAVO', '2,400 m · 18 km on']], () => cfg.sb.airport, v => cfg.sb.airport = v);
   const sliders = (box, list, obj) => {
     const el = $(box); el.replaceChildren();
@@ -912,20 +953,20 @@ function showResult() {
   const st = ac.stats, lost = Math.round((1 - ac.mainMass / ac.totalMass) * 100);
   document.body.classList.add('report');
   $('trail').hidden = ac.ditched;
-  $('resTitle').textContent = ac.ditched ? (ac.waterEntry?.hard ? 'Water impact' : 'Water landing') : ac.exploded ? 'Destroyed' : 'Wreckage';
-  $('resBody').innerHTML = `<span><b>${Math.round(st.impactIas * KT)}</b> kt at impact</span><span><b>${Math.min(999, Math.round(st.maxG))}</b> G estimated peak</span><span><b>${st.breaks}</b> members failed</span><span><b>${lost}%</b> mass separated</span>`;
-  if (ac.ditched && ac.waterEntry) {
-    const water = ac.waterEntry;
-    $('resBody').innerHTML = `<span><b>${Math.round(water.speed* KT)}</b> kt at entry</span>
-      <span><b>${water.sink.toFixed(1)}</b> m/s descent</span>
-      <span><b id="distance">${Math.round(water.travel)}</b> m travelled</span>
-      <span><b>${st.breaks}</b> members failed</span>`;
-  }
-  // the weakest parts, in words, instead of a panel over the view
-  const worst = health(ac).filter(p => p.hp < 60).sort((a, b) => a.hp - b.hp).slice(0, 4);
-  if (worst.length) $('resBody').innerHTML += `<span class="parts">${worst.map(p => `${p.name.toLowerCase()} <b>${p.hp}%</b>`).join(', ')}</span>`;
-  if (mode?.result) $('resBody').innerHTML += `<span class="parts">${mode.title}: ${mode.result.summary}</span>`;
-  $('result').className = 'show bad';
+  $('resTitle').textContent = ac.ditched ? (ac.waterEntry?.hard ? 'Water impact' : 'Water landing') : ac.exploded ? 'Destroyed' : 'What happened';
+  // the reason first, then the few numbers that matter; the black box has the rest
+  const facts = ac.ditched && ac.waterEntry
+    ? [`${Math.round(ac.waterEntry.speed * KT)} kt at entry`, `<span id="distance">${Math.round(ac.waterEntry.travel || 0)}</span> m on the water`, `${st.breaks} parts broken`]
+    : [`${Math.round(st.impactIas * KT)} kt at impact`, `${Math.min(999, Math.round(st.maxG))} g`, `${st.breaks} parts broken`, `${lost}% torn off`];
+  const worst = health(ac).filter(p => p.hp < 60).sort((a, b) => a.hp - b.hp).slice(0, 3);
+  const third = mode?.result?.summary && mode.kind !== 'career' ? mode.result.summary
+    : worst.length && lost < 40 ? 'Worst: ' + worst.map(p => `${p.name.toLowerCase()} ${p.hp}%`).join(', ') : '';
+  $('resBody').innerHTML = `<span class="why">${verdict(ac, box)}</span><span class="facts">${facts.join(' · ')}</span>` + (third ? `<span class="facts">${third}</span>` : '');
+  const s = rewinder.pick(ac.t - ac.deadT), back = s && Math.round(ac.t - ac.deadT - s.t);
+  $('rewind').hidden = !s || s.t < 1;
+  $('rewind').innerHTML = `Try again<i>${back >= 1 ? back + ' s before' : 'from the start'}</i>`;
+  $('again').textContent = 'Restart';
+  $('result').className = 'show bad crash';
 }
 // Drawing, not physics, is what runs slow on phones: when frames take too long for a
 // couple of seconds render fewer pixels; give them back once there is headroom.
@@ -982,6 +1023,7 @@ function frame(now) {
     updateRescue(ac);
     box.sample(ac);
     mode?.update(ac,tick,box);
+    rewinder.sample(ac,mode,box);
     if(++sample%5===0) recorder.capture(ac);
     if(sample===5) $('replay').disabled=false;
   }
@@ -1038,6 +1080,11 @@ function frame(now) {
       $('info').textContent = Math.round(Math.abs(ac.cvx)* KT)+' KT  ·  '+Math.round(ac.waterEntry.travel || 0)+' M ON WATER';
     }
     $('bSlow').classList.toggle('auto', cineT > 0 && !slow);
+    // once everything has come to rest, say what happened, unless the player is busy looking
+    if (document.body.dataset.phase === 'crash') {
+      if (!crashAt) { crashAt = now; untouched = true; }
+      else if (untouched && !resultShown && now - crashAt > 5000) { untouched = false; showResult(); }
+    }
   }
 }
 
@@ -1045,5 +1092,8 @@ applyCfg(); reset();
 if (saved.recovered) toast('Settings restored from backup', 'warn', 4500);
 requestAnimationFrame(t => { last = t; frame(t); });
 window.__game = { warning, aftermath, career, get alarm() { return alarm; }, get recorder() { return recorder; }, get replay() { return replay; }, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
+// Keep a copy of the game on the device, so it opens without a connection (see sw.js).
+if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol))
+  addEventListener('load', () => setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 1500));
 // Background tab: no frames are drawn, so silence the engines and fire until it is back.
 document.addEventListener('visibilitychange', () => {last=performance.now();sound.hide(document.hidden)});

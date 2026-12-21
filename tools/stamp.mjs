@@ -23,7 +23,19 @@ export function stamped() {
   return html;
 }
 
+// The offline copy: every file the game loads, by the exact address the page asks for. The
+// cache is named after the contents, so any change makes a new one and drops the old.
+export function worker(html = stamped()) {
+  const map = JSON.parse(html.match(/id="versions">\n([\s\S]*?)\n<\/script>/)[1]).imports;
+  const files = ['./', ...Object.values(map).filter(f => !f.includes('/main.js')),
+    ...[...html.matchAll(/(?:src|href)="((?:js\/main\.js|cockpit\.css|deck\.css)[^"]*)"/g)].map(m => './' + m[1]),
+    './fonts/panel.ttf', './icon.svg', './manifest.webmanifest'];
+  const id = createHash('sha1').update(html + tag('fonts/panel.ttf') + tag('icon.svg') + tag('manifest.webmanifest')).digest('hex').slice(0, 10);
+  return readFileSync(join(root, 'tools/sw.template.js'), 'utf8').replace("'__ID__'", `'flightio-${id}'`).replace('[/*FILES*/]', JSON.stringify(files, null, 1));
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   writeFileSync(join(root, 'index.html'), stamped());
-  console.log('index.html stamped');
+  writeFileSync(join(root, 'sw.js'), worker());
+  console.log('index.html and sw.js stamped');
 }

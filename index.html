@@ -55,24 +55,25 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
 <link rel="stylesheet" href="cockpit.css?v=9b6bde58">
-<link rel="stylesheet" href="deck.css?v=d5bcc9ea">
+<link rel="stylesheet" href="deck.css?v=598ab360">
 <script type="importmap" id="versions">
 {
  "imports": {
   "./js/acdraw.js": "./js/acdraw.js?v=ed6d2603",
   "./js/aftermath.js": "./js/aftermath.js?v=52bef662",
-  "./js/aircraft.js": "./js/aircraft.js?v=47b78178",
+  "./js/aircraft.js": "./js/aircraft.js?v=fca7dece",
   "./js/airlift.js": "./js/airlift.js?v=9c38b8ef",
   "./js/alarms.js": "./js/alarms.js?v=3b40c920",
   "./js/audio.js": "./js/audio.js?v=cba8c759",
-  "./js/blackbox.js": "./js/blackbox.js?v=7c6b2e46",
+  "./js/blackbox.js": "./js/blackbox.js?v=d3a160b2",
   "./js/cabin.js": "./js/cabin.js?v=5ebbe90c",
   "./js/career.js": "./js/career.js?v=2089d4de",
   "./js/dolls.js": "./js/dolls.js?v=bf34bfbe",
   "./js/events.js": "./js/events.js?v=9ce83111",
+  "./js/first.js": "./js/first.js?v=56685b8d",
   "./js/foley.js": "./js/foley.js?v=c2bdaa6a",
   "./js/fx.js": "./js/fx.js?v=e214f451",
-  "./js/main.js": "./js/main.js?v=9df637f9",
+  "./js/main.js": "./js/main.js?v=6fd7919d",
   "./js/modes.js": "./js/modes.js?v=f433871a",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=d0c3c48c",
@@ -80,11 +81,13 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   "./js/physics.js": "./js/physics.js?v=99957a7c",
   "./js/recorder.js": "./js/recorder.js?v=810a2d08",
   "./js/render.js": "./js/render.js?v=9004e6d1",
+  "./js/rewind.js": "./js/rewind.js?v=01a8eeda",
   "./js/routes.js": "./js/routes.js?v=a8c9a3c7",
   "./js/save.js": "./js/save.js?v=68f38537",
   "./js/scenery.js": "./js/scenery.js?v=7b793250",
   "./js/structures.js": "./js/structures.js?v=0a7f19bd",
   "./js/util.js": "./js/util.js?v=4d777d61",
+  "./js/verdict.js": "./js/verdict.js?v=525b3a0c",
   "./js/world.js": "./js/world.js?v=b57f7c47"
  }
 }
@@ -105,7 +108,7 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   <div id="resTitle"></div><div id="inspect">Drag to inspect · Pinch to zoom</div>
   <div id="resBody"></div>
   <canvas hidden id="trail" aria-label="Wreckage positions. Select a location to inspect. Amber marks the first contact."></canvas>
-  <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="retry" hidden>Fly again</button><button class="btn ghost" id="bbOpen">Black box</button><button class="btn ghost" id="backDeck">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
+  <div class="row"><button class="btn" id="rewind">Try again</button><button class="btn ghost" id="watch">Watch it</button><button class="btn" id="again">Fly again</button><button class="btn ghost" id="retry" hidden>Fly again</button><button class="btn ghost" id="bbOpen">Black box</button><button class="btn ghost" id="backDeck" aria-label="Back to the cockpit">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
 </div>
 <div id="transport" hidden>
 <div class="tape"><span>● REPLAY</span><output id="stamp"></output><span id="recordInfo"></span></div>
@@ -128,6 +131,7 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 </nav>
 <div id="deck"><div id="pn">
 <div class="top">
+<button id="bSkip" aria-label="Skip the first flight">Skip</button>
 <button id="bView" aria-label="View tools" aria-expanded="false" aria-controls="views"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
 <button id="warn" disabled></button>
 <button id="bMenu" aria-haspopup="dialog" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -176,13 +180,17 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
     <h2>Failures</h2><div class="grid" id="mFail"></div>
     </div><div class="page" hidden id="guide">
     <h2>Modes</h2>
-    <p class="help"><b>Flight School</b> walks you through a takeoff, then a landing, one step at a time. <b>Career</b> is ten jobs with set aircraft, loads and weather; softer landings on the right runway earn up to three stars, and there is no clock. <b>Precision landing</b> scores how close to the yellow AIM marker you touch down, how softly, and whether you stop on the runway. <b>Emergency landing</b> fails something at random on the way in. Best scores are kept for each aircraft.</p>
+    <p class="help"><b>First flight</b>, under Flight School, puts you in the air and tells you what to do until you have landed. <b>Flight School</b> walks you through a takeoff, then a landing, one step at a time. <b>Career</b> is ten jobs with set aircraft, loads and weather; softer landings on the right runway earn up to three stars, and there is no clock. <b>Precision landing</b> scores how close to the yellow AIM marker you touch down, how softly, and whether you stop on the runway. <b>Emergency landing</b> fails something at random on the way in. Best scores are kept for each aircraft.</p>
     <h2>Black box and damage</h2>
     <p class="help">After any flight, tap <b>Black box</b> to see airspeed, height, vertical speed, load, engine, fuel and structural stress over time, with touchdowns, failures and first contact marked. Drag across the charts to read values. After a crash, tap <b>Damage</b> to colour the aircraft by health: green, amber, red.</p>
     <h2>A world that remembers</h2>
     <p class="help">In Free flight, broken buildings, scorch marks, loose pieces and wrecks stay for your next flight. Wrecks off the runway are solid. Crews tow the hull clear of a runway, but loose pieces can burst a tyre. Tap <b>Repair the world</b> to clear it all, or turn <b>Keep damage</b> off.</p>
     <h2>Warning sounds</h2>
     <p class="help">A steady horn is a stall. Two rising whoops mean pull up. A fast clacker is overspeed, a bell is fire, and a slow low horn means the gear is still up. Anything else is one soft chime. Set the level under Sound mix.</p>
+    <h2>After a crash</h2>
+    <p class="help">The report says what went wrong. <b>Try again</b> puts you back in the same flight, ten seconds before the crash; <b>Watch it</b> opens the replay. After going back, a challenge score is not saved as your best, and a career job earns two stars at most.</p>
+    <h2>Without internet</h2>
+    <p class="help">After one visit online, the game opens without a connection. Add it to your home screen to use it like an app.</p>
     <h2>Custom start</h2>
     <p class="help">Choose <b>Custom</b> under Start to set the airport, distance, altitude, speed, fuel, payload and gravity. Set altitude to 0 to start on the runway.</p>
     <h2>Inside the cabin</h2>
@@ -195,6 +203,6 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=9df637f9"></script>
+<script type="module" src="js/main.js?v=6fd7919d"></script>
 </body>
 </html>

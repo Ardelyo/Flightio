@@ -65,6 +65,7 @@ export class BlackBox {
       n1: 100 * a.engines.reduce((s, e) => s + (e.alive ? e.n : 0), 0) / a.engines.length,
       fuel: 100 * a.fuel / fuelMax,
       stress: 100 * stress(a),
+      pitch: a.pitch * 180 / Math.PI, gear: a.gearPos, stall: a.stall, air: a.airborne, // for verdict.js
     });
     if (this.rows.length > MAX) this.rows.splice(0, this.rows.length - MAX);
   }

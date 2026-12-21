@@ -219,3 +219,29 @@ body.replaying #result.show{display:none}
 #resBody .say{grid-column:1/-1}
 #result [hidden]{display:none}
 #transport :is(#prev,#next){flex:0 0 50px}
+
+/* first flight: one way out, in place of the view tools */
+#pn #bSkip{display:none;font-size:14px;padding:0;min-width:48px}
+.first #pn #bSkip{display:flex}.first #pn #bView{display:none}
+body.first[data-phase=crash] #pn #bSkip{display:none}
+
+/* crash report: the reason, the numbers, then two ways on */
+#result:not(.crash) :is(#rewind,#watch){display:none}
+#result.crash #resMenu{display:none}
+#result.crash #inspect{display:none}
+#result.crash #resBody{display:flex;flex-direction:column;flex-wrap:nowrap;justify-content:flex-start;gap:5px}
+#resBody .why{font-size:16px;line-height:1.25;color:var(--ink)}
+#resBody .facts{font-size:13px;line-height:1.2}
+#result.crash #resTitle{padding-right:48px}
+#result.crash #backDeck{position:absolute;right:4px;top:4px;width:44px;min-width:44px;flex:none;border:0;background:none;font-size:0}
+#result.crash #backDeck:before{content:"✕";font-size:18px}
+#result #rewind{flex:1.5;flex-direction:column;line-height:1.1}
+#rewind i{display:block;font-style:normal;font-size:12px;letter-spacing:.02em;text-transform:none}
+#result.crash #again{background:none;color:var(--ink);border:1px solid #4d5256}
+@media(orientation:landscape){
+  .first #pn #bSkip{grid-area:view}
+  #resBody .why{font-size:15px}
+}
+#result{transition:none}
+.report:not(.replaying) #pn{visibility:hidden}
+#result.crash #rewind[hidden]~#again{background:var(--ink);color:#15181a}
