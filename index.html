@@ -64,21 +64,25 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <script type="importmap" id="versions">
 {
  "imports": {
-  "./js/acdraw.js": "./js/acdraw.js?v=bad53236",
-  "./js/aircraft.js": "./js/aircraft.js?v=3faa2967",
+  "./js/acdraw.js": "./js/acdraw.js?v=7a76d463",
+  "./js/aircraft.js": "./js/aircraft.js?v=848c5a77",
   "./js/airlift.js": "./js/airlift.js?v=9c38b8ef",
-  "./js/audio.js": "./js/audio.js?v=c5d3c4bb",
-  "./js/cabin.js": "./js/cabin.js?v=084ca476",
-  "./js/dolls.js": "./js/dolls.js?v=ddf07c6d",
-  "./js/fx.js": "./js/fx.js?v=f81ff5c7",
-  "./js/main.js": "./js/main.js?v=bc61518e",
+  "./js/audio.js": "./js/audio.js?v=f7470286",
+  "./js/cabin.js": "./js/cabin.js?v=dd00afe6",
+  "./js/dolls.js": "./js/dolls.js?v=bf34bfbe",
+  "./js/events.js": "./js/events.js?v=9ce83111",
+  "./js/foley.js": "./js/foley.js?v=c2bdaa6a",
+  "./js/fx.js": "./js/fx.js?v=f1e602f1",
+  "./js/main.js": "./js/main.js?v=26721940",
+  "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=d0c3c48c",
   "./js/people.js": "./js/people.js?v=1c936b1d",
-  "./js/physics.js": "./js/physics.js?v=929be1e5",
-  "./js/recorder.js": "./js/recorder.js?v=ac8e72d9",
-  "./js/render.js": "./js/render.js?v=f133d060",
+  "./js/physics.js": "./js/physics.js?v=cc2be2ce",
+  "./js/recorder.js": "./js/recorder.js?v=6802df5d",
+  "./js/render.js": "./js/render.js?v=b2afa38c",
+  "./js/scenery.js": "./js/scenery.js?v=f28d9fd0",
   "./js/util.js": "./js/util.js?v=1e621af8",
-  "./js/world.js": "./js/world.js?v=a9593d27"
+  "./js/world.js": "./js/world.js?v=58e400f3"
  }
 }
 </script>
@@ -97,7 +101,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <div id="response" hidden role="status"></div>
 <nav id="views" aria-label="View controls">
 <label><svg viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4z"/></svg>
-<select id="camera" aria-label="Camera"><option value="follow">Follow</option><option value="wide">Wide</option><option value="cabin">Cabin</option><option value="nose">Cockpit</option><option value="wing">Wing</option><option value="tail">Tail</option><option value="fixed">Fixed</option><option value="free">Free</option><option value="rescue">Rescue</option></select></label>
+<select id="camera" aria-label="Camera"><option value="follow">Follow</option><option value="wide">Wide</option><option value="cabin">Cabin</option><option value="nose">Cockpit</option><option value="wing">Wing</option><option value="tail">Tail</option><option value="cinema">Cinematic</option><option value="runway">Runway</option><option value="fixed">Fixed</option><option value="free">Free</option><option value="rescue">Rescue</option></select></label>
 <button id="xray" aria-pressed="false">X-RAY</button>
 <button id="replay" disabled>↶ REPLAY</button>
 </nav>
@@ -114,7 +118,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 </div>
 <div id="transport" hidden>
 <div class="tape"><span>● REPLAY</span><output id="stamp"></output><span id="recordInfo"></span></div>
-<input id="seek" type="range" min="0" step=".05" value="0" aria-label="Replay time">
+<datalist id="cues"></datalist><input list="cues" id="seek" type="range" min="0" step=".05" value="0" aria-label="Replay time">
 <div class="controls"><button id="playback">PAUSE</button><button id="speed">½×</button><button id="jump">IMPACT</button><button id="live">BACK TO LIVE</button></div>
 </div>
 <div id="deck"><div id="pn">
@@ -145,12 +149,15 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
     <h2>Aircraft</h2><div class="grid" id="mPlane"></div>
     <h2>Start</h2><div class="grid" id="mStart"></div>
     </div><div class="page" hidden id="weather">
-    <h2>Time of day</h2><div class="grid three" id="mTime"></div>
+    <h2>Time of day</h2><div class="grid" id="mTime"></div>
+    <h2>Conditions</h2><div class="grid" id="mWeather"></div>
     <h2>Weather</h2>
     <label class="sl">Wind<input type="range" id="mWind" min="-15" max="15" step="1"><output id="mWindV"></output></label>
     <label class="sl">Turbulence<input type="range" id="mGust" min="0" max="1" step="0.05"><output id="mGustV"></output></label>
     </div><div class="page" hidden id="options">
+    <h2>Graphics</h2><div class="grid three" id="mQuality"></div>
     <h2>Options</h2><div id="mToggles"></div>
+    <h2>Sound mix</h2><div id="mMix"></div>
     </div><div class="page" hidden id="failures">
     <h2>Failures</h2><div class="grid" id="mFail"></div>
     </div><div class="page" hidden id="guide">
@@ -164,6 +171,6 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=bc61518e"></script>
+<script type="module" src="js/main.js?v=26721940"></script>
 </body>
 </html>

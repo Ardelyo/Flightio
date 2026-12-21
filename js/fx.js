@@ -8,16 +8,16 @@ export class FX {
   constructor(world) {
     this.world = world; this.sim = null; this.audio = null;
     this.enabled = true;
-    this.maxP = 800;
+    this.maxP = 3000; this.maxDebris=350;
     this.clear();
   }
   clear() {
-    this.foam = []; this.p = []; this.debris = []; this.decals = []; this.gfires = []; this.smolders = []; this.falls = []; this.rings = [];
-    this.shakeAmt = 0; this.flashAmt = 0; this.sparkN = 0; this.fireLevel = 0; this.scrapeLvl = 0; this.snapT = 0;
+    this.replaceIndex=0; this.events=[]; this.foam = []; this.p = []; this.debris = []; this.decals = []; this.gfires = []; this.smolders = []; this.falls = []; this.rings = [];
+    this.shakeAmt = 0; this.flashAmt = 0; this.sparkN = 0; this.fireLevel = 0; this.scrapeLvl = 0; this.clatterAt=0;
   }
   add(o) {
     if (!this.enabled) return;
-    if (this.p.length >= this.maxP) this.p[Math.random() * this.maxP | 0] = o; else this.p.push(o);
+    if (this.p.length >= this.maxP) this.p[(this.replaceIndex++)%this.maxP] = o; else this.p.push(o);
   }
   smoke(x, y, vx, vy, size, life, shade = 0, a = 0.6) { this.add({ k: 0, x, y, vx, vy, size, life, max: life, grow: size * 0.52, a, c: shade }); }
   fire(x, y, vx, vy, size, life) { this.add({ k: 1, x, y, vx, vy, size, life, max: life, grow: -size * 0.5, a: 1, c: 0 }); }
@@ -44,15 +44,13 @@ export class FX {
     const n = Math.min(26, 4 + sp * 0.5 | 0);
     for (let i = 0; i < n; i++) this.add({ k: 5, x: x + rnd(-1, 1), y: 0.1, vx: vx * 0.25 + rnd(-6, 6), vy: rnd(2, 4 + sp * 0.35), size: rnd(0.1, 0.35), life: 3, max: 3, grow: 0, a: 0.9, c: 0 });
     this.smoke(x, 0.5, vx * 0.1, 2 + sp * 0.05, 1 + sp * 0.06, 1.4, 1, 0.5);
-    this.audio?.splash(Math.min(1, sp / 50));
+
   }
   shake(a) { if(this.enabled) this.shakeAmt = Math.min(1.5, Math.max(this.shakeAmt, a)); }
   flash(a) { if(this.enabled) this.flashAmt = Math.min(0.23, Math.max(this.flashAmt, a)); }
-  snap(x, y, vol) { if (this.snapT <= 0) { this.snapT = 0.04; this.audio?.crack(vol); } this.shake(vol * 0.35); }
+  snap(x, y, vol) { this.shake(vol * 0.35); }
   // impacts arrive by the dozen in one tick: play the loudest once per window
-  thud(v) { if (this.thudT > 0 && v <= this.thudV) return; this.thudT = 0.06; this.thudV = v; this.audio?.thud(v); }
   scrape(k) { this.scrapeLvl = Math.max(this.scrapeLvl, k); }
-  chirp(k) { if (this.chirpT > 0) return; this.chirpT = 0.08; this.audio?.chirp(k); }
 
   panel(pts, vx, vy, col, win, skin) {
     let cx = 0, cy = 0;
@@ -102,11 +100,13 @@ export class FX {
   }
   trim() {
     const d = this.debris;
-    if (d.length > 280) {
-      let k = 0;
-      for (let i = 0; i < d.length && d.length - k > 240; i++) if (d[i].rest && d[i].kind === 1) { d[i] = null; k++; }
-      this.debris = d.filter(Boolean);
-      if (this.debris.length > 280) this.debris.splice(0, this.debris.length - 280);
+    // Discard sleeping shavings before moving ones. Never evict a
+    // recognizable panel, seat or suitcase for another cosmetic shard.
+    while(d.length>this.maxDebris) {
+      let i=d.findIndex(p=>p.kind===1 && p.rest);
+      if(i<0) i=d.findIndex(p=>p.kind===1);
+      if(i<0) break;
+      d.splice(i,1);
     }
   }
   decal(x, w, kind, a) {
@@ -127,7 +127,15 @@ export class FX {
     l.push({ x, w, kind, a: Math.min(0.9, a) });
     if (l.length > 500) l.splice(0, 60);
   }
-  groundFire(x, life, size) { this.gfires.push({ x, t: 0, life, size }); this.decal(x, 6 + size * 8, 'scorch', 0.8); }
+  groundFire(x, life, size) {
+    if(this.world.height(x)<0) return;
+    const existing=this.gfires.find(f=>Math.abs(f.x-x)<3.5);
+    if(existing){
+      existing.size=Math.min(1.45,Math.hypot(existing.size,size));
+      existing.life=Math.max(existing.life,life+existing.t);
+      return;
+    }
+    this.gfires.push({ x, t: 0, life, size }); this.decal(x, 6 + size * 8, 'scorch', 0.8); }
   smolder(n, life) { if (this.smolders.length < 30) this.smolders.push({ n, t: 0, life }); }
 
   explosion(x, y, pw, vx = 0, vy = 0) {
@@ -147,7 +155,7 @@ export class FX {
     this.frag(x, y, vx * 0.6, vy * 0.6, 8 * pw | 0, '#30333a', 22 * pw);
     if (this.enabled) this.rings.push({ x, y, r: 1, v: 110, a: 0.7 });
     this.flash(0.35 + 0.3 * pw); this.shake(0.6 + 0.5 * pw);
-    this.audio?.boom(Math.min(1, 0.4 + pw * 0.4));
+
     const R = 13 * pw + 4;
     if (this.sim) for (const n of this.sim.nodes) {
       const dx = n.x - x, dy = n.y - y, d = Math.hypot(dx, dy);
@@ -164,21 +172,20 @@ export class FX {
 
   obstHit(o, n, sp) {
     const tree = o.kind === 'tree' || o.kind === 'pine';
-    if (tree) { this.frag(n.x, n.y, n.vx * 0.3, n.vy * 0.3 + 2, 2, Math.random() < 0.6 ? '#2f6b34' : '#5b4226', 6); this.audio?.crack(0.4); }
-    else { for (let i = 0; i < 4; i++) this.spark(n.x, n.y, n.vx * 0.4 + rnd(-5, 5), rnd(0, 8), rnd(0.2, 0.6)); this.thud(0.4); }
+    if (tree) { this.frag(n.x, n.y, n.vx * 0.3, n.vy * 0.3 + 2, 2, Math.random() < 0.6 ? '#2f6b34' : '#5b4226', 6);  }
+    else { for (let i = 0; i < 4; i++) this.spark(n.x, n.y, n.vx * 0.4 + rnd(-5, 5), rnd(0, 8), rnd(0.2, 0.6)); }
     this.shake(Math.min(0.6, sp / 80));
   }
   obstFall(o, n) {
     o.fallDir = n.vx >= 0 ? 1 : -1; o.fallV = 0.6 + Math.abs(n.vx) * 0.02;
     this.falls.push(o);
-    this.audio?.crack(0.9);
+
   }
 
   update(dt, wind) {
     const W = this.world, p = this.p;
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.2);
     this.flashAmt = Math.max(0, this.flashAmt - dt * 1.8);
-    this.snapT -= dt; this.thudT = (this.thudT || 0) - dt; this.chirpT = (this.chirpT || 0) - dt; if (this.thudT <= 0) this.thudV = 0;
     this.audio?.setScrape(this.scrapeLvl); this.scrapeLvl = Math.max(0, this.scrapeLvl - dt * 5);
     this.sparkN = 0;
     for (let i = p.length - 1; i >= 0; i--) {
@@ -187,8 +194,11 @@ export class FX {
       q.life -= dt;
       if (q.life <= 0) { p[i] = p[p.length - 1]; p.pop(); continue; }
       const k = q.k;
-      if (k === 0) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.2); q.vy += (3.8 + wind.y - q.vy) * Math.min(1, dt * 0.9); q.size += q.grow * dt; }
-      else if (k === 1) { q.vx -= q.vx * Math.min(1, dt * 2.5); q.vy += (5 - q.vy) * Math.min(1, dt * 2.5); q.size = Math.max(0.1, q.size + q.grow * dt); }
+      if (k === 0) {
+        const local=W.windAt(q.x,q.y,this.air ??= {});
+        const eddy=Math.sin(q.x*.39+q.y*.46-W.time*1.8+q.max);
+        q.vx += (local.x+eddy*1.8 - q.vx) * Math.min(1, dt * 1.2); q.vy += (3.8 + local.y + eddy*.9 - q.vy) * Math.min(1, dt * 0.9); q.size += q.grow * dt; }
+      else if (k === 1) { q.vx += (wind.x-q.vx) * Math.min(1, dt * 2.5); q.vy += (5 - q.vy) * Math.min(1, dt * 2.5); q.size = Math.max(0.1, q.size + q.grow * dt); }
       else if (k === 6) { q.vx += (wind.x + 1.2 * Math.sin(q.life * 3 + q.a) - q.vx) * Math.min(1, dt * 2); q.vy += (-.7 + .5 * Math.cos(q.life * 2.3 + q.a) - q.vy) * Math.min(1, dt * 2); if (q.y < W.height(q.x) + .03) { q.vx = q.vy = 0; q.y = Math.max(W.height(q.x), 0) + .03; } }
       else if (k === 4) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.5); q.vy -= q.vy * Math.min(1, dt * 1.5); q.size += q.grow * dt; }
       else {
@@ -200,6 +210,10 @@ export class FX {
         }
       }
       q.x += q.vx * dt; q.y += q.vy * dt;
+      if(k===0 || k===1 || k===4){
+        const floor=Math.max(0,W.height(q.x));
+        if(q.y<floor){q.y=floor;q.vy=Math.max(0,q.vy);}
+      }
     }
     for(let i=this.foam.length-1;i>=0;i--) {
       const f = this.foam[i];
@@ -249,6 +263,13 @@ export class FX {
         if (Math.hypot(d.vx, d.vy) < 2.5) { d.rest = 1; d.a = Math.atan(sl) + (Math.cos(d.a) < 0 ? Math.PI : 0); d.y = gh + support(); d.vx = d.vy = d.va = 0; }
         else { const norm = Math.hypot(1,sl);
           const vn = (d.vy-sl*d.vx)/norm, vt = (d.vx+sl*d.vy)/norm;
+          if(d.kind!==1 && vn< -3 && W.time>this.clatterAt){
+            this.clatterAt=W.time+.085;
+            const e={type:'debris',tick:Math.round(W.time*100),x:d.x,y:d.y,
+              id:-Math.round(W.time*100),vx:d.vx,vy:d.vy,seed:Math.abs(Math.floor(d.x*10)),
+              material:W.surface(d.x).name,severity:Math.min(.55,-vn*d.r*.07)};
+            this.events.push(e);this.audio?.event?.(e);
+          }
           if (d.kind === 3 && vn < -7 && this.enabled) this.burst(d, -vn);
           if(this.enabled && d.kind===0 && vn< -3 && plumeBudget-- > 0){
             const surface=W.surface(d.x).id;
@@ -263,6 +284,8 @@ export class FX {
           d.vy = (bounce+sl*slide)/norm; d.vx = (slide-sl*bounce)/norm; d.va = -d.vx / Math.max(0.3, d.r) * 0.5 + rnd(-3, 3); }
       }
     }
+    // Share the emission budget across long burning trails.
+    const emission=Math.min(1,this.maxP*(this.density??1)/(140*Math.max(1,this.gfires.length)));
     // fires on the ground
     for (let i = this.gfires.length - 1; i >= 0; i--) {
       const g = this.gfires[i];
@@ -270,8 +293,9 @@ export class FX {
       if (g.t > g.life) { this.gfires.splice(i, 1); continue; }
       const k = Math.min(1, (g.life - g.t) / 6), gy = W.height(g.x), wd = 3 + g.size * 5;
       if (gy < 0) { this.gfires.splice(i, 1); continue; }
-      if (Math.random() < dt * 30 * k) this.fire(g.x + rnd(-wd, wd), gy + rnd(0.2, 1), rnd(-1, 1) + wind.x * 0.2, rnd(2, 5), rnd(1, 2.4) * (0.6 + g.size * 0.5), rnd(0.4, 0.9));
-      if (Math.random() < dt * 12 * k) this.smoke(g.x + rnd(-wd, wd), gy + 2, wind.x * 0.5 + rnd(-1, 1), rnd(3, 6), rnd(2, 4) * (0.6 + g.size * 0.4), rnd(4, 8), rnd(0, 0.15), 0.8);
+      if(Math.random()<dt*9*k*emission) this.spark(g.x+rnd(-wd,wd),gy+.4,wind.x+rnd(-3,3),rnd(5,11),rnd(.5,1.4));
+      if (Math.random() < dt * 30 * k * emission) this.fire(g.x + rnd(-wd, wd), gy + rnd(0.2, 1), rnd(-1, 1) + wind.x * 0.2, rnd(2, 5), rnd(1, 2.4) * (0.6 + g.size * 0.5), rnd(0.4, 0.9));
+      if (Math.random() < dt * 12 * k * emission) this.smoke(g.x + rnd(-wd, wd), gy + 2, wind.x * 0.5 + rnd(-1, 1), rnd(3, 6), rnd(2, 4) * (0.6 + g.size * 0.4), rnd(4, 8), rnd(0, 0.15), 0.8);
       // wreckage lying in the fire chars and keeps smoking
       for (const d of this.debris) if (d.kind < 2 && Math.abs(d.x - g.x) < wd && d.y - gy < 3) d.char = Math.min(1, (d.char || 0) + dt * 0.12 * k);
     }

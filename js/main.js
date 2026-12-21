@@ -1,3 +1,5 @@
+import {Motion} from './motion.js';
+let motion;
 import { airlift, spacing } from './airlift.js';
 import { stepRigs } from './occupants.js';
 import { Recorder } from './recorder.js';
@@ -40,10 +42,12 @@ const STARTS = {
   water: S => ({ x: -5100, alt: S.R+3, speed: S.vapp*1.06, gamma: -.045, throttle: 0, flaps: 1 }),
   plunge: S => ({ x: -5100, alt: 26, speed: S.vapp*1.06, gamma: -.55, throttle: 0, flaps: 1 }),
   impact: S => ({ x: 310, alt: 28, speed: S.vapp * 1.48, gamma: -.48, gearDown: true, throttle: .2 }),
+  hillside: S => ({x:9460,alt:34,speed:S.vapp*1.20,gamma:-.19,throttle:.08}),
+  slide: S => ({x:360,alt:34,speed:S.vapp*1.56,gamma:-.28,throttle:.12}),
   high: S => ({ x: 4000, alt: 3800, speed: S.vapp * 2.2, throttle: 0.7 }),
 };
 // Stored settings come from older versions too: keep only values this build understands.
-const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, blood: true, seenMotion: false };
+const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false };
 for (const k of Object.keys(cfg)) {
   const d = DEFAULTS[k], v = cfg[k];
   if (d === undefined) delete cfg[k];
@@ -52,7 +56,10 @@ for (const k of Object.keys(cfg)) {
 for (const k of Object.keys(DEFAULTS)) if (!(k in cfg)) cfg[k] = DEFAULTS[k];
 if (!SPECS[cfg.plane]) cfg.plane = DEFAULTS.plane;
 if (!STARTS[cfg.start] || cfg.start === 'custom') cfg.start = DEFAULTS.start;
-cfg.tod = [0, 1, 2].includes(cfg.tod) ? cfg.tod : 0;
+if(![0,1,2].includes(cfg.quality)) cfg.quality=1;
+if(!['clear','rain','fog','overcast'].includes(cfg.weather)) cfg.weather='clear';
+for(const key of ['engine','ambient','impacts','warnings']) cfg[key]=clamp(cfg[key],0,100);
+cfg.tod = [0, 1, 2, 3].includes(cfg.tod) ? cfg.tod : 0;
 cfg.wind = clamp(cfg.wind, -15, 15); cfg.gust = clamp(cfg.gust, 0, 1);
 let lastStart = cfg.start;
 
@@ -109,7 +116,7 @@ $('xray').onclick=()=>{
 };
 function leaveReplay(){
   if(!replay) return;
-  replay=null;
+  sound.clear(); replay=null;
   document.body.classList.remove('replaying');
   $('transport').hidden=true;
   input.stick=input.keyStick=0;
@@ -129,7 +136,17 @@ $('replay').onclick=()=>{
   $('jump').textContent=impact==null?'NO IMPACT':'IMPACT';
   $('transport').hidden=false;
   document.body.classList.add('replaying');
-  sound.mute(true); keys.clear(); input.stick=input.keyStick=0;
+  sound.start(); sound.clear();sound.mute(!cfg.sound);
+  const cues=$('cues'); cues.replaceChildren();
+  const seen=new Set();
+  for(const f of recorder.frames) for(const e of f.events){
+    if(seen.has(e.type)) continue;
+    seen.add(e.type);
+    const o=document.createElement('option');
+    o.value=Math.max(0,e.tick/100-recorder.frames[0].state.t);
+    o.label=e.type; cues.append(o);
+  }
+  keys.clear(); input.stick=input.keyStick=0;
   selectCamera('follow');
 };
 $('live').onclick=leaveReplay;
@@ -149,8 +166,9 @@ function drawView(a,dt,sdt) {
   const row=middle?.dead ? (a.seats.find(s=>!s.dead && s.n[0].comp===a.mainComp) || middle) : middle;
   const target=({cabin:row?.n[0],nose:a.cockpit,wing:a.wings[0].nodes[2],tail:a.tailN})[mode];
   const rescue=mode==='rescue' && a.rescue;
-  const lock=mode==='fixed'||mode==='free';
-  const zoom=target?2.6:mode==='wide' ? .49 : a.dead ? .82 : 1;
+  const lock=mode==='fixed'||mode==='free'||mode==='runway';
+  cam.stationary=lock;
+  const zoom=mode==='cinema'?(a.dead?Math.max(.36,.86-a.deadT*.14):.8):mode==='runway'?.52:target?2.6:mode==='wide' ? .49 : a.dead ? .82 : 1;
   const z=rescue ? Math.min(R.W/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
   cam.z+=(z-cam.z)*(replay?1:Math.min(1,dt*7));
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
@@ -166,6 +184,14 @@ function drawView(a,dt,sdt) {
     x=rescue.exit+drift+rescue.dir*((a.ditched?5:rescue.staging)+rescue.order.length*spacing(a)+7)/2;
     y=rescue.base+4.7;
   }
+  if(mode==='cinema' && a.dead){
+    const spread=R.W/cam.z;
+    x=a.cx-Math.sign(a.cvx)*Math.min(spread*.23,Math.abs(a.cvx)*.56);
+    y=a.cy+viewH*.21;
+  }
+  if(mode==='runway' && fixed){
+    fixed.y=Math.max(0,a.world.height(fixed.x))+viewH*.38;
+  }
   if(lock && fixed){x=fixed.x;y=fixed.y}
   const ease=replay||target||lock?1:Math.min(1,dt*5);
   cam.x+=(x+panX-cam.x)*ease+(1-ease)*(rescue?0:a.cvx*sdt);
@@ -174,7 +200,7 @@ function drawView(a,dt,sdt) {
   a.people=cfg.people; a.blood=cfg.blood;
   R.world=a.world; R.fx=a.fx;
   // put the live world back even if drawing a replay frame throws
-  try { R.draw(a,cam,{tod:cfg.tod,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx}); }
+  try { R.draw(a,cam,{tod:a.world.tod??cfg.tod,quality:cfg.quality,flash:cfg.flash,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx}); }
   finally { R.world=world; R.fx=fx; }
   const status=$('response');
   status.hidden=!a.dead;
@@ -195,6 +221,8 @@ function drawView(a,dt,sdt) {
   }
 }
 function drawPlayback(dt){
+  const previous=replay.position;
+  if(paused) return;
   if(replay.playing) replay.position=Math.min(recorder.duration,replay.position+dt*replay.rate);
   if(replay.position>=recorder.duration) replay.playing=false;
   const a=recorder.at(replay.position,cfg.vfx);
@@ -204,6 +232,12 @@ function drawPlayback(dt){
   $('recordInfo').textContent=a.stats.breaks+(a.stats.breaks===1?' BREAK':' BREAKS');
   $('info').textContent=Math.round(Math.hypot(a.cvx,a.cvy)* KT)+' KT';
   drawView(a,dt,0);
+  sound.mute(!cfg.sound||!replay.playing);
+  if(replay.playing){
+    sound.frame(a,a.fires.length+a.fx.gfires.length*3,a.t,cam,a.xray);
+    sound.setScrape(a.fx.scrapeLvl);
+    recorder.playEvents(previous,replay.position,e=>sound.event(e,replay.rate));
+  } else sound.clear();
 }
 
 function reset() {
@@ -213,20 +247,24 @@ function reset() {
   sample=0;
   panX = panY = 0; bounds = null;
   document.body.classList.remove('wreck','report');
-  world.reset(); fx.clear();
+  sound.clear(); motion=new Motion();
+  world.reset(); world.tod=cfg.start==='slide'?1:cfg.tod; world.time=0; fx.clear();
+
+  applyCfg();
   world.wind.speed = cfg.wind; world.wind.gust = cfg.gust;
   sim = new Sim(world); fx.sim = sim;
   const S = SPECS[cfg.plane];
   ac = new Aircraft(sim, world, fx, cfg.plane, STARTS[cfg.start](S));
   ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel;
-  decorate(ac); seatCabin(ac); recorder=new Recorder(ac);
+  decorate(ac); seatCabin(ac); recorder=new Recorder(ac,cfg.quality===0);
+  if(['hillside','slide'].includes(cfg.start)) selectCamera('cinema');
   if (cfg.start === 'runway') { ac.ctl.brake = 1; ac.ctl.throttle = 0; }
   cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
   $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
   $('acName').textContent = S.name;
   layout(); cam.z = cam.z0 * userZoom; syncButtons(); setThrottleUI();
-  if(xray || ['impact','plunge','water'].includes(cfg.start)) warnPassengers();
+  if(xray || ['impact','plunge','water','hillside','slide'].includes(cfg.start)) warnPassengers();
   $('toasts').innerHTML = '';
   if (cfg.start === 'final') toast('On final for runway ALFA · follow the white/red lights', 'info', 5000);
 }
@@ -383,9 +421,20 @@ function chips(id, items, get, set) {
 }
 function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
-  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
-  chips('mTime', [[0, 'Day'], [1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => cfg.tod = v);
-  const tg = [['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
+  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['hillside','Hillside','Grass slope · gear up'], ['slide','Dusk slide','Belly landing at ALFA'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
+  chips('mTime', [[0, 'Day'], [3,'Golden hour'],[1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => {cfg.tod=v;world.tod=v});
+  chips('mWeather',[['clear','Clear'],['overcast','Overcast'],['rain','Rain'],['fog','Fog']],()=>cfg.weather,v=>{cfg.weather=v;applyCfg()});
+  chips('mQuality',[[0,'Mobile'],[1,'High'],[2,'Ultra']],()=>cfg.quality,v=>{cfg.quality=v;applyCfg()});
+  const mix=$('mMix');mix.replaceChildren();
+  for(const key of ['engine','ambient','impacts','warnings']){
+    const l=document.createElement('label');l.className='sl';
+    l.innerHTML=key[0].toUpperCase()+key.slice(1)+'<input type="range" min="0" max="100"><output></output>';
+    const input=l.querySelector('input'),out=l.querySelector('output');
+    input.value=cfg[key];out.value=cfg[key]+'%';
+    input.oninput=()=>{cfg[key]=+input.value;out.value=input.value+'%';sound.configure(cfg);save()};
+    mix.append(l);
+  }
+  const tg = [['flash','Impact flashes'],['quiet','Reduced audio peaks'],['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');
@@ -408,6 +457,10 @@ function buildMenu() {
   }
 }
 function applyCfg() {
+  world.weather=cfg.weather;
+  fx.maxP=[800,3000,6000][cfg.quality];fx.maxDebris=[100,350,700][cfg.quality];
+  if(fx.p.length>fx.maxP) fx.p.length=fx.maxP;
+  fx.trim();sound.configure(cfg);
   world.wind.speed = cfg.wind; world.wind.gust = cfg.gust;
   if (ac) { ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel; }
   document.body.classList.toggle('digital',cfg.digital);
@@ -483,13 +536,15 @@ function adapt(raw) {
   slowFor = frameAvg > 0.028 ? slowFor + raw : 0;
   fastFor = frameAvg < 0.0175 ? fastFor + raw : 0;
   const q = R.quality ?? 1;
-  if (slowFor > 2 && q > 0.55) { R.quality = q - 0.15; R.resize(); slowFor = 0; }
+  if (slowFor > .65 && q > 0.55) { R.quality = Math.max(.55,q-.15); R.resize(); slowFor = 0; }
   else if (fastFor > 6 && q < 1) { R.quality = Math.min(1, q + 0.15); R.resize(); fastFor = 0; }
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  const raw = (now - last) / 1000 || 0.016, dt = Math.min(0.05, raw); last = now;
+  if(document.hidden){last=now;return;}
+  const raw = (now - last) / 1000 || 0.016, dt = Math.max(0,Math.min(.15,raw)); last = now;
   adapt(raw);
+  fx.density=R.quality??1;
   if(replay){drawPlayback(dt);return}
   // input
   const ks = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0);
@@ -502,15 +557,16 @@ function frame(now) {
   if (!paused && cfg.cine && cineT > 0) cineT -= dt;
   const target = paused ? 0 : slow ? 0.25 : cineT > 0 ? 0.22 : 1;
   timeScale += (target - timeScale) * Math.min(1, dt * (target < timeScale ? 14 : 2.5));
-  if (paused) timeScale = 0;
-  acc += dt * timeScale;
+  if (paused) {timeScale = 0;acc=0;}
+  acc = Math.min(.2,acc + dt * timeScale);
   // Run controls, component updates and fire propagation on the same clock
   // across 30, 60 and 120 Hz screens. Six structural solves per 10 ms tick.
   const tick = 6 * H;
-  const ticks = Math.min(5, Math.floor(acc / tick));
+  const ticks = Math.min(12, Math.floor(acc / tick));
   const sdt = ticks * tick;
   acc -= sdt;
   for (let i = 0; i < ticks; i++) {
+    if(i===ticks-1) motion.remember(ac);
     for (let j = 0; j < 6; j++) { ac.applyForces(H); sim.step(H); }
     world.time += tick;
     const wasDead=ac.dead;
@@ -542,7 +598,7 @@ function frame(now) {
       if (landedT > 1.2) { resultShown = true; $('resTitle').textContent = 'Landed'; $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * FPM)}</b> fpm touchdown</span><span><b>${ac.stats.maxG.toFixed(1)}</b> G estimated peak</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
     }
   }
-  drawView(ac,dt,sdt);
+  motion.render(ac,paused?1:acc/tick,()=>drawView(ac,dt,sdt));
   const agl=ac.cy-Math.max(0,world.height(ac.cx));
   if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
   else R.pfd(pctx, pfd._w, pfd._h, ac);
@@ -553,7 +609,7 @@ function frame(now) {
     }
     bounds = R.wreckMap(cv.getContext('2d'),cv.width,cv.height,ac,cam);
   }
-  sound.frame(ac, fx.fireLevel + fx.gfires.length * 3, now / 1000);
+  sound.frame(ac, fx.fireLevel + fx.gfires.length * 3, ac.t,cam,ac.xray);
   hudT -= dt;
   if (hudT <= 0) {
     hudT = 0.15; syncButtons();
@@ -574,4 +630,4 @@ applyCfg(); reset();
 requestAnimationFrame(t => { last = t; frame(t); });
 window.__game = { input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
 // Background tab: no frames are drawn, so silence the engines and fire until it is back.
-document.addEventListener('visibilitychange', () => sound.hide(document.hidden));
+document.addEventListener('visibilitychange', () => {last=performance.now();sound.hide(document.hidden)});

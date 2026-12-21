@@ -102,6 +102,14 @@ export function decorate(ac) {
         if (c.row === 1 && c.sub === 'cabin' && Math.abs(xm - S.wing.x0 + 1.2) < .6) P.push(['r', .55, .22, .34, .012, 'rgba(0,0,0,.3)'], ['r', .55, .78, .34, .012, 'rgba(0,0,0,.3)'], ['r', .55, .22, .012, .57, 'rgba(0,0,0,.3)'], ['r', .88, .22, .012, .57, 'rgba(0,0,0,.3)'], ['r', .6, .7, .24, .05, '#e05a3a']);
       } else if (c.row === S.rows - 2 && Math.abs(xm - (S.canopy[0] - 1.2)) < S.ds * .5) c.ext.push(['p', [[.45, .99], [.55, .99], [.35, 1.5], [.31, 1.5]], '#30363c']);
       for(let i=1;i<9;i++) P.push(['c',.034,i/9,.009,.006,'rgba(22,39,57,.24)']);
+      // Counter-sunk fasteners and a narrow reflected sky band remain
+      // on the original panel when the solver sheds it.
+      if(c.n.length===4){
+        for(let i=1;i<10;i++) P.push(['stud',.034,i*.1]);
+        if(c.row===1) P.push(['r',0,.89,1,.028,'#fff7d48c']);
+        if(c.sub==='hold' && c.n[0].id%3===0)
+          P.push(['r',.37,.36,.28,.16,'#0b233a47'],['r',.42,.42,.18,.025,'#cde1e8ad']);
+      }
       if(c.sub === 'cabin') P.push(['r',0,.81,1,.028,'#ffffff99']);
     } else if (c.kind === 'nose' || c.kind === 'tailcone') {
       lay.fus.push(c);
@@ -171,6 +179,12 @@ function prims(ctx, list) {
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
     switch (p[0]) {
+      case 'stud':
+        if(detailZ>=18){
+          ctx.fillStyle='#11263668';ctx.fillRect(p[1],p[2],.023,.014);
+          ctx.fillStyle='#f7fdff9c';ctx.fillRect(p[1],p[2]+.01,.023,.007);
+        }
+        break;
       case 'r': ctx.fillStyle = p[5]; ctx.fillRect(p[1], p[2], p[3], p[4]); break;
       case 'q': ctx.fillStyle = p[7]; ctx.beginPath(); ctx.moveTo(p[1], p[3]); ctx.lineTo(p[2], p[4]); ctx.lineTo(p[2], p[6]); ctx.lineTo(p[1], p[5]); ctx.fill(); break;
       case 'w': {
@@ -289,6 +303,20 @@ function drawCell(ctx, V, c, people) {
   g.addColorStop(0, c.col); g.addColorStop(1, c.colT);
   ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = g; ctx.lineWidth = 0.8; ctx.stroke();
   tf(ctx, V, c); prims(ctx, c.prims);
+  if(q && c.crumple>.012 && detailZ>5){
+    ctx.save();ctx.beginPath();ctx.rect(0,0,1,1);ctx.clip();
+    ctx.globalAlpha=Math.min(.85,c.crumple*4);
+    for(let i=0;i<4;i++){
+      const x=.11+i*.23,h=hsh(c.n[0].id+i)*.4+.28;
+      const fold=ctx.createLinearGradient(x-.08,0,x+.09,0);
+      fold.addColorStop(0,'#26344400');fold.addColorStop(.47,'#142233a6');
+      fold.addColorStop(.51,'#f4fdffe3');fold.addColorStop(1,'#bdcfde00');
+      ctx.fillStyle=fold;ctx.beginPath();ctx.moveTo(x-.09,0);
+      ctx.lineTo(x-.03,h);ctx.lineTo(x+.04,1);ctx.lineTo(x+.12,h*.68);
+      ctx.lineTo(x+.07,0);ctx.fill();
+    }
+    ctx.restore();
+  }
   if (c.crumple > 0.02) { ctx.globalAlpha = Math.min(1, c.crumple * 5); prims(ctx, c.creases); ctx.globalAlpha = 1; }
   if (c.soot > 0.02) { base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = `rgba(16,14,12,${c.soot * 0.82})`; ctx.fill(); }
   // heat-blistered paint and sooty streaks once a burning cell has charred
@@ -434,8 +462,8 @@ function drawGear(ctx, V, ac) {
       ctx.lineCap = 'round';
     });
     for (const off of g.main ? [[wr * 0.5, wr * 0.22, 0.6], [0, 0, 1]] : [[0, 0, 1]]) {
-      const cx = x + off[0] * V.z, cy = y - off[1] * V.z, r = wr * V.z;
-      ctx.fillStyle = off[2] < 1 ? '#0d0e10' : '#191b1f'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
+      const cx=x+off[0]*V.z,cy=y-off[1]*V.z,r=wn.r*V.z;
+      ctx.fillStyle = off[2] < 1 ? '#0d0e10' : '#191b1f'; ctx.beginPath(); ctx.ellipse(cx,cy,r*(wn.flat?1.18:1),r*(wn.contact?1-(wn.compression||0):1),0,0,6.2832); ctx.fill();
       ctx.fillStyle = off[2] < 1 ? '#4d535a' : '#8c939b'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.48, 0, 6.2832); ctx.fill();
       if (r > 4) {
         ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = r * 0.12; ctx.beginPath(); ctx.arc(cx, cy, r * 0.8, 3.6, 5.4); ctx.stroke();
@@ -491,7 +519,7 @@ export function drawAircraft(ctx, V, ac) {
     // Torn members: each surviving end keeps a short, bent, ragged stub that
     // follows how its joint has rotated. Wire looms hang from torn frames.
     for (const bm of ac.sim.beams) {
-      if (!bm.broken || bm.tag !== 'fus' || bm.role === 'diag') continue;
+      if (!bm.broken || !['fus','wing','eng','pylon','stab','fin','gear'].includes(bm.tag) || bm.role === 'diag') continue;
       for (const n of [bm.a, bm.b]) {
         const link = n.links.find(l => !l.broken && l.role !== 'diag');
         if (!link) continue;
@@ -512,10 +540,10 @@ export function drawAircraft(ctx, V, ac) {
         ctx.quadraticCurveTo(x + len * .6 * c0 - px * w * .45, y - len * .6 * s0 - py * w * .45, x - px * w * .5, y - py * w * .5);
         ctx.fill();
         ctx.strokeStyle = '#d6dde1'; ctx.lineWidth = Math.max(.5, .02 * zz); ctx.beginPath(); ctx.moveTo(x + px * w * .3, y + py * w * .3); ctx.quadraticCurveTo(x + len * .6 * c0 + px * w * .3, y - len * .6 * s0 + py * w * .3, ex, ey); ctx.stroke();
-        if (bm.role === 'frame' && n.id % 3 === 0 && len > 4) {
+        if ((bm.tag==='pylon'||bm.tag==='gear'||bm.role === 'frame' && n.id % 3 === 0) && len > 4) {
           // a loom of wires sagging under its own weight from the torn frame
           for (const [col, k] of [['#c9863f', 0], ['#5f8fa8', 1], ['#c23b2e', 2]]) {
-            const dx = len * (.9 + .2 * k) * c0, hang = len * (.5 + .25 * k);
+            const dx = len * (.9 + .2 * k) * c0, hang = len * (.65 + .25 * k + .1*Math.sin(ac.t*3+n.id));
             ctx.strokeStyle = col; ctx.lineWidth = Math.max(.6, .02 * zz); ctx.beginPath(); ctx.moveTo(x, y);
             ctx.bezierCurveTo(x + dx * .3, y + hang * .2, x + dx * .7, y + hang * 1.1, x + dx, y + hang * .8); ctx.stroke();
           }
@@ -554,11 +582,11 @@ export function drawAircraft(ctx, V, ac) {
     ctx.beginPath(); ctx.moveTo(sx(V, t.x), sy(V, t.y)); ctx.lineTo(sx(V, t.x + dx / l * len), sy(V, t.y + dy / l * len)); ctx.stroke();
   }
   base(ctx, V);
-  for (const s of ac.stabs) if (s.side > 0 && !s.cell.dead && s.cell.skin < 2) { const n = s.nodes; flapPoly(ctx, V, n[1], n[3], n[0], n[2], 0.02, -ac.elev * 0.45, '#7d8690'); }
+  for (const s of ac.stabs) if (s.side > 0 && !s.cell.dead && s.cell.skin < 2) { const n = s.nodes; flapPoly(ctx, V, n[1], n[3], n[0], n[2], 0.02, n[0].comp===ac.cockpit.comp ? -ac.elev * .45 : 0, '#7d8690'); }
   for (const c of lay.nearStab) drawCell(ctx, V, c);
   for (const e of ac.engines) if (e.type === 'pod' && e.side > 0) drawPod(ctx, V, e, ac);
   base(ctx, V);
-  if (ac.flap > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], 0.09 * ac.flap, 0.22 * ac.flap, '#8f98a2');
+  if (ac.flap > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && c.n[0].comp===ac.cockpit.comp) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], 0.09 * ac.flap, 0.22 * ac.flap, '#8f98a2');
   if (ac.spoil > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && c.j === 0) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], -0.16, -1.0 * ac.spoil, '#6f7882');
   for (const c of lay.nearWing) drawCell(ctx, V, c);
   for (const e of ac.engines) if (e.type === 'prop') drawProp(ctx, V, ac, e);

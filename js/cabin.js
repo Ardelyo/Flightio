@@ -31,7 +31,20 @@ export function updateRescue(a) {
   const left=exits.reduce((l,n)=>l.x<n.x?l:n);
   const right=exits.reduce((r,n)=>r.x>n.x?r:n);
   const heat=x=>a.fires.reduce((total,n)=>total+1/(1+Math.abs(x-n.x)),0);
-  const dir=heat(right.x)<=heat(left.x)?1:-1;
+  const cost=(x,dir)=>{
+    if(a.ditched) return heat(x);
+    let risk=heat(x);
+    for(let i=0;i<8+reachable.length*spacing(a);i+=.5){
+      const at=x+dir*i;
+      if(a.world.blocked(at)) return Infinity;
+      if(a.fx.gfires.some(f=>Math.abs(f.x-at)<2+f.size*4)) risk+=5;
+      if(a.fx.debris.some(d=>d.rest && d.r>.75 && Math.abs(d.x-at)<d.r)) risk+=.2;
+    }
+    return risk;
+  };
+  const forward=cost(right.x,1),back=cost(left.x,-1);
+  if(!Number.isFinite(Math.min(forward,back))) return;
+  const dir=forward<=back?1:-1;
   const node=dir>0?right:left, exit=node.x;
   const base=Math.max(0,a.world.height(exit));
   const order=reachable.sort((u,v)=>dir*(v.n[0].x-u.n[0].x)).map(c=>c.seat);
@@ -85,6 +98,15 @@ export function drawCabin(c,V,a) {
       c.fillStyle=g;c.fillRect(-width,-2*height,width*3,height*3);
       c.fillStyle='#7aafbd';c.fillRect(0,-height,.035,height);c.fillRect(0,-.05,width,.05);
       c.fillStyle='#91dee1';c.fillRect(.08,-height*.88,width-.15,.035);
+      if(bay.sub==='cabin'){
+        // Recessed overhead lockers, individual latches and service strip.
+        const top=-height*.98;
+        c.fillStyle='#b6c6c9';c.fillRect(.02,top,width-.04,.12);
+        c.fillStyle='#4a6170';c.fillRect(.02,top+.105,width-.04,.04);
+        c.fillStyle='#162e3a';c.fillRect(width*.44,top+.054,width*.12,.028);
+        c.fillStyle=bay.soot>.2?'#f59338':'#ffe2a6';c.fillRect(width*.6,top+.15,.09,.024);
+        c.fillStyle='#afc7c8';c.fillRect(.04,-.045,width-.08,.016);
+      }
       if(bay.sub==='hold'){
         for(let i=0;i<2;i++){
           c.fillStyle=i?'#a3724b':'#617ca2';c.fillRect(width*(.06+i*.47),-.7,width*.4,.63);

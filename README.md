@@ -13,6 +13,14 @@ No build step: open `index.html` from any static host.
 
 Keyboard: Up / Down (or W / S) pitch, Shift / Ctrl throttle, G gear, F / V flaps, B brakes, E engine, T slow motion, Z / X zoom, M menu, R reset.
 
+## Cinematic incidents
+
+Choose **Meridian 220** in the flight menu, then **Dusk slide** for a gear-up runway emergency or **Hillside** for a grass slope impact. Start flight to load the scenario. The cinematic camera pulls back as debris spreads. Use the corner control to hide instruments or switch to **Runway** for a fixed ground view.
+
+The weather tab includes golden hour, overcast skies, rain and fog. Rain reduces braking traction and changes grass to mud. Options include Mobile, High and Ultra particle budgets, independent sound levels, reduced audio peaks, and separate switches for camera shake and flashes. The sound bank uses original synthesized samples generated in the browser. No external recordings or reference footage are bundled.
+
+Run `node tests/realism.mjs` to compare both scenarios with visual effects enabled and disabled. Use `CHROMIUM_PATH=/usr/bin/chromium npm test` with system Chromium or `npm test` with Playwright Chromium installed.
+
 ## Mobile cockpit
 
 [Play on GitHub Pages](https://ardelyo.github.io/Flightio/)
@@ -35,7 +43,7 @@ See [the realism audit](AUDIT.md) for the scenarios, changes and model limitatio
 
 ## Replay, cameras and cabin
 
-**Replay** pauses the live simulation. Drag the recording timeline, jump to **Impact**, or cycle through ¼×, ½×, 1× and 2×. **Back to live** resumes where you left off. The recorder keeps roughly six seconds of recent flight and up to 30 seconds after the incident, in memory only. Restarting or reloading clears it. Playback is silent and samples visual particles to limit mobile memory usage.
+**Replay** pauses the live simulation. Drag the recording timeline, jump to **Impact**, or cycle through ¼×, ½×, 1× and 2×. **Back to live** resumes where you left off. High and Ultra keep about 15 seconds before an incident and 60 seconds afterward. Mobile keeps about six seconds before and 30 seconds afterward. Restarting or reloading clears the recording. Replay uses timed sound events and sampled visual particles. Pausing or scrubbing stops transient sounds.
 
 The view selector works in live flight and replay. Follow and Wide track the main section. Cockpit, Wing and Tail follow their respective structural nodes, even after separation. Fixed holds a world position. Free lets you pan. Rescue tracks the exit once evacuation starts. Turn on **X-ray** to see the side cutaway, passenger seats and cargo.
 
@@ -78,3 +86,11 @@ The helicopter has two pilots in the cockpit and a hoist operator at the sliding
 ![Rescue crew, ragdoll recovery and seated passengers](docs/people-preview.png)
 
 Run `node tests/people.mjs` to check foot contact through every gait, ragdoll ejection and recovery, and replay. Open `tests/people.html` from the local server for a sheet of characters and poses.
+
+## Portable build
+
+Run `node tools/standalone.mjs Flightio.html` to embed the code, styles, icons, font and font license in a single HTML file. Open it in a current browser supporting ES modules and import maps. Sound starts after a user gesture.
+
+## Simulation limits
+
+The side view models pitch and vertical and longitudinal motion. It cannot represent the full roll and yaw of a 3D aircraft. The force model and structural thresholds are game approximations. Damage on solid buildings leaves local marks and fragments. The main load-bearing building shapes remain in place. Exit choice accounts for nearby obstacles, heat and debris, with a simplified route along the ground. Performance depends on hardware, screen resolution and effect density.

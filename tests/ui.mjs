@@ -20,7 +20,7 @@ const url = `http://localhost:${server.address().port}/index.html`;
 let chromium;
 try { ({chromium} = createRequire(import.meta.url)('playwright')); }
 catch { console.log('ui: Playwright not installed, skipped'); server.close(); process.exit(0); }
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {});
 const errors = [];
 try {
   // ---- menu on four phone sizes: every tab opens, the menu pauses, options scroll
@@ -78,6 +78,39 @@ try {
     }
     await ctx.close();
     console.log('post-impact cockpit passed');
+  }
+  // Exercise the actual audio context, both showcase starts and scrubbing.
+  {
+    const page=await browser.newPage({viewport:{width:1080,height:680}});
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.goto(url);
+    await page.waitForFunction(()=>window.__game?.ac);
+    await page.evaluate(()=>Object.assign(__game.cfg,{cine:false,seenMotion:true}));
+    for(const id of ['slide','hillside']){
+      await page.click('#bMenu');
+      await page.locator('#mStart button').filter({hasText:id==='slide'?'Dusk slide':'Hillside'}).click();
+      await page.click('#mFly');
+      await page.waitForFunction(()=>__game.ac.t>2);
+      assert.ok(await page.evaluate(()=>__game.ac.dead));
+      await page.click('#replay');
+      await page.waitForTimeout(350);
+      await page.locator('#seek').evaluate(el=>{el.value=1.1;el.dispatchEvent(new Event('input'));});
+      await page.waitForFunction(()=>document.querySelector('#playback').textContent==='PLAY');
+      await page.selectOption('#camera','cabin');
+      await page.click('#playback');
+      await page.waitForTimeout(250);
+      await page.click('#live');
+    }
+    await page.click('#bMenu');
+    await page.click('[data-page=weather]');
+    await page.locator('#mTime button').filter({hasText:'Golden'}).click();
+    await page.locator('#mWeather button').filter({hasText:'Rain'}).click();
+    await page.click('[data-page=options]');
+    await page.locator('#mQuality button').filter({hasText:'Mobile'}).click();
+    await page.click('#mClose');
+    await page.waitForTimeout(200);
+    assert.deepEqual(await page.evaluate(()=>[__game.world.weather,__game.world.tod,__game.fx.maxP]),['rain',3,800]);
+    await page.close();
   }
   // ---- stored settings from another version never break the start
   {

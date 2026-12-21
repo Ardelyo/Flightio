@@ -253,7 +253,16 @@ export class Sim {
     if (obs) {
       for (let k = 0; k < obs.length; k++) {
         const o = obs[k];
-        if (o.gone || n.x < o.x0 - n.r || n.x > o.x1 + n.r || n.y > o.y1 + n.r || n.y < o.y0) continue;
+        if (o.gone || Math.max(n.px,n.x)<o.x0-n.r || Math.min(n.px,n.x)>o.x1+n.r ||
+            Math.min(n.py,n.y)>o.y1+n.r || Math.max(n.py,n.y)<o.y0-n.r) continue;
+        // Sweep thin walls and roof sections between solver samples.
+        const dx=n.x-n.px,dy=n.y-n.py;
+        const xEnter=dx?((dx>0?o.x0-n.r:o.x1+n.r)-n.px)/dx:-Infinity;
+        const xExit=dx?((dx>0?o.x1+n.r:o.x0-n.r)-n.px)/dx:Infinity;
+        const yEnter=dy?((dy>0?o.y0-n.r:o.y1+n.r)-n.py)/dy:-Infinity;
+        const yExit=dy?((dy>0?o.y1+n.r:o.y0-n.r)-n.py)/dy:Infinity;
+        if(Math.max(0,xEnter,yEnter)>Math.min(1,xExit,yExit) ||
+           (xExit<=0 || yExit<=0)) continue;
         const sp = Math.hypot(n.vx, n.vy);
         if (o.brk && sp * Math.sqrt(n.m) > o.brk) {
           o.hp -= 1;
@@ -265,10 +274,12 @@ export class Sim {
         }
         const beforeX = n.x, beforeY = n.y;
         let d;
-        if (n.px <= o.x0 - n.r * 0.5) {
+        if(yEnter>xEnter && dy>0 && n.py<=o.y0-n.r*.5){
+          n.y=o.y0-n.r;
+        } else if (xEnter>=yEnter && n.px <= o.x0 - n.r * 0.5) {
           d = n.x - (o.x0 - n.r); n.x = o.x0 - n.r;
           const dy = n.y - n.py, f = Math.min(Math.abs(dy), 0.5 * d); n.y -= Math.sign(dy) * f;
-        } else if (n.px >= o.x1 + n.r * 0.5) {
+        } else if (xEnter>=yEnter && n.px >= o.x1 + n.r * 0.5) {
           d = (o.x1 + n.r) - n.x; n.x = o.x1 + n.r;
           const dy = n.y - n.py, f = Math.min(Math.abs(dy), 0.5 * d); n.y -= Math.sign(dy) * f;
         } else {
@@ -277,7 +288,7 @@ export class Sim {
         }
         this.impact(n, (n.x-beforeX)/h, (n.y-beforeY)/h,h);
         n.contact = 2;
-        if (sp > 4 && n.fxT <= 0) { n.fxT = 0.06; this.events.push({ type: 'hit', n, sp, slip: sp, surf: 0, wall: 1 }); }
+        if (sp > 4 && n.fxT <= 0) { n.fxT = 0.06; this.events.push({ type: 'hit', n, sp, slip: sp, surf: 0, wall: 1, obstacle:o.parent??o }); }
       }
     }
     const gh = W.height(n.x);
@@ -289,7 +300,7 @@ export class Sim {
       const dt = (n.x - n.px) * tx + (n.y - n.py) * ty;
       const S = W.surface(n.x);
       let maxf;
-      if (n.wheel) maxf = (S.roll + n.brake * S.brake) * d + S.roll * 0.004 * Math.abs(dt);
+      if (n.wheel) maxf = (S.roll + (n.flat?.19:0) + n.brake * S.brake * (W.weather==="rain" && S.id===0?.68:1)) * d + S.roll * 0.004 * Math.abs(dt);
       else maxf = S.mu * n.muK * d + S.plough * Math.abs(dt);
       const f = Math.min(Math.abs(dt), maxf), sg = dt < 0 ? -1 : 1;
       n.x -= tx * sg * f; n.y -= ty * sg * f;
@@ -297,7 +308,10 @@ export class Sim {
       n.contact = 1; n.cnx = nx; n.cny = ny; n.surf = S.id;
       n.slip = (dt - sg * f) / h;
       n.impact = -(n.vx * nx + n.vy * ny);
-      if (n.wheel) n.spin += dt / n.r;
+      if(n.wheel){
+        n.spin+=dt/n.r*(1-.85*n.brake);
+        n.compression=Math.min(.14,Math.max(0,n.impact)*.012+.026);
+      }
       if (n.fxT <= 0 && (n.impact > 2.5 || (!n.wheel && Math.abs(n.slip) > 6) || (n.wheel && n.impact > 1.2 && Math.abs(n.slip) > 15))) {
         n.fxT = 0.035;
         this.events.push({ type: 'hit', n, sp: n.impact, slip: n.slip, surf: S.id });

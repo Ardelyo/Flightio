@@ -14,7 +14,19 @@ export const SURF = [
   { id: 3, name: 'rock', mu: 0.6, roll: 0.1, brake: 0.5, plough: 0.003 },
   { id: 4, name: 'snow', mu: 0.3, roll: 0.09, brake: 0.2, plough: 0.009 },
   { id: 5, name: 'bed', mu: 0.5, roll: 0.2, brake: 0.3, plough: 0.012 },
+  {id:6,name:'mud',mu:.66,roll:.16,brake:.25,plough:.014},
 ];
+
+export const TOWER={base:1.4,shaft:.56,deck:1.6,roof:1.5};
+function towerParts(o){
+  const x=(o.x0+o.x1)/2,y=o.y0+1,h=o.y1-y;
+  const part=(width,y0,y1)=>({x0:x-width/2,x1:x+width/2,y0,y1,parent:o});
+  return [part(TOWER.base*o.w,o.y0,y+3.5),
+    part(TOWER.shaft*o.w,y+3.5,y+h*.8),
+    part(TOWER.deck*o.w,y+h*.8-.5,y+h*.8),
+    ...Array.from({length:7},(_,i)=>part(o.w*(1+.4*(i+.5)/7),y+h*(.8+i*.02),y+h*(.82+i*.02))),
+    part(TOWER.roof*o.w,y+h*.94,o.y1),part(.6,o.y1,o.y1+6)];
+}
 
 function rng(seed) {
   let a = seed >>> 0;
@@ -63,13 +75,19 @@ export class World {
   surface(x) {
     for (const r of this.runways) if (x >= r.x0 - 60 && x <= r.x1 + 60) return SURF[0];
     const h = this.height(x);
+    if(this.weather==="rain" && h>=3 && h<480) return SURF[6];
     return SURF[h < 0 ? 5 : h < 3 ? 2 : h > 700 ? 4 : h > 480 ? 3 : 1];
   }
   near(x) { return this.buckets.get(Math.floor(x / 64)); }
 
+  blocked(x,r=.35){
+    return this.height(x)<-.1 || Math.abs(this.slope(x))>.65 ||
+      this.near(x)?.some(o=>!o.gone && x+r>o.x0 && x-r<o.x1 && o.y0<this.height(x)+1.7);
+  }
+
   // wind vector at a point (m/s): steady flow with a ground boundary layer plus turbulence
   windAt(x, y, out) {
-    const agl = Math.max(0, y - this.height(x));
+    const agl = Math.max(0, y - Math.max(0,this.height(x)));
     const prof = Math.min(1.6, 0.35 + 0.65 * Math.pow(Math.min(agl, 600) / 60, 0.25));
     const t = this.time, g = this.wind.gust * (2 + Math.abs(this.wind.speed) * 0.35);
     out.x = this.wind.speed * prof + g * (Math.sin(t * 0.9 + x * 0.004) + 0.6 * Math.sin(t * 2.3 + x * 0.011 + 1.7));
@@ -80,6 +98,9 @@ export class World {
   add(o) {
     o.gone = false; o.fall = 0;
     this.obst.push(o);
+    for(const shape of o.kind==='tower'?towerParts(o):[o]) this.indexShape(shape);
+  }
+  indexShape(o){
     for (let b = Math.floor((o.x0 - 2) / 64); b <= Math.floor((o.x1 + 2) / 64); b++) {
       let l = this.buckets.get(b);
       if (!l) this.buckets.set(b, l = []);
@@ -101,7 +122,7 @@ export class World {
     this.box('tank', 3260, 22, 11, {});
     this.box('tank', 3290, 22, 11, {});
     this.box('pole', 2900, 0.5, 8, { brk: 150, hp: 3, jolt: 0.12, sock: 1 });
-    this.decor.push({ kind: 'terminal', x: 700, w: 520, h: 22 }, { kind: 'hangars', x: 1500, w: 400, h: 18 }, { kind: 'terminal', x: 18700, w: 640, h: 26 });
+    this.decor.push({ kind: 'terminal', x: 700, w: 520, h: 22 }, { kind: 'hangars', x: 1500, w: 400, h: 18 }, { kind: 'terminal', x: 18700, w: 240, h: 12 }, {kind:'hangars',x:19040,w:400,h:14 });
     // airport BRAVO
     for (let x = 17250; x <= 17850; x += 150) this.box('pole', x, 0.5, 3 + (18000 - x) / 300, { brk: 120, hp: 3, jolt: 0.1 });
     this.box('tower', 20620, 11, 46);

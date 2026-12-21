@@ -184,6 +184,12 @@ export function stepDolls(a, dt) {
       const hurt = d.wounds.reduce((m, w) => m + w[1], 0);
       const g = styleFor(L, { limp: d.seed > .5 || hurt > .8 ? .7 : 0 });
       const speed = (L.old ? .65 : .95) * (d.seed > .5 ? .75 : 1) * Math.min(1, d.t / .8 + .2);
+      const danger=x=>W.blocked(x) || a.fx.gfires.some(f=>Math.abs(f.x-x)<2+f.size*4) ||
+        a.fx.debris.some(p=>p.rest && p.r>.65 && Math.abs(p.x-x)<p.r+.2);
+      if(danger(d.x+d.face*.55)){
+        if(d.turned || danger(d.x-d.face*.55)) d.goal=d.x;
+        else {d.face*=-1;d.turned=true;d.goal=d.x+7*d.face;}
+      }
       const ahead = W.height(d.x + d.face * 1.5);
       if (ahead < -.1 || (d.goal - d.x) * d.face <= 0) { d.state = 'idle'; d.t = 0; }
       else { d.x += d.face * speed * dt; d.dist += speed * dt; }

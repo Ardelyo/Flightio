@@ -1,3 +1,4 @@
+import {emit} from './events.js';
 // Aircraft: builds a soft-body airframe from a spec, then runs aerodynamics, engines, systems and damage.
 import { G, Sim } from './physics.js';
 import { clamp, rnd } from './util.js';
@@ -68,7 +69,7 @@ function build(sim, S, wx, gx) {
     const tris = d ? [sim.tri(a, b, c), sim.tri(a, c, d)] : [sim.tri(a, b, c)];
     let lx = 0, ly = 0;
     for (const n of ns) { lx += n.x / ns.length; ly += n.y / ns.length; }
-    const ce = { n: ns, beams, tris, kind, skin: 0, crumple: 0, soot: 0, dead: false, lx, ly, ...extra };
+    const ce = { n: ns, beams, tris, kind, stage:0, skin: 0, crumple: 0, soot: 0, dead: false, lx, ly, ...extra };
     P.cells.push(ce);
     return ce;
   };
@@ -252,6 +253,8 @@ function build(sim, S, wx, gx) {
 
 export class Aircraft {
   constructor(sim, world, fx, key, o = {}) {
+    this.seed=o.seed ?? 0x6129;
+    this.recent=new Map(); this.sequence=0;
     const S = this.spec = SPECS[key];
     this.sim = sim; this.world = world; this.fx = fx;
     // place the wing so the centre of lift sits just ahead of the centre of gravity
@@ -319,13 +322,19 @@ export class Aircraft {
       this.engines.some(en=>en.alive && !en.nodes.some(n=>n.wet));
   }
 
+  random(lo=0,hi=1) {
+    this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
+    return lo+(hi-lo)*this.seed/4294967296;
+  }
+
   // forces applied every physics substep
   applyForces(h) {
     const S = this.spec, A = this.boxA, B = this.boxB, wx = this.wind.x, wy = this.wind.y;
     const rho = 1.225 * Math.exp(-Math.max(0, A.y) / 8500), hr = 0.5 * rho;
     for (const n of this.nodes) {
       if (n.sleeping || n.aero || !n.cdn || n.stowed) continue;
-      const rx = n.vx - wx, ry = n.vy - wy, o = n.axn;
+      const rx = n.vx - (n.wind?.x ?? wx), ry = n.vy - (n.wind?.y ?? wy), o = n.axn;
+      const hr=n.halfDensity ?? .5*rho;
       if (!o || o.comp !== n.comp) { const k = -hr * n.cdn * Math.hypot(rx, ry); n.fx += k * rx; n.fy += k * ry; continue; }
       let ax = o.x - n.x, ay = o.y - n.y;
       const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
@@ -351,20 +360,31 @@ export class Aircraft {
     }
     const e = this.elev = !this.linked ? 0 : clamp(cmd + sas, -1, 1);
     if (this.aeroOK && V > 0.5) {
-      const W = S.wing, F = S.flap, q = hr * V * V;
+      const W = S.wing, F = S.flap;
       const st = 1 / (1 + Math.exp(-(Math.abs(alpha) - (W.as - this.flap * 0.008)) / 0.028));
       const brk = this.spoil;
       let CL = W.cla * (alpha - (W.a0 - F.da * this.flap)) * (1 - st) + 1.05 * Math.sin(2 * alpha) * st;
       CL *= 1 - 0.35 * brk;
       const sa = Math.sin(alpha);
-      const ge = 1 - 0.45 * Math.exp(-4.5 * Math.max(0, this.agl) / (W.span * 2));
+      const clearance=A.y-Math.max(0,this.world.height(A.x));
+      const ge = 1 - 0.45 * Math.exp(-4.5 * Math.max(0, clearance) / (W.span * 2));
       const CD = W.cd0 + W.k * CL * CL * (1 - st) * ge + st * (0.08 + 1.75 * sa * sa) + F.cd * this.flap + (S.gear.fixed ? 0 : 0.02 * this.gearPos) + 0.055 * brk;
       this.stallF = st;
-      const L = q * W.S * 0.5 * CL, D = q * W.S * 0.5 * CD;
-      const Fx = (-rvy * L - rvx * D) / V, Fy = (rvx * L - rvy * D) / V;
+
       for (const w of this.wings) {
         if (!w.on) continue;
-        for (let k = 0; k < 6; k++) if (w.ok[k]) { const n = w.nodes[k]; n.fx += Fx * w.wt[k]; n.fy += Fy * w.wt[k]; }
+        // Relative velocity at each chord includes pitch rate and flex.
+        // A torn skin loses lift and exposes the remaining ribs to drag.
+        for(let k=0;k<6;k++) if(w.ok[k]){
+          const n=w.nodes[k],panel=w.cells[k<3?0:1];
+          const vx=n.vx-(n.wind?.x??wx),vy=n.vy-(n.wind?.y??wy);
+          const speed=Math.hypot(vx,vy);
+          const damage=panel.dead?1:panel.skin*.32;
+          const scale=(n.halfDensity??hr)*speed*W.S*.5*w.wt[k];
+          const lift=CL*(1-.86*damage),drag=CD+.14*damage;
+          n.fx+=(-vy*lift-vx*drag)*scale;
+          n.fy+=(vx*lift-vy*drag)*scale;
+        }
       }
       // tailplane, working in the wing's downwash
       const T = S.tail, ta = this.tailA, tb = this.tailB;
@@ -375,10 +395,10 @@ export class Aircraft {
       for (const s of this.stabs) {
         if (!s.on) continue;
         const a = s.nodes[0], b = s.nodes[1];
-        const tvx = (a.vx + b.vx) / 2 - wx, tvy = (a.vy + b.vy) / 2 - wy, tV = Math.hypot(tvx, tvy);
+        const tvx = (a.vx + b.vx) / 2 - (a.wind?.x ?? wx), tvy = (a.vy + b.vy) / 2 - (a.wind?.y ?? wy), tV = Math.hypot(tvx, tvy);
         if (tV < 0.5) continue;
         const at = Math.atan2(-(-tvx * tfy + tvy * tfx), tvx * tfx + tvy * tfy) - 0.3 * clamp(alpha, -0.3, 0.3) * wingOn + T.inc;
-        const CLt = clamp(T.a * (at - T.tau * T.dmax * e), -1.15, 1.15), qt = hr * tV * tV * T.S * 0.5;
+        const CLt = clamp(T.a * (at - T.tau * T.dmax * e), -1.15, 1.15), qt = (a.halfDensity ?? hr) * tV * tV * T.S * 0.5;
         const Lt = qt * CLt, Dt = qt * (0.012 + 0.07 * CLt * CLt);
         const sx = (-tvy * Lt - tvx * Dt) / tV * 0.25, sy = (tvx * Lt - tvy * Dt) / tV * 0.25;
         for (let k = 0; k < 4; k++) if (s.ok[k]) { s.nodes[k].fx += sx; s.nodes[k].fy += sy; }
@@ -423,12 +443,14 @@ export class Aircraft {
   addFire(n, life, size) {
     if (n.fire) { n.fire.life = Math.max(n.fire.life, n.fire.t + life); n.fire.size = Math.max(n.fire.size, size); return; }
     if (this.fires.length > 15 || n.wet) return;
+    emit(this,'ignition',n,10,'fuel');
     n.fire = { t: 0, life, size, sp: rnd(0.3) };
     this.fires.push(n);
   }
 
   ruptureTank(w, x, y) {
     if (w.leak >= 2 || this.fuel <= 1) return;
+    emit(this,'leak',w.nodes[0],6,'fuel');
     w.leak = 2;
     const mass = this.fuel * .45;
     this.fuel -= mass;
@@ -449,6 +471,9 @@ export class Aircraft {
       if (!spark && !this.fires.some(nearby)) continue;
       const power = clamp(Math.cbrt(pool.mass) / 13, .35, 1.35);
       this.addFire(n, 12 + power*18, power);
+      if(!n.fire) { this.spills.splice(i,1); continue; }
+      n.fire.trail=Math.min(pool.mass*.55,700);
+      n.fire.lastDeposit=n.x;
       if (spark) {
         this.fx.groundFire(spark.x, 8 + power*14, power);
         this.addFire(spark, 8 + power*8, power);
@@ -460,13 +485,31 @@ export class Aircraft {
     }
   }
 
+  // A low-power engine broken over soft soil may spill without igniting.
+  // Hot machinery, a hard sliding strike or nearby flame can ignite fuel.
+  ignitionSource(en){
+    return en.n>.68 || en.nodes.some(n=>!n.wet && (
+      (n.contact && (n.contact===2 || n.surf===0 || n.surf===3) &&
+       (Math.abs(n.slip)>12 || n.impact>8)) ||
+      this.fires.some(f=>Math.hypot(n.x-f.x,n.y-f.y)<2)));
+  }
+
   killEngine(en, fire) {
     if (en.alive) { en.alive = false; en.T = 0; this.say('ENGINE FAILURE', 'bad'); }
-    if (fire && !en.nodes[0].wet && this.fuel > 0) { en.fire = 1; this.addFire(en.nodes[0], rnd(15, 35), 0.9); this.addFire(en.nodes[en.nodes.length - 1], rnd(10, 30), 0.8); }
+    if(fire && !en.fire && !en.nodes[0].wet && this.fuel>0) {
+      en.fire=1; this.addFire(en.nodes[0], this.random(15, 35), 0.9); this.addFire(en.nodes[en.nodes.length - 1], this.random(10, 30), 0.8);
+      // A damaged fuel line can discharge while the engine slides.
+      const n=en.nodes[0];
+      if(n.fire) {
+        const spill=Math.min(425,this.fuel*.05);
+        n.fire.trail=spill;n.fire.lastDeposit=n.x;
+        this.fuel-=spill;
+      }
+    }
   }
 
   fail(kind) {
-    const pick = a => a[Math.random() * a.length | 0];
+    const pick = a => a[this.random() * a.length | 0];
     if (kind === 'engfire') { const l = this.engines.filter(e => e.alive); this.killEngine(pick(l.length ? l : this.engines), true); this.say('ENGINE FIRE', 'bad'); }
     else if (kind === 'engout') { for (const e of this.engines) if (e.alive) { this.killEngine(e, false); break; } }
     else if (kind === 'wing') { const w = pick(this.wings.filter(w => w.on) || this.wings); if (w) for (const bm of w.attach) this.sim.breakBeam(bm, 30); }
@@ -477,14 +520,15 @@ export class Aircraft {
     else if (kind === 'bomb') {
       this.exploded = true;
       const c = this.cockpit, n = this.boxA;
+      emit(this,'blast',n,90);
       this.fx.explosion(n.x, n.y, 1.6, n.vx * 0.7, n.vy * 0.7);
-      for (const m of this.nodes) { const d = Math.hypot(m.x - n.x, m.y - n.y); if (d < 7) this.addFire(m, rnd(10, 30), 1); }
-      for (const cl of this.cells) if (Math.hypot(cl.n[0].x - n.x, cl.n[0].y - n.y) < this.spec.R * 2.2) for (const bm of cl.beams) if (Math.random() < 0.7) this.sim.breakBeam(bm, 40);
+      for (const m of this.nodes) { const d = Math.hypot(m.x - n.x, m.y - n.y); if (d < 7) this.addFire(m, this.random(10, 30), 1); }
+      for (const cl of this.cells) if (Math.hypot(cl.n[0].x - n.x, cl.n[0].y - n.y) < this.spec.R * 2.2) for (const bm of cl.beams) if (this.random() < 0.7) this.sim.breakBeam(bm, 40);
       void c;
     } else if (kind === 'breach') {
       // a window-belt panel lets go: two members of one cabin bay fail and the skin tears open
       const cab = this.seats?.length ? this.seats : this.cells.filter(c => c.sub === 'cabin');
-      const c = cab[Math.floor(cab.length * (0.3 + 0.4 * Math.random()))];
+      const c = cab[Math.floor(cab.length * (0.3 + 0.4 * this.random()))];
       if (c) {
         const n = c.n[0];
         this.fx.snap(n.x, n.y, 1); this.fx.flash(0.08);
@@ -524,6 +568,12 @@ export class Aircraft {
     const S = this.spec, sim = this.sim, fx = this.fx, c = this.ctl, W = this.world;
     this.t += dt;
     W.windAt(this.cx, this.cy, this.wind);
+    // The boundary layer and air density follow each fragment, even
+    // when the camera follows another assembly kilometres away.
+    for(const n of this.nodes) if(!n.sleeping) {
+      W.windAt(n.x,n.y,n.wind ??= {});
+      n.halfDensity=.6125*Math.exp(-Math.max(0,n.y)/8500);
+    }
     // --- controls
     this.stick += (c.stick - this.stick) * Math.min(1, dt * 12);
     // Holding the stick trims slowly toward it; let go in the air and the trim eases back
@@ -576,7 +626,9 @@ export class Aircraft {
     if (this.airT > 2 && !onGround && !this.dead) this.strike = null;
     if (this.linked && !S.gear.fixed && !this.gearJam) {
       const want = (c.gear || wow) ? 1 : 0;
-      if (want !== this.gearPos) { this.gearPos = clamp(this.gearPos + Math.sign(want - this.gearPos) * dt * 0.28, 0, 1); this.applyGear(); }
+      if (want !== this.gearPos) { this.gearPos = clamp(this.gearPos + Math.sign(want - this.gearPos) * dt * 0.28, 0, 1); this.applyGear();
+        if(this.gearPos===want) emit(this,'gear',this.gears[0].wheel,8);
+      }
     }
     for (const g of this.gears) g.wheel.brake = !this.linked || g.broken || g.wheel.comp!==this.cockpit.comp ? 0 : c.brake * (g.main ? 1 : 0.25);
     if(this.linked) this.spoil += (((c.brake > 0.5) ? 1 : 0) - this.spoil) * Math.min(1, dt * 3) || 0;
@@ -615,6 +667,7 @@ export class Aircraft {
       if (ev.type === 'break') this.onBreak(ev);
       else if (ev.type === 'hit') this.onHit(ev);
       else if (ev.type === 'splash') {
+        emit(this,'splash',ev.n,ev.entry,'water');
         if (this.t >= (this.sprayAt || 0)) {
           this.sprayAt = this.t+.075;
           fx.splash(ev.n.x,0,Math.min(65,ev.entry*1.6+ev.sp*.13),ev.n.vx);
@@ -622,20 +675,47 @@ export class Aircraft {
         }
         for (const en of this.engines) if (en.alive && en.nodes.includes(ev.n)) this.killEngine(en,false);
       }
-      else if (ev.type === 'obst') { fx.obstHit(ev.o, ev.n, ev.sp); this.stats.maxImpact = Math.max(this.stats.maxImpact, ev.sp * 0.3); }
+      else if (ev.type === 'obst') { emit(this,'impact',ev.n,ev.sp,ev.o.kind);fx.obstHit(ev.o, ev.n, ev.sp); this.stats.maxImpact = Math.max(this.stats.maxImpact, ev.sp * 0.3); }
       else if (ev.type === 'obstGone') fx.obstFall(ev.o, ev.n);
     }
     sim.events.length = 0;
+    const count=sim.groups?.length ?? 1;
     this.refresh();
+    if(sim.groups.length>count) emit(this,'separation',this.boxA,Math.max(8,this.V*.4));
     this.updateCells(dt);
+    if(immersed){
+      // Adjacent hull stations within a flooded bay share water. A
+      // severed bulkhead cannot transmit flooding to the other fragment.
+      for(const c of this.cells) if(!c.dead && c.kind==='fus'){
+        let sum=0;
+        for(const n of c.n) sum+=n.flood;
+        for(const n of c.n) n.flood+=(sum/c.n.length-n.flood)*dt*.25;
+      }
+    }
     this.updateSpills(dt);
     this.updateFires(dt);
     // --- flight data
     const A = this.boxA, B = this.boxB;
-    this.pitch = Math.atan2(B.y - A.y, B.x - A.x);
+    if(A.comp===B.comp && A.comp===this.mainComp) this.pitch = Math.atan2(B.y - A.y, B.x - A.x);
+    else {
+      // Fit the original longitudinal axis to surviving material.
+      let xx=0,xy=0;
+      for(const n of sim.groups[this.mainComp].nodes) {
+        xx+=n.m*n.lx*(n.x-this.cx); xy+=n.m*n.lx*(n.y-this.cy);
+      }
+      if(Math.hypot(xx,xy)>.001) this.pitch=Math.atan2(xy,xx);
+    }
     this.alt = this.cy; this.agl = Math.max(0, this.cy - Math.max(0,W.height(this.cx)) - S.R);
     this.vs = this.cvy; this.ias = (this.dead ? Math.hypot(this.cvx-this.wind.x,this.cvy-this.wind.y) : this.V) * Math.sqrt((this.rho || 1.2) / 1.225);
-    const ax = (this.cvx - this._pv.x) / dt, ay = (this.cvy - this._pv.y) / dt + G;
+    // Compare the same mass elements across a split.
+    let ax=0,ay=G;
+    for(const n of this.nodes) {
+      if(n.comp===this.mainComp) {
+        ax+=(n.vx-(n.lastVX ?? this._pv.x))*n.m/(dt*this.mainMass);
+        ay+=(n.vy-(n.lastVY ?? this._pv.y))*n.m/(dt*this.mainMass);
+      }
+      n.lastVX=n.vx; n.lastVY=n.vy;
+    }
     this._pv.x = this.cvx; this._pv.y = this.cvy;
     const gt = Math.hypot(ax, ay) / G, gn = (ax * -Math.sin(this.pitch) + ay * Math.cos(this.pitch)) / G;
     this.gN += (gn - this.gN) * Math.min(1, dt * 8); this.gTot += (gt - this.gTot) * Math.min(1, dt * 14);
@@ -661,8 +741,8 @@ export class Aircraft {
         this.say('STRUCTURAL FAILURE · ' + this.gN.toFixed(1) + ' G', 'bad');
       }
     } else this.overG = Math.max(0, this.overG - dt);
-    if (!this.dead && this.airborne && this.ias > S.vne * 1.1 && Math.random() < dt * (this.ias / S.vne - 1.08) * 6) {
-      const s = this.stabs[Math.random() * 2 | 0];
+    if (!this.dead && this.airborne && this.ias > S.vne * 1.1 && this.random() < dt * (this.ias / S.vne - 1.08) * 6) {
+      const s = this.stabs[this.random() * 2 | 0];
       if (s.on) { for (const bm of s.attach) sim.breakBeam(bm, 30); this.say('FLUTTER · TAILPLANE LOST', 'bad'); }
     }
     // --- prop strike
@@ -691,6 +771,7 @@ export class Aircraft {
       else sim.settle(dt);
       const settled = this.ditched ? Math.abs(this.cvx) < 1.5 && Math.abs(this.cvy) < 1.5 :
         sim.groups[this.mainComp].nodes[0].sleeping;
+      if(settled && !this.settledTime) emit(this,'settled',sim.groups[this.mainComp].nodes[0],1);
       this.settledTime = settled ? this.settledTime + dt : 0;
     }
     this._ias1 = this.ias;
@@ -699,6 +780,7 @@ export class Aircraft {
   onBreak(ev) {
     const bm = ev.beam, fx = this.fx, a = bm.a, tag = bm.tag;
     this.stats.breaks++;
+    emit(this,'fracture',a,Math.max(ev.v,Math.hypot(a.vx,a.vy)*.35),tag,ev);
     const sp = Math.hypot(a.vx, a.vy), vol = clamp(0.25 + sp / 80, 0.2, 1);
     fx.snap(ev.x, ev.y, vol, tag);
     if (this.shedBudget < 40) { this.shedBudget += 2; fx.frag(ev.x, ev.y, a.vx, a.vy, tag === 'gear' ? 2 : 3, tag === 'gear' ? '#444' : '#cfd4da', 5 + sp * 0.12); }
@@ -710,29 +792,46 @@ export class Aircraft {
     else if (tag === 'wing') { const w = bm.ref; if (!w.leak) { w.leak = 1; } if (sp > 30 && w.cells[0].beams.filter(j=>j.broken).length >= 2) this.ruptureTank(w, ev.x, ev.y); }
     else if (tag === 'pylon') {
       const e = bm.ref;
-      if (e.pylons.filter(p => p.broken).length >= 2) this.killEngine(e, a.contact && sp > 25);
+      if (e.pylons.filter(p => p.broken).length >= 2) this.killEngine(e,sp>25 && this.ignitionSource(e));
       for (let i = 0; i < 6; i++) fx.spark(ev.x, ev.y, a.vx + rnd(-10, 10), a.vy + rnd(-6, 10), rnd(0.2, 0.7));
     } else if (tag === 'gear') { const g = bm.ref; if (!g.broken) { g.broken = true; g.wheel.stowed = false; this.say('GEAR COLLAPSE', 'bad'); } }
     else if (tag === 'fus' && this.airborne && this.agl > 30 && Math.random() < 0.4) fx.smoke(ev.x, ev.y, a.vx * 0.8, a.vy * 0.8, 1.5, 0.8, 1, 0.5);
-    if (tag === 'eng') this.killEngine(bm.ref, true);
+    if (tag === 'eng') this.killEngine(bm.ref,this.ignitionSource(bm.ref));
   }
 
   onHit(ev) {
     const n = ev.n, fx = this.fx, sp = ev.sp, slip = Math.abs(ev.slip || 0), W = this.world;
+    if(sp>2 || slip>12) emit(this,n.wheel?'tire':sp>5?'impact':'slide',n,sp+.15*slip,
+      ev.wall?'concrete':W.surface(n.x).name);
+    if(ev.wall && ev.obstacle && sp>9) {
+      const o=ev.obstacle;
+      o.scars ??= [];
+      if(o.scars.length<14 && !o.scars.some(p=>Math.hypot(p.x-n.x,p.y-n.y)<1.5)){
+        o.scars.push({x:n.x,y:n.y,r:clamp(sp*.045,.4,3)});
+        emit(this,'shatter',n,sp,'glass');
+        fx.frag(n.x,n.y,-n.vx*.08,3,8,'#95bbcb',7);
+        fx.dust(n.x,n.y,0,2,2,2,2);
+      }
+    }
     const gy = ev.wall ? n.y : W.height(n.x) + 0.05;
     this.stats.maxImpact = Math.max(this.stats.maxImpact, sp);
     const dir = Math.sign(ev.slip || n.vx || 1);
     if (n.wheel) {
+      if(!n.flat && sp>12 && !ev.wall && ev.surf!==5){
+        n.flat=true;n.r*=.77;
+        emit(this,'blowout',n,sp,'rubber');
+        fx.frag(n.x,gy,n.vx*.55,2,5,'#25252a',6);
+      }
       if (slip > 12 || sp > 1.5) {
         const k = clamp((slip - 8) / 50 + sp / 8, 0.15, 1);
         for (let i = 0; i < 2 + k * 3; i++) fx.smoke(n.x + rnd(-0.3, 0.3), gy + 0.2, dir * slip * 0.12 + rnd(-1, 1), rnd(0.3, 1.5), 0.6 + k, 0.6 + k, ev.surf === 0 ? 0.85 : 0.6, 0.35);
         if (ev.surf === 0) fx.decal(n.x, 1.2 + slip * 0.03, 'skid', 0.25 * k);
-        fx.chirp(k);
+
       }
       return;
     }
     const k = clamp((sp * 1.6 + slip * 0.6) / 50, 0.08, 1);
-    if (sp > 5) { fx.shake(clamp(sp / 28, 0.1, 1)); fx.thud(clamp(sp / 30, 0.1, 1)); }
+    if (sp > 5) fx.shake(clamp(sp / 28, 0.1, 1));
     fx.scrape(k);
     const hard = ev.surf === 0 || ev.surf === 3 || ev.wall;
     if (hard) {
@@ -750,7 +849,7 @@ export class Aircraft {
       fx.dust(n.x, gy + 0.3, n.vx * 0.25 + rnd(-1, 1), rnd(0.5, 3), 1 + k * 3.5, 1 + k * 1.6, col);
       if (slip > 4 || sp > 4) fx.decal(n.x, 0.9 + slip * 0.025, 'gouge', 0.3 + 0.5 * k);
     }
-    if (n.tag === 'eng' && (sp > 3 || slip > 25)) for (const en of this.engines) if (en.alive && en.nodes.includes(n)) this.killEngine(en, sp > 12 && slip > 20);
+    if (n.tag === 'eng' && (sp > 3 || slip > 25)) for (const en of this.engines) if (!en.fire && en.nodes.includes(n)) this.killEngine(en,hard && slip>20 && (sp>8 || !en.alive));
   }
 
   updateCells(dt) {
@@ -760,14 +859,16 @@ export class Aircraft {
       if (c.dead) continue;
       let broken = 0, def = 0;
       for (const bm of c.beams) { if (bm.broken) broken++; else { const d = Math.abs(bm.def); if (d > def) def = d; } }
+      if(def>.04 && c.crumple<=.04) emit(this,'buckle',c.n[0],def*100,c.kind);
       if (def > c.crumple) c.crumple = def;
       const nb = c.beams.length;
       if (c.skin < 2 && (c.n.some(n => n.comp !== c.n[0].comp) || broken >= 2 || def > 0.33)) { this.shed(c, true); c.skin = 2; }
       else if (c.skin < 1 && (broken >= 1 || def > 0.08)) { c.skin = 1; this.shed(c, false); }
       if (c.n.some(n => n.comp !== c.n[0].comp) || broken >= nb - 2) { c.dead = true; for (const t of c.tris) t.on = false; }
       else if (broken >= 2) for (const t of c.tris) t.on = false;
+      c.stage=c.dead?4:c.skin?3:c.crumple>.025?2:c.crumple>.005?1:0;
       // torn skin peels away in the slipstream
-      if (c.skin === 1 && Math.hypot(c.n[0].vx - this.wind.x,c.n[0].vy - this.wind.y) > 50 && Math.random() < dt * 0.25) { this.shed(c, true); c.skin = 2; }
+      if (c.skin === 1 && Math.hypot(c.n[0].vx - this.wind.x,c.n[0].vy - this.wind.y) > 50 && this.random() < dt * 0.25) { this.shed(c, true); c.skin = 2; }
     }
     for (const c of this.arcing) {
       c.arc -= dt;
@@ -821,6 +922,7 @@ export class Aircraft {
       c.arc = 2 + Math.random() * 5;
       this.arcing.add(c);
     }
+    if(c.win) emit(this,'shatter',ns[0],12,'glass');
     if (c.sub === 'cabin') { if (c.seat!=null && (ns.some(n=>n.comp!==ns[0].comp)||c.beams.filter(b=>b.broken).length>=c.beams.length-2)) fx.item('seat', cx + rnd(-0.4, 0.4), cy - 0.2, vx, vy); fx.frag(cx, cy, vx, vy, 3, '#e9d9a8', 6); }
     else if (c.sub === 'hold') { for (let i = 0; i < 2; i++) if (Math.random() < 0.55) fx.item('bag', cx + rnd(-0.4, 0.4), cy, vx, vy); }
     else if (c.kind === 'wing' || c.kind === 'fin' || c.kind === 'stab') fx.frag(cx, cy, vx, vy, 3, '#7d8792', 5);
@@ -838,22 +940,30 @@ export class Aircraft {
       const wet = n.y < 0 && W.height(n.x) < 0;
       if (f.t > f.life || wet) {
         if (!wet) fx.smolder(n, 6 + Math.random() * 10);
+        emit(this,'extinguish',n,2,'fuel');
         n.fire = null; list.splice(i, 1); continue;
       }
       const fade = Math.min(1, (f.life - f.t) / 4, f.t * 3 + 0.3), sz = f.size * fade * this.spec.R * 0.55 + 0.3;
+      // Deposit only the finite quantity carried away from an ignited spill.
+      if(f.trail>0 && !wet && n.y-W.height(n.x)<2.5 && Math.abs(n.vx)>5 &&
+          Math.abs(n.x-f.lastDeposit)>4+Math.sin(f.lastDeposit)*1.3) {
+        const amount=Math.min(f.trail,12+Math.cos(n.x*2)*3);
+        fx.groundFire(n.x,4+amount*.47,.32+amount*.033);
+        f.lastDeposit=n.x; f.trail-=amount;
+      }
       const rate = (22 * scale + 4) * dt;
       if (Math.random() < rate) fx.fire(n.x + rnd(-0.4, 0.4) * sz, n.y + rnd(-0.2, 0.4) * sz, n.vx * 0.85 + this.wind.x * 0.2 + rnd(-1, 1), n.vy * 0.85 + rnd(1.5, 4), sz * rnd(0.8, 1.5), rnd(0.35, 0.8));
-      if (Math.random() < rate * 0.6) fx.smoke(n.x + rnd(-0.5, 0.5), n.y + sz * 0.6, n.vx * 0.6 + this.wind.x * 0.5 + rnd(-1, 1), n.vy * 0.5 + rnd(2, 5), sz * rnd(.7, 1.3), rnd(2.5, 5.5), rnd(0, 0.36), 0.25);
+      if (Math.random() < rate * 0.6) fx.smoke(n.x + rnd(-0.5, 0.5), n.y + sz * 0.6, n.vx * 0.36 + this.wind.x * 0.5 + rnd(-1, 1), n.vy * 0.5 + rnd(2, 5), sz * rnd(1.1, 2.1), rnd(3.5, 6.5), rnd(0, 0.26), 0.4);
       // heat softens the structure around the fire until it sags and gives way
       for (const b of n.links) {
         if (b.broken || b.tag === 'gear') continue;
         b.damage += dt * .03 * f.size * fade;
         if (b.damage >= 1) this.sim.breakBeam(b, 0);
-        else if (b.damage > .5 && b.a.sleeping && Math.random() < dt * .2) this.sim.wake();
+        else if (b.damage > .5 && b.a.sleeping && this.random() < dt * .2) this.sim.wake();
       }
       if (spread) {
-        const bm = n.links[Math.random() * n.links.length | 0], o = bm.a === n ? bm.b : bm.a;
-        if (!bm.broken && !o.fire && Math.random() < (this.spills.length ? 0.1 : 0.03)) this.addFire(o, rnd(8, 30), f.size * rnd(0.6, 1));
+        const bm = n.links[this.random() * n.links.length | 0], o = bm.a === n ? bm.b : bm.a;
+        if (!bm.broken && !o.fire && this.random() < (this.spills.length ? 0.1 : 0.03)) this.addFire(o, this.random(8, 30), f.size * this.random(0.6, 1));
       }
     }
     if (list.length) for (const c of this.cells) {
