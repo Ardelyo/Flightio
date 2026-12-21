@@ -48,6 +48,16 @@ function wound(a, d, i, iv, p, h) {
   if (s > .3 && W0(a, p[0])) fx.decal(p[0] + vx * .02, .25 + .6 * s, 'blood', .25 + .4 * s);
 }
 
+function hinge(A, J, B, fx, fy, side, Q) {
+  const mx = (A[0] + B[0]) / 2, my = (A[1] + B[1]) / 2, fl = Math.hypot(fx, fy);
+  // a nearly straight limb, or no clear facing, is left alone
+  if (fl < 1e-3 || ((J[0] - mx) * fx + (J[1] - my) * fy) / fl * side > -.18 * Math.hypot(B[0] - A[0], B[1] - A[1])) return;
+  const lx = B[0] - A[0], ly = B[1] - A[1], l2 = lx * lx + ly * ly || 1e-9;
+  const t = ((J[0] - A[0]) * lx + (J[1] - A[1]) * ly) / l2, px = A[0] + lx * t, py = A[1] + ly * t;
+  // carry the previous position along so the flip adds no velocity
+  const dx = 2 * px - 2 * J[0], dy = 2 * py - 2 * J[1];
+  J[0] += dx; J[1] += dy; Q[0] += dx; Q[1] += dy;
+}
 function physics(a, d, dt) {
   const W = a.world, n = d.pts.length, sub = 2, h = dt / sub, S = d.S;
   let fast = 0;
@@ -84,6 +94,12 @@ function physics(a, d, dt) {
       const k = (l - target) / l * .5;
       p[0] += dx * k; p[1] += dy * k; q[0] -= dx * k; q[1] -= dy * k;
     }
+    // knees and elbows are hinges: a joint pushed the wrong way is mirrored back
+    // across its limb line, which keeps both bone lengths
+    const P = d.pts, fx = (P[7][0] - P[5][0]) + (P[8][0] - P[6][0]), fy = (P[7][1] - P[5][1]) + (P[8][1] - P[6][1]);
+    const Qv = d.prev;
+    hinge(P[0], P[3], P[5], fx, fy, 1, Qv[3]); hinge(P[0], P[4], P[6], fx, fy, 1, Qv[4]);
+    hinge(P[1], P[9], P[11], fx, fy, -1, Qv[9]); hinge(P[1], P[10], P[12], fx, fy, -1, Qv[10]);
     for (let i = 0; i < n; i++) {
       const p = d.pts[i], q = d.prev[i], r = RAD[i] * S, gh = W.height(p[0]);
       if (gh < 0 || p[1] - r >= gh) continue;
@@ -172,7 +188,8 @@ export function stepDolls(a, dt) {
       if (ahead < -.1 || (d.goal - d.x) * d.face <= 0) { d.state = 'idle'; d.t = 0; }
       else { d.x += d.face * speed * dt; d.dist += speed * dt; }
       if (hurt > .3 && a.blood !== false && hash(a.t * 17.3 + d.id) < dt * 2.5 * hurt) a.fx.blood(d.x - d.face * .1, .7 * d.S, d.face * .3, 0);
-      const R = gait(L, d.dist / strideLen(L, g), g);
+      // stride scaled with the drawn body so the planted foot keeps pace with the ground
+      const R = gait(L, d.dist / (strideLen(L, g) * d.S / L.h * .66), g);
       d.pts = worldPose(d, R, L, d.x, Math.max(0, W.height(d.x)));
       d.mood = 1;
       continue;

@@ -10,38 +10,38 @@ export const SPECS = {
     noseLen: 1.5, noseTop: 0.32, noseBot: -0.42, noseCap: 0.5, tailLen: 3.9, tailTop: 0.42, tailBot: 0.16, tailCap: 0.45,
     canopy: [-1.5, 0.95, 0.52], floorY: 0,
     mass: { fus: 300, wing: 85, tail: 28, gear: 42, payload: 170, fuelMax: 120, fuel: 90 },
-    wing: { x0: 0.3, y: -0.42, cr: 1.65, ct: 1.15, span: 5.2, sweep: 0.12, drop: 0.5, rise: 0.42, S: 15.2, cla: 4.9, a0: -0.04, as: 0.27, cd0: 0.034, k: 0.058, acAhead: 0.12 },
+    wing: { x0: 0.3, y: -0.42, cr: 1.65, ct: 1.15, span: 5.2, sweep: 0.12, drop: 0.5, rise: 0.42, S: 15.2, cla: 4.9, a0: -0.04, as: 0.27, cd0: 0.027, k: 0.058, acAhead: 0.12 },
     flap: { da: 0.05, cd: 0.014 },
     tail: { S: 3.3, x0: 0.35, cr: 1.05, ct: 0.7, sweep: 0.25, y: 0.28, drop: 0.26, rise: 0.22, a: 3.6, tau: 0.55, inc: -0.02, dmax: 0.45 },
     fin: { x0: 0.3, cr: 1.25, ct: 0.6, sweep: 0.75, h: 1.35 },
     gear: { len: 0.7, wr: 0.19, noseX: 1.75, aft: 0.3, defl: 0.07, fixed: true },
     engine: { type: 'prop', P: 134000, Ts: 3100, eta: 0.8, mass: 185, rad: 0.95, spool: 1.6, burn: 0.011 },
-    vne: 88, gLimit: 5.5, vr: 30, vapp: 36,
+    vne: 88, gLimit: 4.4, vr: 30, vapp: 36,
   },
   arrow: {
     id: 'arrow', name: 'Arrow J2', sub: 'Jet trainer · single turbofan', Ln: 5.4, Lt: 6.6, R: 0.78, rows: 2, ds: 0.75, nr: 0.15, str: 0.55,
     noseLen: 3.4, noseTop: -0.12, noseBot: -0.34, noseCap: 0.8, tailLen: 3.6, tailTop: 0.5, tailBot: 0.0, tailCap: 0.5,
     canopy: [0.3, 3.5, 0.62], floorY: 0,
     mass: { fus: 1500, wing: 340, tail: 120, gear: 190, payload: 200, fuelMax: 1300, fuel: 900 },
-    wing: { x0: -0.3, y: -0.3, cr: 2.7, ct: 1.0, span: 4.7, sweep: 1.7, drop: 0.55, rise: 0.45, S: 17.5, cla: 4.4, a0: -0.02, as: 0.29, cd0: 0.02, k: 0.08, acAhead: 0.2 },
+    wing: { x0: -0.3, y: -0.3, cr: 2.7, ct: 1.0, span: 4.7, sweep: 1.7, drop: 0.55, rise: 0.45, S: 17.5, cla: 4.4, a0: -0.02, as: 0.29, cd0: 0.017, k: 0.08, acAhead: 0.2 },
     flap: { da: 0.05, cd: 0.014 },
     tail: { S: 4.6, x0: 0.3, cr: 1.6, ct: 0.7, sweep: 1.0, y: 0.15, drop: 0.3, rise: 0.25, a: 3.6, tau: 0.6, inc: -0.02, dmax: 0.45 },
     fin: { x0: 0.5, cr: 2.3, ct: 0.9, sweep: 1.7, h: 2.1 },
     gear: { len: 1.0, wr: 0.27, noseX: 3.2, aft: 0.55, defl: 0.09 },
     engine: { type: 'jet', T: 27000, mass: 620, x0: -4.2, x1: -1.4, spool: 0.45, burn: 2.4e-5 },
-    vne: 265, gLimit: 8, vr: 62, vapp: 72,
+    vne: 265, gLimit: 7, vr: 62, vapp: 72,
   },
   meridian: {
     id: 'meridian', name: 'Meridian 220', sub: 'Airliner · twin turbofan', Ln: 17.2, Lt: 20.4, R: 2.0, rows: 3, ds: 1.25, nr: 0.28, str: 0.4,
     noseLen: 5.6, noseTop: -0.25, noseBot: -1.05, noseCap: 1.0, tailLen: 11.5, tailTop: 1.7, tailBot: 0.85, tailCap: 1.1, floorY: -0.55,
     mass: { fus: 19000, wing: 4200, tail: 1500, gear: 2200, payload: 9000, fuelMax: 18000, fuel: 9000 },
-    wing: { x0: 1.5, y: -1.35, cr: 6.4, ct: 1.7, span: 17, sweep: 7.6, drop: 1.25, rise: 0.95, S: 122, cla: 5.2, a0: -0.035, as: 0.25, cd0: 0.022, k: 0.042, acAhead: 0.55 },
-    flap: { da: 0.06, cd: 0.017 },
+    wing: { x0: 1.5, y: -1.35, cr: 6.4, ct: 1.7, span: 17, sweep: 7.6, drop: 1.25, rise: 0.95, S: 122, cla: 5.2, a0: -0.035, as: 0.25, cd0: 0.017, k: 0.042, acAhead: 0.55 },
+    flap: { da: 0.09, cd: 0.02 },
     tail: { S: 31, x0: 1.0, cr: 3.9, ct: 1.5, sweep: 3.0, y: 0.95, drop: 0.5, rise: 0.4, a: 4.0, tau: 0.5, inc: -0.035, dmax: 0.44 },
     fin: { x0: 1.3, cr: 5.6, ct: 2.0, sweep: 5.0, h: 6.0 },
     gear: { len: 2.9, wr: 0.58, noseX: 13.4, aft: 1.4, defl: 0.12 },
     engine: { type: 'pod', T: 118000, mass: 2500, len: 3.8, rad: 0.98, fwd: 1.5, drop: 1.18, spool: 0.3, burn: 1.6e-5, reverse: true },
-    vne: 185, gLimit: 3.6, vr: 74, vapp: 72,
+    vne: 185, gLimit: 2.5, vr: 74, vapp: 72, pressurised: true,
   },
 };
 
@@ -89,7 +89,9 @@ function build(sim, S, wx, gx) {
   const xa = -Lt + S.tailCap, xb = Ln - S.noseCap, ns = Math.round((xb - xa) / S.ds) + 1, rows = S.rows;
   const grid = [], xs = [];
   const nfus = rows * ns + 2, mf = S.mass.fus / nfus, side = (Ln + Lt) * 2 * R;
-  const no = { r: nr, tag: 'fus', cdn: side / nfus, cda: side / nfus * 0.008 };
+  // cd0 on the wing stands for the whole airframe; the body keeps only a little axial drag
+  // of its own so that a detached fuselage section still slows down
+  const no = { r: nr, tag: 'fus', cdn: side / nfus, cda: side / nfus * 0.0015 };
   for (let i = 0; i < ns; i++) xs.push(xa + (xb - xa) * i / (ns - 1));
   for (let r = 0; r < rows; r++) {
     grid[r] = [];
@@ -141,8 +143,8 @@ function build(sim, S, wx, gx) {
     const fr = [0, 0.42, 1], cdn = W.S / 12 * 1.25;
     for (let j = 0; j < 3; j++) {
       const le = wx + 0.25 * W.cr - W.sweep * fr[j], ch = W.cr + (W.ct - W.cr) * fr[j], y = W.y + fr[j] * (sd > 0 ? -W.drop : W.rise);
-      const a = sim.node(le, y, S.mass.wing / 6, { r: nr * 0.8, tag: 'wing', cdn, cda: cdn * 0.02 });
-      const b = sim.node(le - ch, y, S.mass.wing / 6, { r: nr * 0.8, tag: 'wing', cdn, cda: cdn * 0.02 });
+      const a = sim.node(le, y, S.mass.wing / 6, { r: nr * 0.8, tag: 'wing', cdn, cda: cdn * 0.005 });
+      const b = sim.node(le - ch, y, S.mass.wing / 6, { r: nr * 0.8, tag: 'wing', cdn, cda: cdn * 0.005 });
       a.axn = b; b.axn = a;
       if (j < 2) { addM(a, S.mass.fuel / 8); addM(b, S.mass.fuel / 8); a.dry = a.m - S.mass.fuel / 8; b.dry = b.m - S.mass.fuel / 8; }
       w.nd.push([a, b]); w.nodes.push(a, b); w.wt.push(LIFT_W[j][0], LIFT_W[j][1]); w.ok.push(true, true);
@@ -174,7 +176,7 @@ function build(sim, S, wx, gx) {
   const T = S.tail, tx0 = -Lt + T.x0;
   for (const sd of [-1, 1]) {
     const st = { side: sd, nodes: [], ok: [], on: true };
-    const ty = sd > 0 ? -T.drop : T.rise, o = { r: nr * 0.7, tag: 'stab', cdn: T.S / 8 * 1.2, cda: 0.01 };
+    const ty = sd > 0 ? -T.drop : T.rise, o = { r: nr * 0.7, tag: 'stab', cdn: T.S / 8 * 1.2, cda: 0.003 };
     const a = sim.node(tx0 + T.cr, T.y, S.mass.tail / 12, o), b = sim.node(tx0, T.y, S.mass.tail / 12, o);
     const c = sim.node(tx0 + T.cr - T.sweep, T.y + ty, S.mass.tail / 12, o), d = sim.node(tx0 + T.cr - T.sweep - T.ct, T.y + ty, S.mass.tail / 12, o);
     a.axn = b; b.axn = a; c.axn = d; d.axn = c;
@@ -205,7 +207,8 @@ function build(sim, S, wx, gx) {
     const ia = near(x), A = grid[0][ia], yk = prof(x)[0];
     const wn = sim.node(x, -R - Gr.len + Gr.wr, S.mass.gear * (main ? 0.7 : 0.3), { r: Gr.wr, wheel: true, tag: 'gear', cdn: Gr.wr * Gr.wr * 0.7, buoy: 0.3 });
     const load = (main ? 0.92 : 0.3) * M * G, k = load / Gr.defl, c = 1.0 * Math.sqrt(k * M * (main ? 0.9 : 0.15));
-    const snapC = Math.min(0.6, Math.max(0.2, Gr.defl * 4.2 / (Gr.len - Gr.wr)));
+    // struts fail in compression a little past their design stroke: about 2x the certified sink rate
+    const snapC = Math.min(0.4, Math.max(0.1, Gr.defl * 2.4 / (Gr.len - Gr.wr)));
     const upY = yk + Gr.wr * 0.4;
     const g = { main, wheel: wn, beams: [], broken: false, x, upY };
     [[A, 0.55, 1], [grid[0][Math.max(0, ia - 2)], 0.3, 0.3], [grid[0][Math.min(ns - 1, ia + 2)], 0.3, 0.3]].forEach(([n, kf, cf]) => {
@@ -356,7 +359,7 @@ export class Aircraft {
       CL *= 1 - 0.35 * brk;
       const sa = Math.sin(alpha);
       const ge = 1 - 0.45 * Math.exp(-4.5 * Math.max(0, this.agl) / (W.span * 2));
-      const CD = W.cd0 + W.k * CL * CL * (1 - st) * ge + st * (0.08 + 1.75 * sa * sa) + F.cd * this.flap + 0.02 * this.gearPos + 0.055 * brk;
+      const CD = W.cd0 + W.k * CL * CL * (1 - st) * ge + st * (0.08 + 1.75 * sa * sa) + F.cd * this.flap + (S.gear.fixed ? 0 : 0.02 * this.gearPos) + 0.055 * brk;
       this.stallF = st;
       const L = q * W.S * 0.5 * CL, D = q * W.S * 0.5 * CD;
       const Fx = (-rvy * L - rvx * D) / V, Fy = (rvx * L - rvy * D) / V;
@@ -409,6 +412,8 @@ export class Aircraft {
       for (const bm of g.beams) {
         bm.rest = Math.max(.01, Math.hypot(bm.dx, bm.mountY - y));
         bm.comp = bm.comp0;
+        // a strut folded into its bay is braced by the structure, not loaded along its stroke
+        bm.snapC0 ??= bm.snapC; bm.snapC = p < 0.35 ? 0.6 : bm.snapC0;
       }
       g.wheel.stowed = !g.broken && p < 0.35;
     }
@@ -647,7 +652,8 @@ export class Aircraft {
     this.stall = !this.dead && this.aeroOK && this.airborne && this.V > 8 && (this.stallF || 0) > 0.25;
     // --- overstress and flutter
     const intact = this.wings[0].on && this.wings[1].on;
-    if (!this.dead && this.airborne && intact && Math.abs(this.gN) > S.gLimit * 1.3) {
+    // ultimate load is 1.5x the limit load; negative limits are about 40% of positive
+    if (!this.dead && this.airborne && intact && (this.gN > S.gLimit * 1.5 || this.gN < -S.gLimit * 0.4 * 1.5)) {
       this.overG += dt;
       if (this.overG > 0.25) {
         const strain = w => w.attach.reduce((load,b) => load + (b.broken ? 1 : b.damage + Math.abs(b.def)),0);

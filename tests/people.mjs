@@ -72,7 +72,7 @@ assert.ok(a.dolls.filter(d=>d.state==='walk'||d.state==='idle').every(d=>!d.dead
     for(let j=0;j<6;j++){a.applyForces(1/600);sim.step(1/600)}
     world.time+=.01;a.update(.01);fx.update(.01,a.wind);stepRigs(a,.01);updateRescue(a);
   }
-  const fatal=a.rigs.map((r,i)=>r.fatal?i:-1).filter(i=>i>=0);
+  const fatal=a.rigs.map((r,i)=>r.fatal&&!r.out?i:-1).filter(i=>i>=0);
   assert.ok(fatal.length>0);
   assert.ok(fatal.every(i=>a.mood[i]===6));
   if(a.rescue) assert.ok(fatal.every(i=>!a.rescue.order.includes(i)));

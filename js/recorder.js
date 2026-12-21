@@ -1,7 +1,7 @@
 // Store rendering state instead of video. The live solver stays paused while
 // a separate drawing model is scrubbed, including through random failures.
 const channels = ['cx','cy','cvx','cvy','pitch','agl','gearPos','flap','elev','spoil',
-  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart','breachT'];
+  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart','breachT','masksT'];
 const particles = ['k','x','y','vx','vy','size','life','max','a','c'];
 function pack(list, keys, limit = list.length) {
   const count = Math.min(limit,list.length);

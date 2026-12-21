@@ -55,7 +55,9 @@ export function updateRescue(a) {
   }
   a.ctl.engine=false;
   a.rescue={partner,departures,dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),order,
-    need:order.map(id=>Math.min(1,need(id))),fear:order.map(id=>a.rigs[id].fear)};
+    need:order.map(id=>Math.min(1,need(id))),fear:order.map(id=>a.rigs[id].fear),
+    // injuries come from the crushed bay around the seat, not from smoke or fright
+    hurt:order.map(id=>Math.min(1,(a.seats[id].crumple||0)*3))};
   a.evacStart=a.t;
 }
 export function evacuated(a) {
@@ -121,8 +123,8 @@ function planRescue(a,end,landing,rise){
   const n=R0.order.length, ditched=a.ditched;
   const target=i=>(ditched?5:R0.staging)+(n-1-i)*spacing(a);
   const info=R0.order.map((id,i)=>{
-    const L=look(id), need=R0.need?.[i]??0, fear=R0.fear?.[i]??0, r=hash(id*5.7+.3);
-    const limp=need>.6 && r<.45 && !L.kid && i>0 ? .75 : 0;
+    const L=look(id), need=R0.need?.[i]??0, fear=R0.fear?.[i]??0, hurt=R0.hurt?.[i]??0, r=hash(id*5.7+.3);
+    const limp=hurt>.5 && r<.6 && !L.kid && i>0 ? .75 : 0;
     const hurry=!limp && !L.old && (fear>.55 || r>.8);
     let v=(L.kid?1.35:L.old?.85:1.25)*(.88+.25*r)*(limp?.7:1)*(hurry?1.4:1);
     // the first out leads the way to the pickup point
@@ -131,7 +133,7 @@ function planRescue(a,end,landing,rise){
     const d=R0.departures[i], tSlide=d+.55;
     const Ls=Math.hypot(end,landing+rise), acc=ditched?3.2:4.4, Ts=Math.sqrt(2*Ls/acc);
     const tBottom=tSlide+Ts, tUp=tBottom+(ditched?.35:L.old?1.3:L.kid?.55:.8);
-    return {id,L,need,limp,hurry,v,d,tSlide,Ts,Ls,acc,tBottom,tUp,r,slide:Math.floor(r*3)};
+    return {id,L,need,hurt,limp,hurry,v,d,tSlide,Ts,Ls,acc,tBottom,tUp,r,slide:Math.floor(r*3)};
   });
   info.forEach((f,i)=>{
     const j=R0.partner[i];
@@ -326,7 +328,7 @@ export function drawRescue(c,V,a) {
     const f=info[i], L=f.L;
     if(t<f.d) continue;
     const o={t:a.t,mood:f.hurry||f.need>.3?1:0,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1};
-    if(f.need>.6 && a.blood!==false) o.wounds=f.need>.8?[[2,.45,i*7],[9,.5,i*7+1],[3,.3,i*7+2]]:[[2,.3,i*7],[11,.35,i*7+1]];
+    if(f.hurt>.5 && a.blood!==false) o.wounds=f.hurt>.8?[[2,.45,i*7],[9,.5,i*7+1],[3,.3,i*7+2]]:[[2,.3,i*7],[11,.35,i*7+1]];
     let R, x, y, face=1, rot=0;
     if(t<f.tSlide){
       const u=(t-f.d)/.55;
