@@ -31,6 +31,15 @@ export function decorate(ac) {
     const xm = c.lx;
     if (c.kind === 'fus') {
       lay.fus.push(c);
+      // Longitudinal stringers, frame flanges, service runs and fasteners.
+      for (const v of [.16,.46,.78]) {
+        I.push(['r',0,v,1,.035,'#222a30'],['r',0,v+.025,1,.012,'#89949b']);
+      }
+      for (const u of [.02,.5,.96]) {
+        I.push(['r',u,0,.04,1,'#9da5a7'],['r',u,0,.014,1,'#cbd2d2']);
+        for (let j=1;j<8;j++) I.push(['c',u+.02,j/8,.016,.012,'#273139']);
+      }
+      I.push(['q',0,1,.84,.91,.858,.928,'#efa452'],['q',0,1,.81,.88,.826,.896,'#c44c36']);
       I.push(['r', 0, 0, 0.05, 1, '#5d656e'], ['r', 0.5, 0, 0.035, 1, '#525a63'], ['r', 0, 0.3, 1, 0.02, '#4b525a'], ['r', 0, 0.62, 1, 0.02, '#4b525a']);
       if (id === 'meridian') {
         if (c.row === 1) {
@@ -64,6 +73,7 @@ export function decorate(ac) {
         else { band(c, 0.02, 0.1, L.accent); if (xm > 0.2 && xm < 1.3) band(c, -0.42, -0.08, '#11151a'); }
         if (xm > can[0] - 0.1 && xm < can[1] + 0.1) {
           c.glass = true; c.sub = 'cockpit';
+          const lower = []; band(c, -3, sill, L.body[0], lower); P.unshift(...lower);
           band(c, sill, 3, 'rgba(150,200,230,0.42)'); band(c, sill, sill + 0.03, '#5c6670');
           const q = P[P.length - 2];
           P.push(['q', 0, 1, Math.max(q[5] - 0.06, q[3]), Math.max(q[6] - 0.06, q[4]), q[5], q[6], 'rgba(255,255,255,0.35)']);
@@ -76,6 +86,9 @@ export function decorate(ac) {
           }
         }
       }
+      P.push(['r',0,0,.011,1,'rgba(26,49,70,.14)']);
+      for(let i=1;i<9;i++) P.push(['c',.034,i/9,.009,.006,'rgba(22,39,57,.24)']);
+      if(c.sub === 'cabin') P.push(['r',0,.81,1,.028,'#ffffff99']);
     } else if (c.kind === 'nose' || c.kind === 'tailcone') {
       lay.fus.push(c);
       [c.col, c.colT] = (id === 'meridian' && c.row === 0) ? L.belly : L.body;
@@ -141,11 +154,15 @@ function prims(ctx, list) {
 function drawCell(ctx, V, c) {
   if (c.dead) return;
   const ns = c.n;
+  ctx.save();
+  base(ctx,V); poly(ctx,V,ns);
+  ctx.clip();
   if (c.skin > 0 || c.glass) {
     base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = c.innerCol; ctx.fill();
     tf(ctx, V, c); prims(ctx, c.inner);
   }
-  if (c.skin >= 2) return;
+  if (c.glass && !c.skin) { tf(ctx,V,c); prims(ctx,c.prims); ctx.restore(); return; }
+  if (c.skin >= 2) { ctx.restore(); return; }
   const torn = c.skin === 1;
   if (torn) {
     ctx.save(); tf(ctx, V, c);
@@ -163,7 +180,17 @@ function drawCell(ctx, V, c) {
   tf(ctx, V, c); prims(ctx, c.prims);
   if (c.crumple > 0.02) { ctx.globalAlpha = Math.min(1, c.crumple * 5); prims(ctx, c.creases); ctx.globalAlpha = 1; }
   if (c.soot > 0.02) { base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = `rgba(16,14,12,${c.soot * 0.82})`; ctx.fill(); }
-  if (torn) ctx.restore();
+  if (torn) {
+    ctx.restore();
+    // Expose the bright, fractured edge of the skin and the wiring beneath.
+    tf(ctx,V,c);
+    ctx.beginPath();
+    for (const [x,y] of c.hole) ctx.lineTo(x,y);
+    ctx.closePath();
+    ctx.lineWidth=.035; ctx.strokeStyle='#929ea6'; ctx.stroke();
+    ctx.lineWidth=.012; ctx.strokeStyle='#e6ebec'; ctx.stroke();
+  }
+  ctx.restore();
 }
 
 let podGrad = null;
@@ -171,7 +198,7 @@ function drawPod(ctx, V, e, ac) {
   const c = e.cell, q = e.nodes, far = e.side < 0;
   if (c.dead) return;
   const w = e.wing, le = w.nd[1][0];
-  if (e.pylons.some(p => !p.broken)) {
+  if (le.comp===q[2].comp && e.pylons.some(p => !p.broken)) {
     base(ctx, V); ctx.beginPath();
     ctx.moveTo(sx(V, q[3].x + (q[2].x - q[3].x) * 0.25), sy(V, q[3].y + (q[2].y - q[3].y) * 0.25));
     ctx.lineTo(sx(V, q[2].x), sy(V, q[2].y)); ctx.lineTo(sx(V, le.x), sy(V, le.y)); ctx.lineTo(sx(V, le.x - 1.6), sy(V, le.y));
@@ -228,6 +255,7 @@ function drawGear(ctx, V, ac) {
   base(ctx, V);
   ctx.lineCap = 'round';
   for (const g of ac.gears) {
+    if (g.wheel.stowed) continue;
     const wn = g.wheel, x = sx(V, wn.x), y = sy(V, wn.y);
     g.beams.forEach((bm, i) => {
       if (bm.broken) return;
@@ -258,17 +286,54 @@ export function drawAircraft(ctx, V, ac) {
   base(ctx, V);
   ctx.beginPath();
   for (const bm of ac.sim.beams) {
-    if (bm.broken || bm.tag === 'gear') continue;
+    if (bm.broken || bm.tag === 'gear' || (!ac.stats.breaks && (bm.tag==='pylon'||bm.tag==='eng'))) continue;
     ctx.moveTo(sx(V, bm.a.x), sy(V, bm.a.y)); ctx.lineTo(sx(V, bm.b.x), sy(V, bm.b.y));
   }
   ctx.strokeStyle = '#4a5159'; ctx.lineWidth = Math.max(1, 0.08 * V.z); ctx.lineCap = 'round'; ctx.stroke();
+  if (ac.stats.breaks) {
+    ctx.strokeStyle='#a4adb4'; ctx.lineWidth=Math.max(.5,.028*V.z); ctx.stroke();
+    // Torn stringers remain anchored to each surviving end.
+    for (const bm of ac.sim.beams) {
+      if (!bm.broken || bm.tag!=='fus') continue;
+      for(const n of [bm.a,bm.b]){
+        const link=n.links.find(l=>!l.broken);
+        if(!link) continue;
+        const m=link.a===n?link.b:link.a;
+        const other=bm.a===n?bm.b:bm.a;
+        const rot=Math.atan2(m.y-n.y,m.x-n.x)-Math.atan2(m.ly-n.ly,m.lx-n.lx);
+        const a=rot+Math.atan2(other.ly-n.ly,other.lx-n.lx);
+        const len=Math.min(.48,bm.rest0*.32)*V.z;
+        const x=sx(V,n.x),y=sy(V,n.y);
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+len*.68*Math.cos(a),y-len*.68*Math.sin(a));
+        ctx.lineTo(x+len*Math.cos(a+.22),y-len*Math.sin(a+.22));
+        ctx.lineWidth=Math.max(1,.065*V.z);ctx.strokeStyle='#64717c';ctx.stroke();
+        ctx.lineWidth=Math.max(.5,.022*V.z);ctx.strokeStyle='#d3dbe0';ctx.stroke();
+      }
+    }
+  }
   for (const c of lay.far) drawCell(ctx, V, c);
   for (const e of ac.engines) if (e.type === 'pod' && e.side < 0) drawPod(ctx, V, e, ac);
   drawGear(ctx, V, ac);
   for (const c of lay.fin) drawCell(ctx, V, c);
   for (const c of lay.fus) drawCell(ctx, V, c);
+  if(S.id==='meridian'){
+    // Paint the registration and titles one bay at a time so they tear with the hull.
+    for(const c of lay.fus){
+      if(c.kind!=='fus'||c.row!==1||c.skin||c.dead||c.lx < -12 || c.lx > 11) continue;
+      const aft=c.lx < 0;
+      if(aft ? c.lx > -8 : c.lx < 3) continue;
+      ctx.save();base(ctx,V);poly(ctx,V,c.n);ctx.clip();
+      tf(ctx,V,c);
+      const height=c.n[3].ly-c.n[0].ly;
+      ctx.scale(1/(c.x1-c.x0),-1/height);
+      ctx.font='1px Panel';ctx.fillStyle='#104052';ctx.textAlign='left';ctx.textBaseline='alphabetic';
+      ctx.translate((aft?-11.5:3.9)-c.x0,c.n[0].ly-.92);
+      ctx.scale(aft?.58:1.18,aft?.58:1);
+      ctx.fillText(aft?'F-M220':'M E R I D I A N',0,0);ctx.restore();
+    }
+  }
   // jet exhaust glow
-  for (const e of ac.engines) if (e.type === 'jet' && e.n > 0.3 && e.alive) {
+  for (const e of ac.engines) if (ac.fx.enabled && e.type === 'jet' && e.n > 0.3 && e.alive) {
     const t = ac.tailN, o = t.axn; base(ctx, V);
     const dx = t.x - o.x, dy = t.y - o.y, l = Math.hypot(dx, dy) || 1, len = (0.6 + e.n * 1.6);
     const g = ctx.createLinearGradient(sx(V, t.x), sy(V, t.y), sx(V, t.x + dx / l * len), sy(V, t.y + dy / l * len));

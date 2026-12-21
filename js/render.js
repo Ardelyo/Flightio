@@ -4,7 +4,7 @@ import { drawAircraft, drawLights } from './acdraw.js';
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const SKY = [
-  { top: '#1f6fd0', mid: '#6fb1ea', low: '#cfe6f6', amb: null, sun: '#fff7d6', cloud: 'day', haze: '#b9d5ea' },
+  { top: '#2263a2', mid: '#519bd5', low: '#cfe6f6', amb: null, sun: '#fff7d6', cloud: 'day', haze: '#b9d5ea' },
   { top: '#27275a', mid: '#c0607a', low: '#ffc98f', amb: 'rgba(70,30,60,0.24)', sun: '#ffb070', cloud: 'dusk', haze: '#d99a86' },
   { top: '#02040b', mid: '#081226', low: '#14233f', amb: 'rgba(3,7,22,0.66)', sun: '#dfe8ff', cloud: 'night', haze: '#1a2a44' },
 ];
@@ -48,7 +48,7 @@ export class Renderer {
   }
 
   draw(ac, cam, env) {
-    const ctx = this.ctx, V = this.V, W = this.W, H = this.H, world = this.world, fx = this.fx;
+    const ctx = this.ctx, V = this.V, W = this.W, H = this.viewHeight || this.H, world = this.world, fx = this.fx;
     const sk = SKY[env.tod], night = env.tod === 2 ? 1 : env.tod === 1 ? 0.35 : 0;
     const sh = fx.shakeAmt * fx.shakeAmt * 9 / Math.max(2, cam.z) * (env.shake ? 1 : 0);
     V.z = cam.z; V.x = cam.x + (Math.random() - 0.5) * sh; V.y = cam.y + (Math.random() - 0.5) * sh; V.cw = W / 2; V.ch = cam.cy;
@@ -60,7 +60,7 @@ export class Renderer {
     g.addColorStop(0, sk.top); g.addColorStop(hz * 0.72, sk.mid); g.addColorStop(hz, sk.low); g.addColorStop(1, sk.low);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
     if (env.tod === 2) { ctx.fillStyle = '#fff'; for (const s of this.stars) { ctx.globalAlpha = 0.35 + 0.5 * hash(s[0] * 90 + Math.floor(env.time * 2 + s[2] * 7)); ctx.fillRect(s[0] * W, s[1] * H, s[2], s[2]); } ctx.globalAlpha = 1; }
-    const sunX = W * 0.74, sunY = env.tod === 1 ? clamp(Y(0) - 46 + V.y * V.z * 0.9, 40, H) - V.y * V.z * 0.9 * 0 : H * 0.16;
+    const sunX = W * 0.69, sunY = env.tod === 1 ? clamp(Y(0) - 46 + V.y * V.z * 0.9, 40, H) - V.y * V.z * 0.9 * 0 : H * 0.245;
     { const sy2 = env.tod === 1 ? clamp(V.ch + V.y * V.z * 0.04 - 40, 30, H * 0.8) : sunY, r = env.tod === 2 ? 15 : 24;
       const sg = ctx.createRadialGradient(sunX, sy2, 0, sunX, sy2, r * 6); sg.addColorStop(0, sk.sun); sg.addColorStop(0.16, sk.sun); sg.addColorStop(0.17, env.tod === 2 ? 'rgba(200,215,255,0.12)' : 'rgba(255,230,170,0.4)'); sg.addColorStop(1, 'rgba(255,220,160,0)');
       ctx.fillStyle = sg; ctx.fillRect(sunX - r * 6, sy2 - r * 6, r * 12, r * 12); }
@@ -75,7 +75,7 @@ export class Renderer {
         ctx.lineTo(px, base - hh);
       }
       ctx.lineTo(W, H);
-      ctx.fillStyle = env.tod === 2 ? ['#0a1426', '#0b172a', '#0c1a2b'][l] : env.tod === 1 ? ['#a8707e', '#7d5570', '#553f5e'][l] : ['#a9c6dd', '#8fb2c9', '#6f9aa8'][l];
+      ctx.fillStyle = env.tod === 2 ? ['#0a1426', '#0b172a', '#0c1a2b'][l] : env.tod === 1 ? ['#a8707e', '#7d5570', '#553f5e'][l] : ['#78a8ac', '#508e81', '#30775e'][l];
       ctx.fill();
     }
     // ---- clouds
@@ -90,6 +90,32 @@ export class Renderer {
       ctx.globalAlpha = 1;
     };
     cloudPass(false);
+    // Distant apron, with slower parallax than the runway.
+    for (const runway of world.runways) {
+      if(V.x<runway.x0-200 || V.x>runway.x1+200) continue;
+      const y=Y(runway.y);
+      if(y>H+250) continue;
+      const scale=Math.min(1.35,W/670,H/395)*Math.min(1,V.z/4);
+      const shift=(V.x-runway.x0-260)*.22*V.z;
+      ctx.save();ctx.translate(0,y);ctx.scale(scale,scale);
+      for(let i=Math.floor(shift/scale/9)-1;i<(W+shift)/scale/9+2;i++){
+        const x=i*9-shift/scale,h=7+hash(i)*14;
+        ctx.fillStyle=night?'#1a2831':i%2?'#24584b':'#32654f';
+        ctx.beginPath();ctx.moveTo(x-9,0);ctx.lineTo(x,-h);ctx.lineTo(x+9,0);ctx.fill();
+      }
+      ctx.translate((W*.115-shift)/scale,0);
+      const rect=(x,y,w,h,col)=>{ctx.fillStyle=col;ctx.fillRect(x,y,w,h)};
+      const concrete=night?'#494655':'#9eafb2', glass=night?'#e5b375':'#355567';
+      rect(-120,-26,195,26,concrete);rect(-122,-28,198,3,'#647481');
+      for(let i=-116;i<70;i+=11)rect(i,-21,9,8,glass);
+      rect(-9,-90,18,90,concrete);rect(2,-90,7,90,'#71818a');
+      rect(-17,-87,34,6,'#516372');rect(-20,-103,40,16,concrete);
+      for(let i=-18;i<20;i+=9)rect(i,-102,8,11,glass);
+      rect(-23,-106,46,4,'#455665');rect(-11,-111,22,5,concrete);
+      rect(3,-136,1.5,25,'#495762');rect(2,-136,3,3,'#fd6551');
+      rect(-6,-124,1,13,'#495762');
+      ctx.restore();
+    }
     // ---- background airport buildings
     const xl = V.x - V.cw / V.z - 20, xr = V.x + V.cw / V.z + 20;
     ctx.globalAlpha = 0.55;
@@ -111,8 +137,8 @@ export class Renderer {
       ctx.beginPath(); ctx.moveTo(X(xs), H + 2);
       for (let x = xs; x <= xr + step; x += step) ctx.lineTo(X(x), Y(world.height(x)));
       ctx.lineTo(X(xr + step), H + 2); ctx.closePath();
-      const gy = Y(world.height(V.x)), sg = ctx.createLinearGradient(0, gy, 0, gy + Math.max(120, 40 * V.z));
-      sg.addColorStop(0, dkk ? '#2a221b' : '#6b5038'); sg.addColorStop(1, dkk ? '#120e0b' : '#2e2118');
+      const gy = Y(world.height(V.x)), sg = ctx.createLinearGradient(0, gy, 0, gy + Math.max(120, 10 * V.z));
+      sg.addColorStop(0, dkk ? '#2a221b' : '#485353'); sg.addColorStop(1, dkk ? '#120e0b' : '#20282d');
       ctx.fillStyle = sg; ctx.fill();
       const th = Math.max(3, 1.3 * V.z);
       let run = -1, pts = [];
@@ -135,6 +161,8 @@ export class Renderer {
       if (r.x1 + 80 < xl || r.x0 - 80 > xr) continue;
       const y = Y(r.y), th = Math.max(2, 0.5 * V.z);
       ctx.fillStyle = '#33363b'; ctx.fillRect(X(r.x0 - 60), y - 0.5, (r.x1 - r.x0 + 120) * V.z, th + 1);
+      ctx.fillStyle = '#42494e';
+      ctx.fillRect(X(r.x0-60),y+th,(r.x1-r.x0+120)*V.z,Math.max(4,V.z*.75));
       ctx.fillStyle = '#e9ecef';
       const mh = Math.max(1.2, 0.16 * V.z);
       for (let x = Math.max(r.x0 + 60, Math.floor(xl / 60) * 60); x < Math.min(r.x1 - 60, xr); x += 60) ctx.fillRect(X(x), y - 0.5, 30 * V.z, mh);
@@ -175,7 +203,7 @@ export class Renderer {
       if (d.kind < 2) {
         const p = d.pts; ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath();
         ctx.fillStyle = d.col; ctx.fill();
-        if (d.kind === 0) { ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fill(); ctx.fillStyle = d.col; ctx.save(); ctx.scale(0.86, 0.8); ctx.fill(); ctx.restore(); if (d.win) { ctx.fillStyle = '#1a2531'; ctx.fillRect(-0.15, -0.2, 0.3, 0.4); } }
+        if (d.kind === 0) { ctx.lineWidth=.04;ctx.strokeStyle='#798590';ctx.stroke();ctx.fillStyle = 'rgba(0,0,0,0.16)'; ctx.fill(); ctx.fillStyle = d.col; ctx.save(); ctx.scale(0.86, 0.8); ctx.fill(); ctx.restore(); if (d.win) { ctx.fillStyle = '#1a2531'; ctx.fillRect(-0.15, -0.2, 0.3, 0.4); } }
       } else if (d.kind === 2) { ctx.fillStyle = d.col; ctx.fillRect(-0.2, -0.1, 0.13, 0.62); ctx.fillRect(-0.2, -0.1, 0.5, 0.16); ctx.fillStyle = '#d9dde2'; ctx.fillRect(-0.2, 0.42, 0.13, 0.1); }
       else { ctx.fillStyle = d.col; ctx.fillRect(-0.28, -0.18, 0.56, 0.36); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(-0.28, -0.02, 0.56, 0.04); }
     }
@@ -231,10 +259,10 @@ export class Renderer {
     }
     ctx.globalAlpha = 1;
     // fire light on the scene
-    if (fx.fireLevel > 0 && ac) { const x = X(ac.cx), y = Y(ac.cy), r = (20 + Math.min(40, fx.fireLevel * 3)) * V.z, fg = ctx.createRadialGradient(x, y, 0, x, y, r); const a = (0.05 + night * 0.12) * Math.min(1, fx.fireLevel / 6) * (0.85 + Math.random() * 0.3); fg.addColorStop(0, `rgba(255,140,50,${a})`); fg.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = fg; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
+    if (fx.enabled && fx.fireLevel > 0 && ac) { const x = X(ac.cx), y = Y(ac.cy), r = (20 + Math.min(40, fx.fireLevel * 3)) * V.z, fg = ctx.createRadialGradient(x, y, 0, x, y, r); const a = (0.05 + night * 0.12) * Math.min(1, fx.fireLevel / 6) * (0.85 + Math.random() * 0.3); fg.addColorStop(0, `rgba(255,140,50,${a})`); fg.addColorStop(1, 'rgba(255,120,40,0)'); ctx.fillStyle = fg; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
     for (const r of fx.rings) { ctx.strokeStyle = `rgba(255,235,200,${r.a * 0.5})`; ctx.lineWidth = Math.max(1, 0.5 * V.z); ctx.beginPath(); ctx.arc(X(r.x), Y(r.y), r.r * V.z, 0, 6.2832); ctx.stroke(); }
     // airfield lighting
-    const la = 0.35 + night * 0.65, lr = Math.max(2.5, 0.5 * V.z) * (1 + night);
+    const la = 0.35 + night * 0.65, lr = Math.max(2.5, Math.min(4,0.155 * V.z)) * (1 + night);
     const dot = (x, y, rgb, a = la, r = lr) => { ctx.fillStyle = `rgba(${rgb},${a * 0.35})`; ctx.beginPath(); ctx.arc(x, y, r * 2.2, 0, 6.2832); ctx.fill(); ctx.fillStyle = `rgba(${rgb},${a})`; ctx.beginPath(); ctx.arc(x, y, r * 0.7, 0, 6.2832); ctx.fill(); };
     for (const r of world.runways) {
       if (r.x1 + 400 < xl || r.x0 - 400 > xr) continue;
@@ -257,9 +285,9 @@ export class Renderer {
       else if (o.kind === 'light') { const x = X((o.x0 + o.x1) / 2), y = Y(o.y1 - 3), a = env.time * 1.3, L = 400 * V.z, c = Math.cos(a); const bg = ctx.createLinearGradient(x, y, x + c * L, y); bg.addColorStop(0, `rgba(255,250,210,${0.5 * Math.abs(c)})`); bg.addColorStop(1, 'rgba(255,250,210,0)'); ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + c * L, y - L * 0.04); ctx.lineTo(x + c * L, y + L * 0.04); ctx.fill(); dot(x, y, '255,250,210', 1, lr * 1.6); }
     }
     ctx.globalCompositeOperation = 'source-over';
-    if (ac) drawLights(ctx, V, ac, night, env.time);
+    if (ac && fx.enabled && !ac.dead) drawLights(ctx, V, ac, night, env.time);
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
-    if (fx.flashAmt > 0.01) { ctx.fillStyle = `rgba(255,230,190,${fx.flashAmt})`; ctx.fillRect(0, 0, W, H); }
+    if (fx.enabled && fx.flashAmt > 0.01) { ctx.fillStyle = `rgba(255,230,190,${fx.flashAmt})`; ctx.fillRect(0, 0, W, H); }
   }
 
   obstacle(ctx, o, X, Y, z, env) {
@@ -315,6 +343,49 @@ export class Renderer {
     if (o.fall) ctx.restore();
   }
 
+  pfd(c, w, h, ac) {
+    c.clearRect(0,0,w,h);
+    const compact = w < 240 && h > w * .75;
+    const r = Math.min(w / (compact ? 4.25 : 6.4), h / (compact ? 3.85 : 2.2));
+    const dial = (x,y,size,label,value,max,step,unit,limit,display=value) => {
+      c.save();
+      c.translate(x,y);
+      c.scale(size/100,size/100);
+      const arc = (radius, color, width, start=0,end=Math.PI*2) => {
+        c.beginPath(); c.arc(0,0,radius,start,end);
+        c.strokeStyle=color; c.lineWidth=width; c.stroke();
+      };
+      const rim=c.createLinearGradient(0,-100,0,100);
+      ['#777','#161718','#030404','#595a5a'].forEach((s,i)=>rim.addColorStop(i/3,s));
+      c.fillStyle='#090a0b'; c.beginPath(); c.arc(0,0,97,0,7); c.fill();
+      arc(96,rim,9); arc(90,'#000',4);
+      const angle=v=>Math.PI*(.75+1.5*v/max);
+      arc(83,'#74c776',5,angle(max*.18),angle(limit));
+      if(limit<max) arc(83,'#ed5649',5,angle(limit),angle(max));
+      c.textAlign='center';c.textBaseline='middle';c.fillStyle='#f2f1e9';
+      for(let i=0;i<=max/step*5;i++){
+        const v=i*step/5,a=angle(v), major=i%5===0;
+        c.save(); c.rotate(a); c.fillRect(major?71:78,-1,major?14:6,major?3:1.6);c.restore();
+        if(major){ c.font='16px Panel'; c.fillText(v,61*Math.cos(a),61*Math.sin(a)); }
+      }
+      c.font='19px Panel';c.fillText(label,0,-28);
+      c.font='14px Panel';c.fillText(unit,0,26);
+      c.save();c.rotate(angle(clamp(value,0,max)));
+      c.beginPath();c.moveTo(-22,-4);c.lineTo(60,-3);c.lineTo(81,0);c.lineTo(60,3);c.lineTo(-22,4);
+      c.shadowColor='black';c.shadowBlur=3;c.fill();c.restore();
+      arc(6,'#aaa',6);arc(2,'#333',5);
+      c.fillStyle='#202324';c.fillRect(-33,39,66,28);
+      c.fillStyle='#fff';c.font='24px Panel';c.fillText(Math.round(display),0,53);
+      c.restore();
+    };
+    const speedMax=Math.ceil(ac.spec.vne*1.944/100)*100;
+    const cy=compact?h*.28:h/2, offset=compact?r*1.04:r*2.14;
+    dial(w/2-offset,cy,r,'IAS',ac.ias*1.944,speedMax,speedMax/5,'KT',ac.spec.vne*1.944);
+    const alt=ac.alt*3.281;
+    dial(w/2+offset,cy,r,'ALT',((alt%1000)+1000)%1000,1000,100,'FT',1000,alt);
+    const power=ac.engines.reduce((sum,e)=>sum+e.n,0)/ac.engines.length;
+    dial(w/2,compact?h*.755:cy,compact?r*.86:r,ac.spec.id==='finch'?'RPM':'N1',power*100,100,10,'%',95);
+  }
   // strip map along the top: terrain profile, airfields and the aircraft
   map(ctx2, w, h, ac) {
     const world = this.world, span = 24000, x0 = clamp(ac.cx - span * 0.35, -8000, 39000 - span), sx = w / span, sy = (h - 6) / 3200;
@@ -330,7 +401,7 @@ export class Renderer {
   }
 
   // primary flight display
-  pfd(c, w, h, ac, t) {
+  digital(c, w, h, ac, t) {
     c.clearRect(0, 0, w, h);
     const mono = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
     const tw = Math.min(62, w * 0.24), cx = w / 2, ah = h - 24, cy = ah / 2;
@@ -365,7 +436,7 @@ export class Renderer {
       c.fillStyle = warn ? '#c22' : '#000'; c.strokeStyle = warn ? '#f55' : '#e8edf2'; c.lineWidth = 1.2;
       c.fillRect(x + 2, cy - 12, tw - 4, 24); c.strokeRect(x + 2, cy - 12, tw - 4, 24);
       c.fillStyle = '#fff'; c.font = `700 ${Math.min(17, tw * 0.3)}px ${mono}`; c.textAlign = 'center'; c.fillText(Math.round(val), x + tw / 2, cy + 1);
-      c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = `8px ${mono}`; c.fillText(label, x + tw / 2, 7);
+      c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = `8px ${mono}`; c.fillText(tw < 35 ? unit.toUpperCase() : label, x + tw / 2, 7);
     };
     const kt = ac.ias * 1.944, S = ac.spec;
     tape(0, kt, 10, 'IAS KT', 'kt', kt > S.vne * 1.944 || ac.stall);
@@ -376,7 +447,7 @@ export class Renderer {
     c.fillStyle = '#0c1016'; c.fillRect(0, ah, w, 24);
     c.font = `600 ${w < 250 ? 9 : 10}px ${mono}`; c.textBaseline = 'middle';
     const items = [['VS', (vs >= 0 ? '+' : '') + Math.round(vs / 10) * 10, Math.abs(vs) > 2500 ? '#ff8a3d' : '#e8edf2'], ['G', ac.gN.toFixed(1), Math.abs(ac.gN) > S.gLimit ? '#ff5a4d' : '#e8edf2'], ['AOA', (ac.V > 5 ? ac.alpha * 57.3 : 0).toFixed(0) + '°', ac.stall ? '#ff5a4d' : '#e8edf2'], ['FUEL', Math.round(ac.fuel / S.mass.fuelMax * 100) + '%', ac.fuel / S.mass.fuelMax < 0.1 ? '#ff8a3d' : '#e8edf2'], ['TRIM', (ac.trim * 10).toFixed(0), '#e8edf2']];
-    if (w < 250) items.length = 4;
+    if (w < 250) items.length = w < 180 ? 2 : 3;
     const iw = w / items.length;
     items.forEach((it, i) => { c.textAlign = 'left'; c.fillStyle = 'rgba(255,255,255,0.45)'; c.fillText(it[0], i * iw + 5, ah + 12); c.textAlign = 'right'; c.fillStyle = it[2]; c.fillText(it[1], (i + 1) * iw - 5, ah + 12); });
     // warnings

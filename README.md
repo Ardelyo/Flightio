@@ -12,3 +12,15 @@ A 2D side-view flight simulator sandbox for phones, with soft-body crash physics
 No build step: open `index.html` from any static host.
 
 Keyboard: Up / Down (or W / S) pitch, Shift / Ctrl throttle, G gear, F / V flaps, B brakes, E engine, T slow motion, Z / X zoom, M menu, R reset.
+
+## Mobile cockpit
+
+[Play on GitHub Pages](https://ardelyo.github.io/Flightio/)
+
+Release BRK, move THR to full and pull the left pad down at the indicated rotation speed. The analog gauges show indicated airspeed, engine speed as a percentage and altitude. Select **Menu → Digital instruments and map** for the attitude display and terrain profile.
+
+Choose **Menu → Impact test → Start flight** for a steep descent onto ALFA. The VFX switch suppresses smoke, flame sprites, sparks, flash, camera shake and ground marks. Structural failure, detached panels, fire damage and audio continue. Automatic slow motion has a separate menu switch.
+
+The model runs six structural substeps per 10 ms control update. Collision velocity changes load local joints, compression shortens members permanently, and fractured edges release their triangle constraints. This is a stylized 2D model. It cannot simulate out-of-plane rotation or predict real aircraft crash outcomes.
+
+Run `node tests/flight.mjs` with Node 22.12+ to check takeoffs, touchdowns, steep impacts and gear cycling. Barlow Condensed is distributed under the [SIL Open Font License](fonts/OFL.txt).

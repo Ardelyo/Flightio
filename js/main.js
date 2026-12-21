@@ -11,7 +11,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const H = 1 / 600;
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('flightio') || '{}'); } catch { return {}; } })();
-const cfg = Object.assign({ plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true }, saved);
+const cfg = Object.assign({ digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true }, saved);
 const save = () => { try { localStorage.setItem('flightio', JSON.stringify(cfg)); } catch { /* private mode */ } };
 
 const world = new World(), fx = new FX(world), sound = new Sound();
@@ -28,14 +28,16 @@ const STARTS = {
   runway: () => ({ x: 260 }),
   air: S => ({ x: -3000, alt: 900, speed: S.vapp * 1.7, throttle: 0.55 }),
   final: S => ({ x: -5200, alt: 285, speed: S.vapp * 1.12, throttle: 0.42, gamma: -0.052, gearDown: true, flaps: 3 }),
+  impact: S => ({ x: 310, alt: 28, speed: S.vapp * 1.48, gamma: -.48, gearDown: true, throttle: .2 }),
   high: S => ({ x: 4000, alt: 3800, speed: S.vapp * 2.2, throttle: 0.7 }),
 };
 
 function toast(text, kind = 'info', ms = 3200) {
+  if ([...$('toasts').children].some(t => t.textContent === text)) return;
   const el = document.createElement('div');
   el.className = 'toast ' + kind; el.textContent = text;
   $('toasts').appendChild(el);
-  while ($('toasts').children.length > 4) $('toasts').firstChild.remove();
+  while ($('toasts').children.length > 2) $('toasts').firstChild.remove();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, ms);
 }
 
@@ -52,21 +54,20 @@ function reset() {
   $('result').classList.remove('show'); $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
   $('acName').textContent = S.name;
-  layout(); syncButtons(); setThrottleUI();
+  layout(); cam.z = cam.z0 * userZoom; syncButtons(); setThrottleUI();
   $('toasts').innerHTML = '';
-  if (cfg.start === 'runway') { toast('Release BRK, push the throttle up', 'info', 4500); setTimeout(() => ac && !ac.airborne && toast(`Pull the stick back at ${Math.round(S.vr * 1.944)} kt`, 'info', 5000), 2600); }
-  else if (cfg.start === 'final') toast('On final for runway ALFA · follow the white/red lights', 'info', 5000);
+  if (cfg.start === 'final') toast('On final for runway ALFA · follow the white/red lights', 'info', 5000);
 }
 
 function layout() {
   R.resize();
-  const W = R.W, Hh = R.H, land = W > Hh && Hh < 560;
-  document.body.classList.toggle('land', land);
+  const W = R.W;
   const deck = $('deck').getBoundingClientRect();
-  cam.cy = land ? Hh * 0.45 : Math.max(120, (deck.top + 54) / 2 + 10);
+  cam.cy = deck.top * .49;
+  R.viewHeight = deck.top;
   const L = ac ? ac.spec.Ln + ac.spec.Lt : 30;
-  cam.z0 = clamp(Math.min(W, 900) / (L * 2.3), 2.2, 26);
-  for (const [cv, cx] of [[pfd, pctx], [map, mctx]]) {
+  cam.z0 = clamp(Math.min(W * .61, deck.top * 1.34, 740) / L, 2.2, 74);
+  for (const [cv, cx] of [[pfd, pctx],[map,mctx]]) {
     const r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2);
     cv.width = Math.max(10, Math.round(r.width * d)); cv.height = Math.max(10, Math.round(r.height * d));
     cx.setTransform(d, 0, 0, d, 0, 0); cv._w = r.width; cv._h = r.height;
@@ -87,19 +88,39 @@ function pad(el, onMove, onEnd) {
 const stickKnob = $('stick').querySelector('.knob');
 const setStickUI = v => { stickKnob.style.top = (50 + v * 38) + '%'; };
 pad($('stick'), f => { let v = clamp((f - 0.5) * 2.3, -1, 1); if (Math.abs(v) < 0.06) v = 0; input.stick = cfg.invert ? -v : v; setStickUI(v); }, () => { input.stick = 0; setStickUI(0); });
-const thrKnob = $('thr').querySelector('.knob'), thrFill = $('thr').querySelector('.fill');
-function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; thrFill.style.height = (t * 84 + 4) + '%'; $('thrVal').textContent = Math.round(t * 100); }
-pad($('thr'), f => { ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
+const thrKnob = $('thr').querySelector('.knob');
+function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; $('thrVal').textContent = Math.round(t * 100); }
+pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
 
 function syncButtons() {
   const c = ac.ctl;
-  $('eng').classList.toggle('on', c.engine);
-  $('brk').classList.toggle('on', c.brake > 0.5);
-  $('gear').classList.toggle('on', c.gear);
-  $('gearSt').textContent = ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·';
+  $('gear').classList.toggle('on', c.gear && !ac.gears.some(g=>g.broken));
+  $('gearSt').textContent = ac.gears.some(g=>g.broken) ? 'FAIL' : ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·';
   $('flapSt').textContent = c.flaps;
+  $('detent').style.setProperty('--flap', ac.flap / 3 * 100 + '%');
+  for (const [id, on] of [['eng',c.engine],['brk',c.brake],['assist',cfg.assist],['vfx',cfg.vfx]]) {
+    $(id).classList.toggle('on', !!on);
+    $(id).setAttribute('aria-pressed', !!on);
+    $(id).querySelector('b').textContent = on ? 'ON' : 'OFF';
+  }
+  if (ac.engines.every(e=>!e.alive)) {
+    $('eng').classList.remove('on');
+    $('eng').querySelector('b').textContent='FAIL';
+  }
+  const fuel = Math.round(100 * ac.fuel / ac.spec.mass.fuelMax);
+  $('fuel').textContent = 'FUEL  ' + fuel + '%';
+  $('fuel').style.setProperty('--amount',fuel+'%');
+  $('vs').textContent = 'V/S  ' + Math.round(ac.vs * 19.685) * 10 + ' FPM';
+  const alert = ac.fires.length ? 'FIRE' : ac.dead ? 'AIRFRAME' : ac.stall ? 'STALL' :
+    ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' :
+    ac.airborne && ac.vs < -8 && ac.agl < -ac.vs*7 ? 'PULL UP' :
+    ac.airborne && ac.agl < 150 && ac.gearPos < .5 && ac.vs < -1 ? 'GEAR' : fuel < 10 ? 'LOW FUEL' : '';
+  $('warn').classList.toggle('alert',!!alert);
+  $('warn').textContent = alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr*1.944) + ' KT');
 }
 const act = {
+  vfx() { cfg.vfx = !cfg.vfx; save(); applyCfg(); },
+  assist() { cfg.assist = !cfg.assist; save(); applyCfg(); },
   eng() { ac.ctl.engine = !ac.ctl.engine; },
   brk() { ac.ctl.brake = ac.ctl.brake > 0.5 ? 0 : 1; },
   gear() { if (!ac.spec.gear.fixed) ac.ctl.gear = !ac.ctl.gear; },
@@ -123,7 +144,7 @@ $('c').addEventListener('wheel', e => { userZoom = clamp(userZoom * (e.deltaY < 
 
 const keys = new Set();
 window.addEventListener('keydown', e => {
-  if (e.repeat) return; sound.start();
+  if (e.repeat || (paused && !['Escape','m','M'].includes(e.key))) return; sound.start();
   const k = e.key.toLowerCase(); keys.add(k);
   if (k === 'g') act.gear(); else if (k === 'f') act.flapDn(); else if (k === 'v') act.flapUp(); else if (k === 'b' || k === ' ') act.brk();
   else if (k === 'e') act.eng(); else if (k === 'r') reset(); else if (k === 'm' || k === 'escape') openMenu(!$('menu').classList.contains('show'));
@@ -132,6 +153,7 @@ window.addEventListener('keydown', e => {
   if ([' ', 'arrowup', 'arrowdown'].includes(k)) e.preventDefault();
   syncButtons();
 });
+window.addEventListener('blur', () => { keys.clear(); input.stick=0; input.keyStick=0; });
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
 // ---------- menu
@@ -146,9 +168,9 @@ function chips(id, items, get, set) {
 }
 function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
-  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '3 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
+  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
   chips('mTime', [[0, 'Day'], [1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => cfg.tod = v);
-  const tg = [['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
+  const tg = [['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');
@@ -172,6 +194,12 @@ function buildMenu() {
 function applyCfg() {
   world.wind.speed = cfg.wind; world.wind.gust = cfg.gust;
   if (ac) { ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel; }
+  document.body.classList.toggle('digital',cfg.digital);
+  map.hidden = !cfg.digital;
+  if (ac && cfg.digital && !map._w) layout();
+  fx.enabled = cfg.vfx;
+  if (!cfg.vfx) fx.flashAmt = fx.shakeAmt = fx.p.length = fx.rings.length = fx.decals.length = 0;
+  if (!cfg.cine) cineT = 0;
   sound.mute(!cfg.sound);
 }
 function openMenu(show) { $('menu').classList.toggle('show', show); paused = show; if (show) buildMenu(); }
@@ -194,21 +222,28 @@ function frame(now) {
   const ks = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0);
   input.keyStick += clamp(ks - input.keyStick, -dt * 5, dt * 5);
   const kt = (keys.has('shift') || keys.has('=') || keys.has('pageup') ? 1 : 0) - (keys.has('control') || keys.has('-') || keys.has('pagedown') ? 1 : 0);
-  if (kt) { ac.ctl.throttle = clamp(ac.ctl.throttle + kt * dt * 0.6, 0, 1); setThrottleUI(); }
+  if (kt && !paused) { ac.ctl.throttle = clamp(ac.ctl.throttle + kt * dt * 0.6, 0, 1); setThrottleUI(); }
   ac.ctl.stick = clamp(input.stick + input.keyStick, -1, 1);
-  if (ks && !input.stick) setStickUI(input.keyStick * (cfg.invert ? -1 : 1));
+  if (!input.stick) setStickUI(input.keyStick * (cfg.invert ? -1 : 1));
   // time
-  if (cfg.cine && cineT > 0) cineT -= dt;
-  const target = paused ? 0 : slow ? 0.2 : cineT > 0 ? 0.22 : 1;
+  if (!paused && cfg.cine && cineT > 0) cineT -= dt;
+  const target = paused ? 0 : slow ? 0.25 : cineT > 0 ? 0.22 : 1;
   timeScale += (target - timeScale) * Math.min(1, dt * (target < timeScale ? 14 : 2.5));
   if (paused) timeScale = 0;
   acc += dt * timeScale;
-  let steps = Math.min(14, Math.floor(acc / H));
-  acc -= steps * H; if (acc > H * 3) acc = 0;
-  const sdt = steps * H;
-  for (let i = 0; i < steps; i++) { ac.applyForces(H); sim.step(H); }
-  if (steps) {
-    world.time += sdt; ac.update(sdt); fx.update(sdt, ac.wind);
+  // Run controls, component updates and fire propagation on the same clock
+  // across 30, 60 and 120 Hz screens. Six structural solves per 10 ms tick.
+  const tick = 6 * H;
+  const ticks = Math.min(5, Math.floor(acc / tick));
+  const sdt = ticks * tick;
+  acc -= sdt;
+  for (let i = 0; i < ticks; i++) {
+    for (let j = 0; j < 6; j++) { ac.applyForces(H); sim.step(H); }
+    world.time += tick;
+    ac.update(tick);
+    fx.update(tick, ac.wind);
+  }
+  if (ticks) {
     for (const m of ac.msgs) toast(m.text, m.kind); ac.msgs.length = 0;
     if (ac.stats.breaks - lastBreaks >= 3 && cineT <= 0 && ac.V > 12 && cfg.cine) cineT = 2.6;
     lastBreaks += (ac.stats.breaks - lastBreaks) * Math.min(1, sdt * 2);
@@ -222,23 +257,24 @@ function frame(now) {
   // camera
   const z = cam.z0 * userZoom; cam.z += (z - cam.z) * Math.min(1, dt * 6);
   const viewH = cam.cy / cam.z, agl = ac.cy - Math.max(0, world.height(ac.cx));
-  const tx = ac.cx + clamp(ac.cvx * 0.25, -R.W * 0.18 / cam.z, R.W * 0.18 / cam.z), ty = ac.cy + viewH * 0.3 * (1 - clamp(agl / (viewH * 1.5), 0, 1)) - viewH * 0.12;
+  const tx = ac.cx + clamp(ac.cvx * 0.25, -R.W * 0.11 / cam.z, R.W * 0.11 / cam.z), ty = ac.cy + viewH * 0.3 * (1 - clamp(agl / (viewH * 1.5), 0, 1)) - viewH * 0.12;
   cam.x += ac.cvx * sdt + (tx - cam.x) * Math.min(1, dt * 4); cam.y += ac.cvy * sdt + (ty - cam.y) * Math.min(1, dt * 4);
-  R.draw(ac, cam, { tod: cfg.tod, time: world.time, shake: cfg.shake });
-  R.pfd(pctx, pfd._w, pfd._h, ac, now / 1000);
+  R.draw(ac, cam, { tod: cfg.tod, time: world.time, shake: cfg.shake && cfg.vfx });
+  if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
+  else R.pfd(pctx, pfd._w, pfd._h, ac);
   sound.frame(ac, fx.fireLevel + fx.gfires.length * 3, now / 1000);
   hudT -= dt;
   if (hudT <= 0) {
     hudT = 0.15; syncButtons();
-    R.map(mctx, map._w, map._h, ac);
+    if (cfg.digital) R.map(mctx,map._w,map._h,ac);
     let best = null;
     for (const r of world.runways) { const d = ac.cx < r.x0 ? r.x0 - ac.cx : ac.cx > r.x1 ? ac.cx - r.x1 : 0; if (!best || d < best.d) best = { d, r, dir: ac.cx < r.x0 ? '→' : ac.cx > r.x1 ? '←' : '' }; }
-    const gs = Math.round(Math.hypot(ac.cvx, ac.cvy) * 1.944);
-    $('info').textContent = `${best.r.name} ${best.d ? (best.d / 1000).toFixed(1) + ' km ' + best.dir : 'on runway'}  ·  GS ${gs} kt  ·  AGL ${Math.round(Math.max(0, agl - ac.spec.R - ac.spec.gear.len * ac.gearPos) * 3.281)} ft`;
+    $('wind').textContent = 'WIND ' + (ac.wind.x < 0 ? '← ' : '→ ') + Math.abs(Math.round(ac.wind.x * 1.944)) + ' KT';
+    $('info').textContent = best.r.name + (best.d ? ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : ' RWY') + '  ·  ' + Math.round(Math.max(0, agl - ac.spec.R - ac.spec.gear.len * ac.gearPos) * 3.281) + ' FT AGL';
     $('bSlow').classList.toggle('auto', cineT > 0 && !slow);
   }
 }
 
-applyCfg(); reset(); buildMenu(); openMenu(true);
+applyCfg(); reset();
 requestAnimationFrame(t => { last = t; frame(t); });
 window.__game = { input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; } };

@@ -5,6 +5,7 @@ export const K = { SMOKE: 0, FIRE: 1, SPARK: 2, DIRT: 3, DUST: 4, DROP: 5 };
 export class FX {
   constructor(world) {
     this.world = world; this.sim = null; this.audio = null;
+    this.enabled = true;
     this.maxP = 800;
     this.clear();
   }
@@ -13,6 +14,7 @@ export class FX {
     this.shakeAmt = 0; this.flashAmt = 0; this.fireLevel = 0; this.scrapeLvl = 0; this.snapT = 0;
   }
   add(o) {
+    if (!this.enabled) return;
     if (this.p.length >= this.maxP) this.p[Math.random() * this.maxP | 0] = o; else this.p.push(o);
   }
   smoke(x, y, vx, vy, size, life, shade = 0, a = 0.6) { this.add({ k: 0, x, y, vx, vy, size, life, max: life, grow: size * 0.9, a, c: shade }); }
@@ -26,8 +28,8 @@ export class FX {
     this.smoke(x, 0.5, vx * 0.1, 2 + sp * 0.05, 1 + sp * 0.06, 1.4, 1, 0.5);
     this.audio?.splash(Math.min(1, sp / 50));
   }
-  shake(a) { this.shakeAmt = Math.min(1.5, Math.max(this.shakeAmt, a)); }
-  flash(a) { this.flashAmt = Math.min(0.9, Math.max(this.flashAmt, a)); }
+  shake(a) { if(this.enabled) this.shakeAmt = Math.min(1.5, Math.max(this.shakeAmt, a)); }
+  flash(a) { if(this.enabled) this.flashAmt = Math.min(0.23, Math.max(this.flashAmt, a)); }
   snap(x, y, vol) { if (this.snapT <= 0) { this.snapT = 0.04; this.audio?.crack(vol); } this.shake(vol * 0.35); }
   thud(v) { this.audio?.thud(v); }
   scrape(k) { this.scrapeLvl = Math.max(this.scrapeLvl, k); }
@@ -65,6 +67,7 @@ export class FX {
     }
   }
   decal(x, w, kind, a) {
+    if (!this.enabled) return;
     const l = this.decals;
     for (let i = l.length - 1, c = 0; i >= 0 && c < 8; i--, c++) {
       const d = l[i];
@@ -88,7 +91,7 @@ export class FX {
     }
     for (let i = 0; i < 26 * pw; i++) { const a = rnd(6.28), s = rnd(8, 40); this.spark(x, y, vx * 0.5 + Math.cos(a) * s, vy * 0.5 + Math.sin(a) * s + 5, rnd(0.4, 1.6)); }
     this.frag(x, y, vx * 0.6, vy * 0.6, 8 * pw | 0, '#30333a', 22 * pw);
-    this.rings.push({ x, y, r: 1, v: 110, a: 0.7 });
+    if (this.enabled) this.rings.push({ x, y, r: 1, v: 110, a: 0.7 });
     this.flash(0.35 + 0.3 * pw); this.shake(0.6 + 0.5 * pw);
     this.audio?.boom(Math.min(1, 0.4 + pw * 0.4));
     const R = 13 * pw + 4;

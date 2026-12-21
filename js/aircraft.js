@@ -206,7 +206,7 @@ function build(sim, S, wx, gx) {
     const g = { main, wheel: wn, beams: [], broken: false, x, upY };
     [[A, 0.55, 1], [grid[0][Math.max(0, ia - 2)], 0.3, 0.3], [grid[0][Math.min(ns - 1, ia + 2)], 0.3, 0.3]].forEach(([n, kf, cf]) => {
       const bm = beam(wn, n, { tag: 'gear', comp: 1 / (k * kf), c: c * cf, yT: 9, yC: 9, snapT: 0.3, snapC, maxT: 9, frag: 0, ref: g });
-      bm.comp0 = bm.comp; bm.up = Math.max(0.05, Math.hypot(n.x - x, n.y - upY));
+      bm.comp0 = bm.comp; bm.dx = n.x - x; bm.mountY = n.y;
       g.beams.push(bm);
     });
     P.gears.push(g);
@@ -280,7 +280,7 @@ export class Aircraft {
       for (const en of this.engines) en.n = 0.2 + 0.8 * this.ctl.throttle;
       this.applyGear();
     } else for (const en of this.engines) en.n = 0.2;
-    this._pv.x = V; this.refresh();
+    this._pv.x = V * Math.cos(gam); this._pv.y = V * Math.sin(gam); this.refresh();
   }
 
   trimFor(V, y, flaps = 0) {
@@ -298,7 +298,7 @@ export class Aircraft {
     for (const n of this.nodes) {
       if (n.aero || !n.cdn || n.stowed) continue;
       const rx = n.vx - wx, ry = n.vy - wy, o = n.axn;
-      if (!o) { const k = -hr * n.cdn * Math.hypot(rx, ry); n.fx += k * rx; n.fy += k * ry; continue; }
+      if (!o || o.comp !== n.comp) { const k = -hr * n.cdn * Math.hypot(rx, ry); n.fx += k * rx; n.fy += k * ry; continue; }
       let ax = o.x - n.x, ay = o.y - n.y;
       const l = Math.hypot(ax, ay) || 1; ax /= l; ay /= l;
       const t = ax * n.axc + ay * n.axs; ay = -ax * n.axs + ay * n.axc; ax = t;
@@ -376,8 +376,15 @@ export class Aircraft {
   applyGear() {
     const p = this.gearPos;
     for (const g of this.gears) {
-      for (const bm of g.beams) { bm.rest = bm.up + (bm.rest0 - bm.up) * p; bm.comp = p > 0.98 ? bm.comp0 : 0; }
-      g.wheel.stowed = p < 0.35;
+      // All struts meet the same moving axle. Interpolating each length
+      // independently would pull the three mounts apart during transit.
+      if (g.broken) continue;
+      const y = g.upY + (g.wheel.ly - g.upY) * p;
+      for (const bm of g.beams) {
+        bm.rest = Math.max(.01, Math.hypot(bm.dx, bm.mountY - y));
+        bm.comp = bm.comp0;
+      }
+      g.wheel.stowed = !g.broken && p < 0.35;
     }
   }
 
@@ -478,7 +485,7 @@ export class Aircraft {
     let burn = 0;
     for (const en of this.engines) {
       const on = c.engine && en.alive && this.fuel > 0;
-      const rev = on && E.reverse && wow && c.brake > 0.5 && c.throttle < 0.15;
+      const rev = on && E.reverse && wow && this.cvx > 8 && c.brake > 0.5 && c.throttle < 0.15;
       en.rev += ((rev ? 1 : 0) - en.rev) * Math.min(1, dt * 1.5) || 0;
       if (!(en.rev >= 0)) en.rev = 0;
       const wantN = on ? (rev ? 0.8 : 0.2 + 0.8 * c.throttle) : 0;
@@ -569,13 +576,17 @@ export class Aircraft {
     const sp = Math.hypot(a.vx, a.vy), vol = clamp(0.25 + sp / 80, 0.2, 1);
     fx.snap(ev.x, ev.y, vol, tag);
     if (this.shedBudget < 40) { this.shedBudget += 2; fx.frag(ev.x, ev.y, a.vx, a.vy, tag === 'gear' ? 2 : 3, tag === 'gear' ? '#444' : '#cfd4da', 5 + sp * 0.12); }
-    if (tag === 'attach') { const w = bm.ref; this.ruptureTank(w, ev.x, ev.y, false); }
-    else if (tag === 'wing') { const w = bm.ref; if (!w.leak) { w.leak = 1; } if (sp > 30 && Math.random() < 0.5) this.ruptureTank(w, ev.x, ev.y, false); }
+    if (tag === 'attach') {
+      const w = bm.ref;
+      if (w.attach.filter(j => j.broken).length >= 3) this.ruptureTank(w, ev.x, ev.y, false);
+      else if (!w.leak) w.leak = 1;
+    }
+    else if (tag === 'wing') { const w = bm.ref; if (!w.leak) { w.leak = 1; } if (sp > 30 && w.cells[0].beams.filter(j=>j.broken).length >= 2) this.ruptureTank(w, ev.x, ev.y, false); }
     else if (tag === 'pylon') {
       const e = bm.ref;
       if (e.pylons.filter(p => p.broken).length >= 2) this.killEngine(e, Math.random() < 0.6);
       for (let i = 0; i < 6; i++) fx.spark(ev.x, ev.y, a.vx + rnd(-10, 10), a.vy + rnd(-6, 10), rnd(0.2, 0.7));
-    } else if (tag === 'gear') { const g = bm.ref; if (!g.broken) { g.broken = true; this.say('GEAR COLLAPSE', 'bad'); } }
+    } else if (tag === 'gear') { const g = bm.ref; if (!g.broken) { g.broken = true; g.wheel.stowed = false; this.say('GEAR COLLAPSE', 'bad'); } }
     else if (tag === 'fus' && this.airborne && this.agl > 30 && Math.random() < 0.4) fx.smoke(ev.x, ev.y, a.vx * 0.8, a.vy * 0.8, 1.5, 0.8, 1, 0.5);
     if (tag === 'eng') this.killEngine(bm.ref, true);
   }
@@ -593,25 +604,6 @@ export class Aircraft {
         fx.chirp(k);
       }
       return;
-    }
-    // a hard strike shatters the structure around the point of impact
-    const thr = 9 + 3 * Math.sqrt(this.spec.str || 1);
-    if (sp > thr && n.tag !== 'gear') {
-      const p = Math.min(0.55, (sp - thr) / (thr * 1.6));
-      for (const bm of n.links) if (!bm.broken && bm.tag !== 'gear' && Math.random() < p) this.sim.breakBeam(bm, sp);
-      // ...and the shock travels: the hull snaps at a frame, wing roots shear
-      if (sp > thr * 1.35 && this.t - (this._shockT || -1) > 0.07) {
-        this._shockT = this.t;
-        const q = Math.min(0.9, (sp - thr * 1.35) / (thr * 1.2) + 0.25);
-        if (n.st !== undefined && Math.random() < q) {
-          const st = n.st + (Math.random() * 5 | 0) - 2;
-          for (const bm of this.sim.beams) {
-            if (bm.broken || bm.a.st === undefined || bm.b.st === undefined || bm.a.st === bm.b.st) continue;
-            if (Math.min(bm.a.st, bm.b.st) === st) this.sim.breakBeam(bm, sp);
-          }
-        }
-        if (sp > thr * 1.7) for (const w of this.wings) if (Math.random() < q * 0.6) for (const bm of this.sim.beams) if (!bm.broken && bm.tag === 'attach' && bm.ref === w) this.sim.breakBeam(bm, sp);
-      }
     }
     const k = clamp((sp * 1.6 + slip * 0.6) / 50, 0.08, 1);
     if (sp > 5) { fx.shake(clamp(sp / 28, 0.1, 1)); fx.thud(clamp(sp / 30, 0.1, 1)); }
@@ -644,9 +636,9 @@ export class Aircraft {
       for (const bm of c.beams) { if (bm.broken) broken++; else { const d = Math.abs(bm.def); if (d > def) def = d; } }
       if (def > c.crumple) c.crumple = def;
       const nb = c.beams.length;
-      if (c.skin < 2 && (broken >= 2 || def > 0.33)) { this.shed(c, true); c.skin = 2; }
+      if (c.skin < 2 && (c.n.some(n => n.comp !== c.n[0].comp) || broken >= 2 || def > 0.33)) { this.shed(c, true); c.skin = 2; }
       else if (c.skin < 1 && (broken >= 1 || def > 0.08)) { c.skin = 1; this.shed(c, false); }
-      if (broken >= nb - 2) { c.dead = true; for (const t of c.tris) t.on = false; }
+      if (c.n.some(n => n.comp !== c.n[0].comp) || broken >= nb - 2) { c.dead = true; for (const t of c.tris) t.on = false; }
       else if (broken >= 2) for (const t of c.tris) t.on = false;
       // torn skin peels away in the slipstream
       if (c.skin === 1 && this.V > 50 && Math.random() < dt * 0.25) { this.shed(c, true); c.skin = 2; }
@@ -664,16 +656,26 @@ export class Aircraft {
     for (const n of ns) { cx += n.x; cy += n.y; vx += n.vx; vy += n.vy; }
     cx /= ns.length; cy /= ns.length; vx /= ns.length; vy /= ns.length;
     const col = c.col || '#d8dce2', sp = Math.hypot(vx, vy);
+    // A separated cell may have travelled many metres before the next
+    // render frame. Shed panels in their original size at the local angle.
+    const a = ns[0], b = ns[1];
+    const angle = Math.atan2(b.y-a.y,b.x-a.x) - Math.atan2(b.ly-a.ly,b.lx-a.lx);
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    const points = ns.map(n => {
+      const dx = n.lx-c.lx, dy = n.ly-c.ly;
+      return [cx+dx*ca-dy*sa,cy+dx*sa+dy*ca];
+    });
     if (this.shedBudget > 60) return;
     this.shedBudget += full ? 6 : 2;
     fx.frag(cx, cy, vx, vy, full ? 5 : 2, col, 4 + sp * 0.15);
     if (!full) return;
     if (ns.length === 4 && Math.random() < 0.6) {
       // split the panel in two along its length
-      const m1x = (ns[0].x + ns[1].x) / 2, m1y = (ns[0].y + ns[1].y) / 2, m2x = (ns[2].x + ns[3].x) / 2, m2y = (ns[2].y + ns[3].y) / 2;
-      fx.panel([[ns[0].x, ns[0].y], [m1x, m1y], [m2x, m2y], [ns[3].x, ns[3].y]], vx, vy, col, c.win, c.col2);
-      fx.panel([[m1x, m1y], [ns[1].x, ns[1].y], [ns[2].x, ns[2].y], [m2x, m2y]], vx, vy, col, c.win, c.col2);
-    } else fx.panel(ns.map(n => [n.x, n.y]), vx, vy, col, c.win, c.col2);
+      const mid = (a,b) => [(a[0]+b[0])/2,(a[1]+b[1])/2];
+      const [a,b,d,e] = points, lo = mid(a,b), hi = mid(d,e);
+      fx.panel([a,lo,hi,e],vx,vy,col,c.win,c.col2);
+      fx.panel([lo,b,d,hi],vx,vy,col,c.win,c.col2);
+    } else fx.panel(points, vx, vy, col, c.win, c.col2);
     if (c.sub === 'cabin') { for (let i = 0; i < 2; i++) if (Math.random() < 0.6) fx.item('seat', cx + rnd(-0.4, 0.4), cy - 0.2, vx, vy); fx.frag(cx, cy, vx, vy, 3, '#e9d9a8', 6); }
     else if (c.sub === 'hold') { for (let i = 0; i < 2; i++) if (Math.random() < 0.55) fx.item('bag', cx + rnd(-0.4, 0.4), cy, vx, vy); }
     else if (c.kind === 'wing' || c.kind === 'fin' || c.kind === 'stab') fx.frag(cx, cy, vx, vy, 3, '#7d8792', 5);

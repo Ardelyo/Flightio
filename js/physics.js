@@ -32,7 +32,7 @@ export class Sim {
       a, b, rest, rest0: rest, comp: o.comp ?? 0, df: o.df ?? 0.015, c: o.c ?? 0,
       yT: (o.yT ?? 0.02) * s, yC: (o.yC ?? 0.014) * s, maxT: 1 + (o.maxT ?? 0.05),
       minC: o.minC ?? 0.72, snapT: (o.snapT ?? 0.05) * Math.sqrt(s), frag: o.frag ?? 0.7, snapC: o.snapC ?? Infinity,
-      pr: o.pr ?? 0.6, broken: 0, tag: o.tag || '', def: 0, ref: o.ref || null,
+      pr: o.pr ?? 0.6, broken: 0, damage: 0, faces: [], tag: o.tag || '', def: 0, ref: o.ref || null,
     };
     a.links.push(bm); b.links.push(bm);
     this.beams.push(bm);
@@ -42,6 +42,11 @@ export class Sim {
   tri(a, b, c) {
     const A0 = 0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
     const t = { a, b, c, A0, on: true };
+    // A triangle may resist inversion only while all three edges still exist.
+    for (const [u,v] of [[a,b],[b,c],[c,a]]) {
+      const edge = u.links.find(e => e.a === v || e.b === v);
+      if (edge) edge.faces.push(t);
+    }
     this.tris.push(t);
     return t;
   }
@@ -49,6 +54,7 @@ export class Sim {
   breakBeam(bm, v = 0) {
     if (bm.broken) return;
     bm.broken = 1;
+    for (const face of bm.faces) face.on = false;
     this.compDirty = true;
     this.events.push({ type: 'break', beam: bm, x: (bm.a.x + bm.b.x) / 2, y: (bm.a.y + bm.b.y) / 2, v });
   }
@@ -86,7 +92,7 @@ export class Sim {
         let C = len - bm.rest;
         const s = C / bm.rest;
         if (s > bm.yT) {
-          if (s > bm.snapT) { this.breakBeam(bm, s * bm.rest / h); continue; }
+          if (s > bm.snapT * (1 - .55 * bm.damage)) { this.breakBeam(bm, s * bm.rest / h); continue; }
           bm.rest += (s - bm.yT) * bm.rest * bm.pr;
           if (bm.rest > bm.rest0 * bm.maxT) { this.breakBeam(bm, s * bm.rest / h); continue; }
           bm.def = bm.rest / bm.rest0 - 1;
@@ -97,7 +103,7 @@ export class Sim {
           if (bm.rest > lim) {
             bm.rest = Math.max(lim, bm.rest - (-s - bm.yC) * bm.rest * bm.pr);
             // a member crushed to its limit either jams solid or shatters
-            if (bm.rest <= lim && Math.random() < bm.frag) { this.breakBeam(bm, -s * bm.rest / h); continue; }
+            if (bm.rest <= lim && bm.frag > 0 && bm.damage + bm.frag + Math.abs(s) >= .8) { this.breakBeam(bm, -s * bm.rest / h); continue; }
             bm.def = bm.rest / bm.rest0 - 1;
             C = len - bm.rest;
           }
@@ -153,6 +159,31 @@ export class Sim {
     }
   }
 
+  // Resolve the local change of velocity along the connected load paths.
+  // Specific impact energy scales with delta-v squared. Transverse loads
+  // bend a joint, while axial compression shortens its stress-free length.
+  impact(n, dvx, dvy) {
+    const speed = Math.hypot(dvx, dvy);
+    if (speed < 7 || n.wheel) return;
+    for (const b of n.links) {
+      if (b.broken || b.tag === 'gear') continue;
+      const other = b.a === n ? b.b : b.a;
+      const dx = other.x - n.x, dy = other.y - n.y;
+      const axial = (dx*dvx + dy*dvy) / (Math.hypot(dx,dy) || 1);
+      const transverse2 = Math.max(0, speed*speed - axial*axial);
+      const resistance = 30 * Math.sqrt(b.yC / .01);
+      const work = (axial*axial + .32*transverse2) / (resistance*resistance);
+      b.damage += Math.max(0, work - .08);
+      if (b.damage >= 1) {
+        this.breakBeam(b, speed);
+      } else if (axial > 6 && work > .08) {
+        const crush = Math.min(.08, (work-.08)*.13) * axial/speed;
+        b.rest = Math.max(b.rest0*b.minC, b.rest*(1-crush));
+        b.def = b.rest/b.rest0 - 1;
+      }
+    }
+  }
+
   collide(n, h) {
     const W = this.world;
     const obs = W.near(n.x);
@@ -169,6 +200,7 @@ export class Sim {
           if (o.hp <= 0) { o.gone = true; this.events.push({ type: 'obstGone', o, n, sp }); }
           continue;
         }
+        const beforeX = n.x, beforeY = n.y;
         let d;
         if (n.px <= o.x0 - n.r * 0.5) {
           d = n.x - (o.x0 - n.r); n.x = o.x0 - n.r;
@@ -180,6 +212,7 @@ export class Sim {
           d = (o.y1 + n.r) - n.y; n.y = o.y1 + n.r;
           const dx = n.x - n.px, f = Math.min(Math.abs(dx), 0.5 * d); n.x -= Math.sign(dx) * f;
         }
+        this.impact(n, (n.x-beforeX)/h, (n.y-beforeY)/h);
         n.contact = 2;
         if (sp > 4 && n.fxT <= 0) { n.fxT = 0.06; this.events.push({ type: 'hit', n, sp, slip: sp, surf: 0, wall: 1 }); }
       }
@@ -197,6 +230,7 @@ export class Sim {
       else maxf = S.mu * n.muK * d + S.plough * Math.abs(dt);
       const f = Math.min(Math.abs(dt), maxf), sg = dt < 0 ? -1 : 1;
       n.x -= tx * sg * f; n.y -= ty * sg * f;
+      if (d > 7*h) this.impact(n, (nx*d-tx*sg*f)/h, (ny*d-ty*sg*f)/h);
       n.contact = 1; n.cnx = nx; n.cny = ny; n.surf = S.id;
       n.slip = (dt - sg * f) / h;
       n.impact = -(n.vx * nx + n.vy * ny);
