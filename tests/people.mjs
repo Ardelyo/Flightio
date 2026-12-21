@@ -87,9 +87,11 @@ assert.ok(a.dolls.filter(d=>d.state==='walk'||d.state==='idle').every(d=>!d.dead
   run(500);
   assert.ok(Array.from(a.mood).every(m=>m>=10));
   a.fail('breach');
-  run(4000);
+  run(9000);
   const out=a.rigs.filter(r=>r.out);
   assert.ok(out.length>=1 && out.length<a.seats.length/2);
-  assert.ok(a.dolls.length===out.length && a.dolls.every(d=>d.dead));
+  // they fall all the way: nobody comes to rest in mid-air
+  assert.ok(a.dolls.length===out.length && a.dolls.every(d=>d.dead && d.state==='rest'));
+  assert.ok(a.dolls.every(d=>d.pts[0][1]<world.height(d.pts[0][0])+1.5));
 }
 console.log('Character model, gait contact, ragdoll ejection, recovery, injuries, casualties, activities, decompression and replay passed');

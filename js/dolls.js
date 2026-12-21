@@ -27,20 +27,25 @@ export function eject(a, bay, id, pose) {
     const kx = vel[0] - spin * oy + (hash(id + px * 9) - .5) * 2, ky = vel[1] + spin * ox + (hash(id + py * 7) - .2) * 2;
     pts.push([x, y]); prev.push([x - kx * h, y - ky * h]);
   }
-  const d = { id, S, face: ux >= 0 ? 1 : -1, pts, prev, state: 'fall', t: 0, still: 0, peak: Math.hypot(vel[0], vel[1]) * .6, mood: 2, seed: hash(id * 3.1 + 7), wounds: [], pool: 0, cover: 0, dead: false, fatal: !!a.rigs?.[id]?.fatal };
+  const d = { id, S, face: ux >= 0 ? 1 : -1, pts, prev, state: 'fall', t: 0, still: 0, peak: 0, mood: 2, seed: hash(id * 3.1 + 7), wounds: [], pool: 0, cover: 0, dead: false, fatal: !!a.rigs?.[id]?.fatal };
   (a.dolls ??= []).push(d);
   return d;
 }
 
-function wound(a, d, i, iv, p) {
+// impact speed (m/s, vertical plus a share of the slide) beyond which a body is not survivable:
+// about a 30 m fall onto hard ground
+const FATAL = 24;
+const W0 = (a, x) => a.world.height(x) >= 0;
+function wound(a, d, i, iv, p, h) {
   const s = Math.min(1, (iv - 11) / 22);
   const w = d.wounds.find(w => w[0] === i);
   if (w) w[1] = Math.max(w[1], s);
   else if (d.wounds.length < 6) d.wounds.push([i, s, d.id * 13 + i + d.wounds.length * .37, a.t]);
   // spray from the impact: a fan of drops thrown along the body's motion
-  const fx = a.fx, n = 3 + Math.round(s * 12), q = d.prev[i], vx = (p[0] - q[0]) * 60;
+  if (a.blood === false) return;
+  const fx = a.fx, n = 3 + Math.round(s * 12), q = d.prev[i], vx = (p[0] - q[0]) / h;
   for (let k = 0; k < n; k++) fx.blood(p[0], p[1] + .05, vx * .25 + (hash(d.id + k * 3.3 + iv) - .5) * (2 + 6 * s), 1 + 5 * s * hash(k + iv));
-  if (s > .3) fx.decal(p[0] + vx * .02, .25 + .6 * s, 'blood', .25 + .4 * s);
+  if (s > .3 && W0(a, p[0])) fx.decal(p[0] + vx * .02, .25 + .6 * s, 'blood', .25 + .4 * s);
 }
 
 function physics(a, d, dt) {
@@ -57,6 +62,13 @@ function physics(a, d, dt) {
       let ay = -G;
       const gh = W.height(p[0]);
       if (gh < 0 && p[1] < 0) {
+        if (q[1] >= 0) {
+          // hitting the water: at speed the surface is nearly as hard as ground
+          d.touch = true;
+          const iv = Math.hypot(vx, vy) / h * .75;
+          if (i < 3) d.peak = Math.max(d.peak, iv);
+          if (iv > 14) wound(a, d, i, iv, p, h);
+        }
         // floats: chest and head carry most of the buoyancy
         const depth = Math.min(1, -p[1] / (.4 * S));
         ay += G * depth * (i < 3 ? 2.4 : .9);
@@ -75,10 +87,14 @@ function physics(a, d, dt) {
     for (let i = 0; i < n; i++) {
       const p = d.pts[i], q = d.prev[i], r = RAD[i] * S, gh = W.height(p[0]);
       if (gh < 0 || p[1] - r >= gh) continue;
-      const iv = (q[1] - p[1]) / h;
-      d.peak = Math.max(d.peak, iv);
-      if (iv > 11) wound(a, d, i, iv, p);
-      if (d.wounds.length && (i < 3) && Math.abs(p[0] - q[0]) / h > 2 && hash(d.t * 31 + i) < .15) a.fx.decal(p[0], .5, 'blood', .12);
+      const tan = Math.abs(p[0] - q[0]) / h, vert = (q[1] - p[1]) / h;
+      d.touch = true;
+      // a slide along the ground hurts far less than the same speed straight in
+      // limbs whip around; what kills is the torso or head hitting
+      if (i < 3) d.peak = Math.max(d.peak, vert + .15 * Math.max(0, tan - 15));
+      if (vert > 11) wound(a, d, i, vert, p, h);
+      // a smear behind a bleeding body sliding along the ground, one mark per half metre
+      if (i === 1 && d.wounds.length && a.blood !== false && tan > 2 && Math.abs(p[0] - (d.trailX ?? 1e9)) > .5) { d.trailX = p[0]; a.fx.decal(p[0], .5, 'blood', .12); }
       // inelastic contact with sliding friction
       p[1] = gh + r; q[1] = p[1];
       q[0] = p[0] - (p[0] - q[0]) * .55;
@@ -105,8 +121,20 @@ export function stepDolls(a, dt) {
       const v = physics(a, d, dt);
       d.still = v < .45 ? d.still + dt : 0;
       const wet = W.height(d.pts[0][0]) < 0 && d.pts[0][1] < .2;
-      if (wet && d.t > 1.5 && v < 2.5) { d.state = 'float'; d.t = 0; d.x = d.pts[0][0]; d.mood = 1; }
-      else if (d.still > .9 || d.t > 14) { d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]); d.dead = d.fatal || d.peak > 38 || d.wounds.reduce((m, w) => m + w[1], 0) > 2.4; d.wait = 2.5 + 3 * d.seed + (d.dead ? 1e9 : 0); }
+      const hurt = d.wounds.reduce((m, w) => m + w[1], 0);
+      if (wet && d.t > 1.5 && v < 2.5) {
+        d.state = 'float'; d.t = 0; d.x = d.pts[0][0];
+        d.dead = d.fatal || d.peak > FATAL || hurt > 2.4;
+        d.mood = d.dead ? 2 : 1;
+        if (d.dead) { const my = d.pts.reduce((m, p) => m + p[1], 0) / d.pts.length; d.rest = d.pts.map(p => [p[0], -.12 * d.S + (p[1] - my) * .2]); }
+      }
+      // keep falling until something is under the body: no coming to rest in mid-air
+      else if (d.touch && (d.still > .9 || d.t > 14) || d.t > 120) {
+        d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]);
+        d.dead = d.fatal || d.peak > FATAL || hurt > 2.4;
+        // badly hurt but alive: stays down and waits for the medics
+        d.wait = 2.5 + 3 * d.seed + (d.dead || hurt > 1.2 ? 1e9 : 0);
+      }
       continue;
     }
     if (d.state === 'rest') {
@@ -117,7 +145,7 @@ export function stepDolls(a, dt) {
       if (W.height(d.rest[0][0]) >= 0) d.pool = Math.max(d.pool, Math.min(d.dead ? 1 : Math.min(.35, hurt * .3), d.t / (d.dead ? 22 : 30)));
       if (d.dead) { d.mood = 2; d.cover = Math.max(a.evacStart != null ? smooth((a.t - a.evacStart - 25) / 3) : 0, smooth((d.t - 40) / 3)); }
       d.pts = d.rest.map((p, i) => i === 1 || i === 2 ? [p[0], p[1] + b] : p);
-      if (!d.dead) d.mood = d.t < d.wait * .6 ? 2 : 1;
+      if (!d.dead) d.mood = d.t < Math.min(3, d.wait * .6) ? 2 : 1;
       if (d.t > d.wait) {
         d.state = 'up'; d.t = 0; d.from = d.rest;
         const x = d.rest[0][0];
@@ -156,6 +184,13 @@ export function stepDolls(a, dt) {
       const R = d.t < 1 ? stand(L, d.t, 6) : stand(L, d.t, v);
       d.pts = worldPose(d, R, L, d.x, gy);
       d.mood = 0;
+      continue;
+    }
+    if (d.state === 'float' && d.dead) {
+      // face down at the surface, rising and falling with the swell
+      const bob = .04 * Math.sin(d.t * 1.4 + d.x), drift = Math.sin(d.t * .3) * .3;
+      d.pts = d.rest.map(p => [p[0] + drift, p[1] + bob]);
+      d.mood = 2;
       continue;
     }
     if (d.state === 'float') {

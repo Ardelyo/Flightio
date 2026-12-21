@@ -1,7 +1,7 @@
 // Store rendering state instead of video. The live solver stays paused while
 // a separate drawing model is scrubbed, including through random failures.
 const channels = ['cx','cy','cvx','cvy','pitch','agl','gearPos','flap','elev','spoil',
-  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart'];
+  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart','breachT'];
 const particles = ['k','x','y','vx','vy','size','life','max','a','c'];
 function pack(list, keys, limit = list.length) {
   const count = Math.min(limit,list.length);
@@ -38,12 +38,14 @@ export class Recorder {
     if (this.event!==null && a.t-this.event>30) return;
     const {fx,world}=a;
     if (a.dead && this.event===null) this.event=a.waterEntry?.time ?? a.strike?.time ?? a.t;
-    if (this.event===null && this.frames.length>=120) this.frames.shift();
+    // Before anything happens keep a short lead-in; once the cabin is breached in
+    // flight keep up to a minute so the whole sequence down to impact can be replayed.
+    if (this.frames.length>=(this.event===null && a.breachT==null ? 120 : 1200)) this.frames.shift();
     const frame={
       state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue},
       time:world.time, breaks:a.stats.breaks,
       pose:a.pose.slice(), mood:a.mood.slice(),
-      dolls:(a.dolls||[]).map(d=>({id:d.id,S:d.S,face:d.face,mood:d.mood,wounds:d.wounds.map(w=>[...w]),pool:d.pool,poolX:d.poolX,cover:d.cover,dead:d.dead,pts:Float32Array.from(d.pts.flat())})),
+      dolls:(a.dolls||[]).map(d=>({id:d.id,t:d.t,state:d.state,S:d.S,face:d.face,mood:d.mood,wounds:d.wounds.map(w=>[...w]),pool:d.pool,poolX:d.poolX,cover:d.cover,dead:d.dead,pts:Float32Array.from(d.pts.flat())})),
       positions:pack(a.nodes,['x','y','spin','stowed','comp']),
       cells:pack(a.cells,['skin','dead','crumple','soot']),
       beams:Uint8Array.from(a.sim.beams,b=>b.broken),
@@ -80,6 +82,11 @@ export class Recorder {
       const alpha=Math.max(0,cursor-index);
       for(const key of ['cx','cy','t']) a[key]+=(next.state[key]-a[key])*alpha;
       for(let j=0;j<a.pose.length;j++) a.pose[j]+=(next.pose[j]-a.pose[j])*alpha;
+      // bodies move smoothly between the 20 Hz frames too
+      for(const d of a.dolls){
+        const m=next.dolls.find(e=>e.id===d.id);
+        if(m) d.pts.forEach((p,i)=>{p[0]+=(m.pts[2*i]-p[0])*alpha;p[1]+=(m.pts[2*i+1]-p[1])*alpha;});
+      }
       for(let i=0;i<a.nodes.length;i++){
         const n=a.nodes[i];
         n.x+=(next.positions[i*5]-n.x)*alpha;

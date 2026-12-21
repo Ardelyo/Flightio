@@ -522,14 +522,24 @@ export class Aircraft {
     W.windAt(this.cx, this.cy, this.wind);
     // --- controls
     this.stick += (c.stick - this.stick) * Math.min(1, dt * 12);
-    this.trim = clamp(this.trim + c.stick * 0.28 * dt, -0.75, 0.75);
+    // Holding the stick trims slowly toward it; let go in the air and the trim eases back
+    // to what level flight needs at this speed, so the nose settles instead of running on.
+    // The target is fixed at the moment of release, so the aircraft is speed-stable around it.
+    if (Math.abs(c.stick) > 0.05 || !this.airborne || this.V < 25) { this.trim = clamp(this.trim + c.stick * 0.12 * dt, -0.75, 0.75); this.trimHold = null; }
+    else {
+      this.trimHold ??= clamp(this.trimFor(this.V, this.alt, this.flap).e, -0.75, 0.75);
+      this.trim += (this.trimHold - this.trim) * Math.min(1, dt * 0.6);
+    }
     if(this.linked) this.flap += clamp(c.flaps - this.flap, -dt * 0.5, dt * 0.5);
     let wow = false;
     for (const g of this.gears) if (g.wheel.contact && !g.broken && g.wheel.comp === this.mainComp) wow = true;
     const hullContact = this.nodes.some(n => !n.wheel && n.contact && n.comp === this.mainComp);
     const water = this.nodes.some(n => n.wet && n.tag === 'fus' && n.comp === this.mainComp);
     const onGround = wow || hullContact || water;
-    this.bellyTime = hullContact ? this.bellyTime + dt : 0;
+    // a tail scrape with the nose high (over-rotation, flare) is damage, not a crash:
+    // only a sustained drag of the tail counts toward a belly landing
+    const tailOnly = hullContact && this.pitch > 0.1 && this.nodes.every(n => n.wheel || !n.contact || n.comp !== this.mainComp || n.lx < -this.spec.Lt * 0.45);
+    this.bellyTime = hullContact ? this.bellyTime + dt * (tailOnly ? 0.08 : 1) : 0;
     // Momentary contact can skip back out. Commit to ditching only after
     // sustained hull immersion, or a severe vertical strike.
     this.wetTime = water ? (this.wetTime || 0)+dt : 0;

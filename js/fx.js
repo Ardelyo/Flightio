@@ -49,9 +49,10 @@ export class FX {
   shake(a) { if(this.enabled) this.shakeAmt = Math.min(1.5, Math.max(this.shakeAmt, a)); }
   flash(a) { if(this.enabled) this.flashAmt = Math.min(0.23, Math.max(this.flashAmt, a)); }
   snap(x, y, vol) { if (this.snapT <= 0) { this.snapT = 0.04; this.audio?.crack(vol); } this.shake(vol * 0.35); }
-  thud(v) { this.audio?.thud(v); }
+  // impacts arrive by the dozen in one tick: play the loudest once per window
+  thud(v) { if (this.thudT > 0 && v <= this.thudV) return; this.thudT = 0.06; this.thudV = v; this.audio?.thud(v); }
   scrape(k) { this.scrapeLvl = Math.max(this.scrapeLvl, k); }
-  chirp(k) { this.audio?.chirp(k); }
+  chirp(k) { if (this.chirpT > 0) return; this.chirpT = 0.08; this.audio?.chirp(k); }
 
   panel(pts, vx, vy, col, win, skin) {
     let cx = 0, cy = 0;
@@ -117,6 +118,12 @@ export class FX {
         if (right-left > 14) break;
         d.x = (left+right)/2; d.w = right-left; return; }
     }
+    if (kind === 'blood') {
+      // blood has its own small budget so it never pushes out gouges, skids and scorch
+      let n = 0, near = null, best = 1e9;
+      for (const d of l) if (d.kind === 'blood') { n++; const e = Math.abs(d.x - x); if (e < best) { best = e; near = d; } }
+      if (n >= 90 && near) { near.a = Math.min(0.9, near.a + a * 0.15); return; }
+    }
     l.push({ x, w, kind, a: Math.min(0.9, a) });
     if (l.length > 500) l.splice(0, 60);
   }
@@ -158,7 +165,7 @@ export class FX {
   obstHit(o, n, sp) {
     const tree = o.kind === 'tree' || o.kind === 'pine';
     if (tree) { this.frag(n.x, n.y, n.vx * 0.3, n.vy * 0.3 + 2, 2, Math.random() < 0.6 ? '#2f6b34' : '#5b4226', 6); this.audio?.crack(0.4); }
-    else { for (let i = 0; i < 4; i++) this.spark(n.x, n.y, n.vx * 0.4 + rnd(-5, 5), rnd(0, 8), rnd(0.2, 0.6)); this.audio?.thud(0.4); }
+    else { for (let i = 0; i < 4; i++) this.spark(n.x, n.y, n.vx * 0.4 + rnd(-5, 5), rnd(0, 8), rnd(0.2, 0.6)); this.thud(0.4); }
     this.shake(Math.min(0.6, sp / 80));
   }
   obstFall(o, n) {
@@ -171,7 +178,7 @@ export class FX {
     const W = this.world, p = this.p;
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 2.2);
     this.flashAmt = Math.max(0, this.flashAmt - dt * 1.8);
-    this.snapT -= dt;
+    this.snapT -= dt; this.thudT = (this.thudT || 0) - dt; this.chirpT = (this.chirpT || 0) - dt; if (this.thudT <= 0) this.thudV = 0;
     this.audio?.setScrape(this.scrapeLvl); this.scrapeLvl = Math.max(0, this.scrapeLvl - dt * 5);
     this.sparkN = 0;
     for (let i = p.length - 1; i >= 0; i--) {

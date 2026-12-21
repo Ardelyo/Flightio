@@ -62,6 +62,8 @@ export class Sim {
 
   wake() {
     for (const n of this.nodes) n.sleeping = false;
+    // restart the quiet timers too, or a resting wreck drops straight back to sleep next tick
+    if (this.groups) for (const g of this.groups) g.quiet = 0;
   }
 
   // Sleep grounded islands independently. A loose strut should not keep the

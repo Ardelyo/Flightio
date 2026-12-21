@@ -15,8 +15,12 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const H = 1 / 600;
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('flightio') || '{}'); } catch { return {}; } })();
-const cfg = Object.assign({ people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, blood: true }, saved);
-const save = () => { try { localStorage.setItem('flightio', JSON.stringify(cfg)); } catch { /* private mode */ } };
+const cfg = Object.assign({}, saved);
+const save = () => {
+  if (cfg.start !== 'custom') lastStart = cfg.start;
+  // a scripted spawn is never stored as the start: it cannot be rebuilt on the next visit
+  try { localStorage.setItem('flightio', JSON.stringify({ ...cfg, start: lastStart })); } catch { /* private mode */ }
+};
 
 const world = new World(), fx = new FX(world), sound = new Sound();
 fx.audio = sound;
@@ -38,6 +42,18 @@ const STARTS = {
   impact: S => ({ x: 310, alt: 28, speed: S.vapp * 1.48, gamma: -.48, gearDown: true, throttle: .2 }),
   high: S => ({ x: 4000, alt: 3800, speed: S.vapp * 2.2, throttle: 0.7 }),
 };
+// Stored settings come from older versions too: keep only values this build understands.
+const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, blood: true };
+for (const k of Object.keys(cfg)) {
+  const d = DEFAULTS[k], v = cfg[k];
+  if (d === undefined || typeof v !== typeof d || (typeof v === 'number' && !Number.isFinite(v))) cfg[k] = d;
+}
+for (const k of Object.keys(DEFAULTS)) if (!(k in cfg)) cfg[k] = DEFAULTS[k];
+if (!SPECS[cfg.plane]) cfg.plane = DEFAULTS.plane;
+if (!STARTS[cfg.start] || cfg.start === 'custom') cfg.start = DEFAULTS.start;
+cfg.tod = [0, 1, 2].includes(cfg.tod) ? cfg.tod : 0;
+cfg.wind = clamp(cfg.wind, -15, 15); cfg.gust = clamp(cfg.gust, 0, 1);
+let lastStart = cfg.start;
 
 function toast(text, kind = 'info', ms = 3200) {
   if ([...$('toasts').children].some(t => t.textContent === text)) return;
@@ -156,8 +172,9 @@ function drawView(a,dt,sdt) {
   a.xray=xray || mode==='cabin';
   a.people=cfg.people; a.blood=cfg.blood;
   R.world=a.world; R.fx=a.fx;
-  R.draw(a,cam,{tod:cfg.tod,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx});
-  R.world=world; R.fx=fx;
+  // put the live world back even if drawing a replay frame throws
+  try { R.draw(a,cam,{tod:cfg.tod,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx}); }
+  finally { R.world=world; R.fx=fx; }
   const status=$('response');
   status.hidden=!a.dead;
   if(a.dead){
@@ -165,10 +182,15 @@ function drawView(a,dt,sdt) {
     const mission=rescue && airlift(a);
     const phase=mission && mission.away<1 && a.people && rescue.order.length &&
       (mission.lift===1?'AIRLIFT OUTBOUND':mission.lift>0?'HOISTING':mission.lower>0?'WINCH DOWN':'HELICOPTER INBOUND');
-    status.textContent=phase ? phase+' · '+count+'/'+a.seats.length : a.evacStart==null?'SOS · RESCUE DISPATCHED':
-      count===a.seats.length?'RESCUE · '+count+' EVACUATED':
-      count===a.rescue.order.length ? count+' EVACUATED · SEARCH IN PROGRESS':
-      (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+count+' / '+a.seats.length;
+    // a head count: out safe (by the exit or walked clear), hurt and lying, killed, and not yet found
+    const D=a.dolls||[], seatDead=(a.rigs||[]).filter(r=>r.fatal&&!r.out).length;
+    const safe=count+D.filter(d=>!d.dead&&(d.state==='walk'||d.state==='idle'||d.state==='float'||d.state==='up')).length;
+    const hurt=D.filter(d=>!d.dead&&d.state==='rest').length, dead=seatDead+D.filter(d=>d.dead).length;
+    const tally=safe+' SAFE'+(hurt?' · '+hurt+' HURT':'')+(dead?' · '+dead+' DEAD':'');
+    const queued=a.rescue?a.rescue.order.length-count:0;
+    status.textContent=phase ? phase+' · '+tally : a.evacStart==null?'SOS · '+tally:
+      queued>0 ? (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+tally :
+      safe+hurt+dead<a.seats.length ? 'SEARCH · '+tally : 'ALL ACCOUNTED · '+tally;
   }
 }
 function drawPlayback(dt){
@@ -537,3 +559,5 @@ function frame(now) {
 applyCfg(); reset();
 requestAnimationFrame(t => { last = t; frame(t); });
 window.__game = { input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
+// Background tab: no frames are drawn, so silence the engines and fire until it is back.
+document.addEventListener('visibilitychange', () => sound.hide(document.hidden));

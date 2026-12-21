@@ -2,7 +2,7 @@
 export class Sound {
   constructor() { this.ctx = null; this.muted = false; }
   start() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running' && !this.hidden) this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = this.ctx = new AC();
@@ -24,6 +24,8 @@ export class Sound {
     this.beep = c.createOscillator(); this.beep.type = 'square'; this.beep.frequency.value = 900;
     this.beepG = c.createGain(); this.beepG.gain.value = 0; this.beep.connect(this.beepG); this.beepG.connect(this.master); this.beep.start();
   }
+  // a hidden tab stops the frame loop; stop the sound with it, iOS 'interrupted' included
+  hide(h) { this.hidden = h; if (!this.ctx) return; if (h) this.ctx.suspend(); else if (this.ctx.state !== 'running') this.ctx.resume(); }
   mute(m) { this.muted = m; if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05); }
   set(p, v, tc = 0.08) { p.setTargetAtTime(v, this.ctx.currentTime, tc); }
   frame(ac, fireLevel, t) {

@@ -159,9 +159,13 @@ export function stepRigs(a,dt){
   for(let i=0;i<a.seats.length;i++){
     const bay=a.seats[i], rig=a.rigs[i];
     if(bay.dead){
-      // thrown clear when the bay breaks open, unless already outside
+      // thrown clear when the bay breaks open, unless already on the way out to the exit
       const out=a.rescue?.order.indexOf(i);
-      if(!rig.out && !(out>=0 && a.t-a.evacStart>=a.rescue.departures[out])){rig.out=true;eject(a,bay,i,a.pose);}
+      if(!rig.out && !(out>=0)){
+        // the structure round the seat was crushed while still driving into the ground this fast
+        if(a.agl<6 && Math.max(0,-rig.vy)+.2*Math.hypot(rig.vx,rig.vy)>32) rig.fatal=true;
+        rig.out=true;eject(a,bay,i,a.pose);
+      }
       continue;
     }
     const [l,r]=bay.n;
@@ -172,11 +176,16 @@ export function stepRigs(a,dt){
     const spin=((r.vy-l.vy)*cs-(r.vx-l.vx)*sn)/length;
     const rotation=clamp((spin-rig.spin)/dt,-250,250);
     rig.vx=vx;rig.vy=vy;rig.spin=spin;
-    const forward=clamp(ax*cs+ay*sn,-320,320);
-    const down=clamp(ax*sn-ay*cs-9.81,-220,220);
+    const rawF=ax*cs+ay*sn, rawD=ax*sn-ay*cs-9.81;
+    // what a body feels is the load held over a few hundredths of a second, not one spike
+    const lp=Math.min(1,dt/.035);
+    rig.gF=(rig.gF||0)+(rawF-(rig.gF||0))*lp; rig.gD=(rig.gD||0)+(rawD-(rig.gD||0))*lp;
+    const forward=clamp(rawF,-320,320), down=clamp(rawD,-220,220);
     if(Math.hypot(forward,down)>29) rig.shock=1;
-    // a deceleration this violent is not survivable even with the seat intact
-    if(Math.hypot(forward,down)>370) rig.fatal=true;
+    // past these the seat holds but the body does not: about 45 g along the belt,
+    // 25 g up the spine, 50 g combined
+    const gf=Math.abs(rig.gF)/9.81, gd=Math.abs(rig.gD)/9.81;
+    if(gf>45||gd>25||Math.hypot(gf,gd)>50) rig.fatal=true;
     gesture(a,i,rig);
     const start=i*joints.length;
     for(let k=0;k<joints.length;k++){

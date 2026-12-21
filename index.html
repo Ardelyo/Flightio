@@ -59,8 +59,28 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=7">
-<link rel="stylesheet" href="deck.css?v=1">
+<link rel="stylesheet" href="cockpit.css?v=0f9539d8">
+<link rel="stylesheet" href="deck.css?v=c7d03739">
+<script type="importmap" id="versions">
+{
+ "imports": {
+  "./js/acdraw.js": "./js/acdraw.js?v=46da215d",
+  "./js/aircraft.js": "./js/aircraft.js?v=533701fe",
+  "./js/airlift.js": "./js/airlift.js?v=9c38b8ef",
+  "./js/audio.js": "./js/audio.js?v=c5d3c4bb",
+  "./js/cabin.js": "./js/cabin.js?v=a18ae4d3",
+  "./js/dolls.js": "./js/dolls.js?v=7ff502f6",
+  "./js/fx.js": "./js/fx.js?v=fa42ce26",
+  "./js/main.js": "./js/main.js?v=7ce43d08",
+  "./js/occupants.js": "./js/occupants.js?v=bedea74a",
+  "./js/people.js": "./js/people.js?v=f230f82a",
+  "./js/physics.js": "./js/physics.js?v=929be1e5",
+  "./js/recorder.js": "./js/recorder.js?v=83b2ec39",
+  "./js/render.js": "./js/render.js?v=6ca6fe51",
+  "./js/world.js": "./js/world.js?v=a9593d27"
+ }
+}
+</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -143,6 +163,6 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=7"></script>
+<script type="module" src="js/main.js?v=7ce43d08"></script>
 </body>
 </html>
