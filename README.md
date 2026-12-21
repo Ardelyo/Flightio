@@ -53,6 +53,12 @@ Pitch, throttle, flaps, brakes and gear remain accessible after an incident. A d
 
 Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards neighbours and cover their faces near smoke. **Rescue** follows the exit. Neighbours can wait for each other and move together down the evacuation route. These are simulated behaviours based on local motion, visible fire sources and nearby passengers. Smoke exposure is an approximation. The game does not simulate lung physiology, injury or independent human reasoning.
 
+## Instrument panel
+
+The panel is machined graphite with screws, a glareshield lip and engraved legends. Buttons are push-caps with a status light. The message window is a phosphor display that glows amber and pulses after an impact. A row of warning lamps shows stall, gear, brakes, fuel, engine and fire: green for gear down, amber for cautions and flashing red for failures. Each gauge sits on a screwed plate behind glass, with colored speed and power ranges, a red line, a counterweighted needle and a readout. Pitch is a T-grip in a slot, flaps a lever with four detents and throttle a lever in a quadrant.
+
+![Instrument panel](docs/panel-preview.png)
+
 ## People and rescue
 
 Every passenger is one character model, drawn from their seat number: build, height, age, skin tone, hair, clothes, glasses, bags. They keep that look in the seat, on the slide, walking, in the raft, hanging from the winch and when thrown clear. The skeleton has hips, knees, ankles, shoulders, elbows and a neck. Walking uses a keyframed gait with heel strike and toe-off. The feet are planted on the ground and the stride is driven by distance covered, so feet do not slide. Gaits vary by person: brisk, hurried, elderly, limping, assisted by a neighbour or crawling across a raft.

@@ -501,7 +501,7 @@ export class Renderer {
     c.clearRect(0,0,w,h);
     const compact = w < 240 && h > w * .75;
     const r = Math.min(w / (compact ? 4.25 : 6.4), h / (compact ? 3.85 : 2.2));
-    const dial = (x,y,size,label,value,max,step,unit,limit,display=value) => {
+    const dial = (x,y,size,label,value,max,step,unit,bands,display=value,redline) => {
       c.save();
       c.translate(x,y);
       c.scale(size/100,size/100);
@@ -509,36 +509,75 @@ export class Renderer {
         c.beginPath(); c.arc(0,0,radius,start,end);
         c.strokeStyle=color; c.lineWidth=width; c.stroke();
       };
+      // square mounting plate with four screws
+      const plate=c.createLinearGradient(-104,-104,104,104);
+      plate.addColorStop(0,'#3b3f42');plate.addColorStop(.5,'#26292b');plate.addColorStop(1,'#17191a');
+      c.fillStyle=plate;c.beginPath();c.roundRect(-104,-104,208,208,14);c.fill();
+      c.strokeStyle='#ffffff14';c.lineWidth=1.5;c.beginPath();c.roundRect(-103,-103,206,206,13);c.stroke();
+      for(const [sx,sy] of [[-90,-90],[90,-90],[-90,90],[90,90]]){
+        const g=c.createRadialGradient(sx-1.5,sy-1.5,0,sx,sy,6);
+        g.addColorStop(0,'#c9cdcf');g.addColorStop(.6,'#6d7275');g.addColorStop(1,'#202224');
+        c.fillStyle=g;c.beginPath();c.arc(sx,sy,6,0,7);c.fill();
+        c.save();c.translate(sx,sy);c.rotate(sx*sy>0?.6:-.4);c.fillStyle='#1b1d1e';c.fillRect(-5,-1,10,2);c.restore();
+      }
+      // bezel: machined ring with a knurled edge, then the recessed face
+      c.fillStyle='#050606';c.beginPath();c.arc(0,0,99,0,7);c.fill();
       const rim=c.createLinearGradient(0,-100,0,100);
-      ['#777','#161718','#030404','#595a5a'].forEach((s,i)=>rim.addColorStop(i/3,s));
-      c.fillStyle='#090a0b'; c.beginPath(); c.arc(0,0,97,0,7); c.fill();
-      arc(96,rim,9); arc(90,'#000',4);
+      rim.addColorStop(0,'#8c9194');rim.addColorStop(.35,'#3b3e40');rim.addColorStop(.7,'#141617');rim.addColorStop(1,'#5d6264');
+      arc(93,rim,10);
+      c.strokeStyle='#00000055';c.lineWidth=1.2;
+      for(let i=0;i<72;i++){const a=i/72*Math.PI*2;c.beginPath();c.moveTo(Math.cos(a)*89,Math.sin(a)*89);c.lineTo(Math.cos(a)*97.5,Math.sin(a)*97.5);c.stroke();}
+      const face=c.createRadialGradient(0,-10,10,0,0,88);
+      face.addColorStop(0,'#1d2124');face.addColorStop(1,'#08090a');
+      c.fillStyle=face;c.beginPath();c.arc(0,0,88,0,7);c.fill();
+      arc(87,'#000',3);
       const angle=v=>Math.PI*(.75+1.5*v/max);
-      arc(83,'#74c776',5,angle(max*.18),angle(limit));
-      if(limit<max) arc(83,'#ed5649',5,angle(limit),angle(max));
-      c.textAlign='center';c.textBaseline='middle';c.fillStyle='#f2f1e9';
+      for(const [a0,a1,col,rad=80,wd=6] of bands) arc(rad,col,wd,angle(a0),angle(a1));
+      c.textAlign='center';c.textBaseline='middle';c.fillStyle='#f0eee4';
       for(let i=0;i<=max/step*5;i++){
         const v=i*step/5,a=angle(v), major=i%5===0;
-        c.save(); c.rotate(a); c.fillRect(major?71:78,-1,major?14:6,major?3:1.6);c.restore();
-        if(major){ c.font='16px Panel'; c.fillText(v,61*Math.cos(a),61*Math.sin(a)); }
+        c.save(); c.rotate(a); c.fillRect(major?70:77,major?-1.6:-.8,major?14:6,major?3.2:1.6);c.restore();
+        if(major){ c.font='15px Panel'; c.fillText(v,58*Math.cos(a),58*Math.sin(a)); }
       }
-      c.font='19px Panel';c.fillText(label,0,-28);
-      c.font='14px Panel';c.fillText(unit,0,26);
+      if(redline!==undefined){c.save();c.rotate(angle(redline));c.fillStyle='#ff4a3a';c.fillRect(66,-2,20,4);c.restore();}
+      c.fillStyle='#d8d6cc';
+      c.font='18px Panel';c.fillText(label,0,-30);
+      c.font='12px Panel';c.fillStyle='#a9aba6';c.fillText(unit,0,22);
+      // drum readout
+      c.fillStyle='#000';c.beginPath();c.roundRect(-34,36,68,30,4);c.fill();
+      c.strokeStyle='#3d4144';c.lineWidth=2;c.stroke();
+      const dr=c.createLinearGradient(0,38,0,64);dr.addColorStop(0,'#2a2d2f');dr.addColorStop(.5,'#0d0e0f');dr.addColorStop(1,'#2a2d2f');
+      c.fillStyle=dr;c.fillRect(-31,39,62,24);
+      c.fillStyle='#f4f2ea';c.font='22px Panel';c.fillText(Math.round(display),0,52);
+      // needle with a counterweight, casting a soft shadow
       c.save();c.rotate(angle(clamp(value,0,max)));
-      c.beginPath();c.moveTo(-22,-4);c.lineTo(60,-3);c.lineTo(81,0);c.lineTo(60,3);c.lineTo(-22,4);
-      c.shadowColor='black';c.shadowBlur=3;c.fill();c.restore();
-      arc(6,'#aaa',6);arc(2,'#333',5);
-      c.fillStyle='#202324';c.fillRect(-33,39,66,28);
-      c.fillStyle='#fff';c.font='24px Panel';c.fillText(Math.round(display),0,53);
+      c.shadowColor='#000c';c.shadowBlur=4;c.shadowOffsetY=2;
+      c.fillStyle='#f6f4ea';
+      c.beginPath();c.moveTo(-14,-4.5);c.lineTo(58,-3);c.lineTo(80,0);c.lineTo(58,3);c.lineTo(-14,4.5);c.closePath();c.fill();
+      c.shadowColor='transparent';
+      c.fillStyle='#1a1b1c';c.beginPath();c.roundRect(-30,-6,20,12,3);c.fill();
+      c.fillStyle='#ff8a2a';c.fillRect(62,-1.5,16,3);
+      c.restore();
+      const hub=c.createRadialGradient(-2,-2,0,0,0,9);hub.addColorStop(0,'#d7dadb');hub.addColorStop(1,'#2a2c2e');
+      c.fillStyle=hub;c.beginPath();c.arc(0,0,8,0,7);c.fill();
+      c.fillStyle='#111';c.beginPath();c.arc(0,0,2.5,0,7);c.fill();
+      // glass: a broad glare across the upper left and a thin rim catchlight
+      c.save();c.beginPath();c.arc(0,0,88,0,7);c.clip();
+      const gl=c.createLinearGradient(-70,-80,30,40);
+      gl.addColorStop(0,'#ffffff20');gl.addColorStop(.45,'#ffffff08');gl.addColorStop(.46,'#ffffff00');
+      c.fillStyle=gl;c.beginPath();c.ellipse(-20,-35,95,60,-.6,0,7);c.fill();
+      c.restore();
+      arc(88,'#ffffff12',1.2,Math.PI*1.05,Math.PI*1.55);
       c.restore();
     };
-    const speedMax=Math.ceil(ac.spec.vne*1.944/100)*100;
+    const speedMax=Math.ceil(ac.spec.vne*1.944/100)*100, vne=ac.spec.vne*1.944, vr=ac.spec.vr*1.944;
     const cy=compact?h*.28:h/2, offset=compact?r*1.04:r*2.14;
-    dial(w/2-offset,cy,r,'IAS',ac.ias*1.944,speedMax,speedMax/5,'KT',ac.spec.vne*1.944);
+    dial(w/2-offset,cy,r,'IAS',ac.ias*1.944,speedMax,speedMax/5,'KT',
+      [[vr*.6,vr*1.3,'#e9e6dc',86,2.5],[vr*.9,vne*.82,'#55c46a'],[vne*.82,vne,'#e7c23a']],ac.ias*1.944,vne);
     const alt=ac.alt*3.281;
-    dial(w/2+offset,cy,r,'ALT',((alt%1000)+1000)%1000,1000,100,'FT',1000,alt);
+    dial(w/2+offset,cy,r,'ALT',((alt%1000)+1000)%1000,1000,100,'FT',[],alt);
     const power=ac.engines.reduce((sum,e)=>sum+e.n,0)/ac.engines.length;
-    dial(w/2,compact?h*.755:cy,compact?r*.86:r,ac.spec.id==='finch'?'RPM':'N1',power*100,100,10,'%',95);
+    dial(w/2,compact?h*.755:cy,compact?r*.86:r,ac.spec.id==='finch'?'RPM':'N1',power*100,100,10,'%',[[20,90,'#55c46a'],[90,100,'#e7c23a']],power*100,100);
   }
   // strip map along the top: terrain profile, airfields and the aircraft
   map(ctx2, w, h, ac) {

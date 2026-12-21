@@ -60,6 +60,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
 <link rel="stylesheet" href="cockpit.css?v=6">
+<link rel="stylesheet" href="panel.css?v=1">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -99,19 +100,19 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <div id="deck">
 <section>
 <div id="rail">
-<button id="assist">FLIGHT ASSIST <b></b></button>
+<button id="assist"><span class="lg">FLIGHT </span>ASSIST <b></b></button>
 <button id="warn" disabled></button>
 <button id="gear">GEAR <b id="gearSt"></b></button>
 <button id="bMenu" aria-haspopup="dialog">MENU ☰</button>
 </div>
 <div id="console">
-<div class="pad" id="stick"><span>PITCH<br>DOWN</span><i>↑</i><div class="knob"></div><i>↓</i><span>PITCH<br>UP</span></div>
+<div class="pad" id="stick"><span>PITCH<br>DOWN</span><i>↑</i><div class="slot"></div><div class="knob"></div><i>↓</i><span>PITCH<br>UP</span></div>
 <div id="switches">
 <button id="eng">ENGINE<div></div><b></b></button>
 <button id="brk">BRK<b></b></button></div>
-<div id="mid"><canvas id="pfd"></canvas>
+<div id="mid"><div id="annun" aria-hidden="true"><i id="aStall">STALL</i><i id="aGear">GEAR</i><i id="aBrk">BRAKE</i><i id="aFuel">FUEL</i><i id="aEng">ENG</i><i id="aFire">FIRE</i></div><canvas id="pfd"></canvas>
 <div id="readings"><span id="fuel"></span><span id="vs"></span></div></div>
-<div id="flaps"><button id="flapUp" aria-label="Flaps up">−</button><div id="detent">FLAPS <b id="flapSt"></b><div></div></div><button id="flapDn" aria-label="Flaps down">+</button></div>
+<div id="flaps"><button id="flapUp" aria-label="Flaps up">−</button><div id="detent">FLAPS <b id="flapSt"></b><div class="fscale"><i>0</i><i>1</i><i>2</i><i>3</i><s></s></div></div><button id="flapDn" aria-label="Flaps down">+</button></div>
 <div class="pad" id="thr"><span>THR <b id="thrVal"></b>%</span><div class="track"><div class="knob"></div></div><span>IDLE</span></div>
 </div>
 </section></div>

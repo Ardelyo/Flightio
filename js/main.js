@@ -248,6 +248,7 @@ function syncButtons() {
   $('gear').classList.toggle('on', c.gear && !ac.gears.some(g=>g.broken));
   $('gearSt').textContent = ac.gears.some(g=>g.broken) ? 'FAIL' : ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·';
   $('flapSt').textContent = c.flaps;
+  $('detent').dataset.n = c.flaps;
   $('detent').style.setProperty('--flap', ac.flap / 3 * 100 + '%');
   for (const [id, on] of [['eng',c.engine],['brk',c.brake],['assist',cfg.assist],['vfx',cfg.vfx]]) {
     $(id).classList.toggle('on', !!on);
@@ -267,6 +268,14 @@ function syncButtons() {
     ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' :
     ac.airborne && ac.vs < -8 && ac.agl < -ac.vs*7 ? 'PULL UP' :
     ac.airborne && ac.agl < 150 && ac.gearPos < .5 && ac.vs < -1 ? 'GEAR' : fuel < 10 ? 'LOW FUEL' : '';
+  const lamp=(id,st)=>{const e=$(id);e.className=st||'';};
+  const gearBad=ac.gears.some(g=>g.broken)||ac.gearJam;
+  lamp('aStall',ac.stall&&!ac.dead?'x':'');
+  lamp('aGear',gearBad?'x':ac.spec.gear.fixed||ac.gearPos>.98?'g':ac.gearPos>.02||alert==='GEAR'?'w':'');
+  lamp('aBrk',c.brake?'w':'');
+  lamp('aFuel',ac.spills.length?'x':fuel<15?'w':'');
+  lamp('aEng',ac.engines.some(e=>!e.alive)?'x':!c.engine?'w':'');
+  lamp('aFire',ac.fires.length?'x':'');
   $('warn').disabled=!ac.dead;
   $('warn').classList.toggle('alert',!!alert);
   $('warn').textContent = ac.dead ? (ac.linked ? alert : 'LINK LOST')+' · REPORT' : alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr*1.944) + ' KT');
