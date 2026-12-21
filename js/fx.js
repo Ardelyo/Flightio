@@ -13,7 +13,7 @@ export class FX {
   }
   clear() {
     this.foam = []; this.p = []; this.debris = []; this.decals = []; this.gfires = []; this.smolders = []; this.falls = []; this.rings = [];
-    this.shakeAmt = 0; this.flashAmt = 0; this.fireLevel = 0; this.scrapeLvl = 0; this.snapT = 0;
+    this.shakeAmt = 0; this.flashAmt = 0; this.sparkN = 0; this.fireLevel = 0; this.scrapeLvl = 0; this.snapT = 0;
   }
   add(o) {
     if (!this.enabled) return;
@@ -21,7 +21,7 @@ export class FX {
   }
   smoke(x, y, vx, vy, size, life, shade = 0, a = 0.6) { this.add({ k: 0, x, y, vx, vy, size, life, max: life, grow: size * 0.52, a, c: shade }); }
   fire(x, y, vx, vy, size, life) { this.add({ k: 1, x, y, vx, vy, size, life, max: life, grow: -size * 0.5, a: 1, c: 0 }); }
-  spark(x, y, vx, vy, life) { this.add({ k: 2, x, y, vx, vy, size: 0.06, life, max: life, grow: 0, a: 1, c: 0 }); }
+  spark(x, y, vx, vy, life) { if (this.sparkN > 160) return; this.sparkN++; this.add({ k: 2, x, y, vx, vy, size: 0.06, life, max: life, grow: 0, a: 1, c: 0 }); }
   dirt(x, y, vx, vy, size, c = 0) { this.add({ k: 3, x, y, vx, vy, size, life: 3, max: 3, grow: 0, a: 1, c }); }
   blood(x, y, vx, vy) { this.add({ k: 7, x, y, vx, vy, size: rnd(.03, .07), life: 2, max: 2, grow: 0, a: 1, c: 0 }); }
   fluff(x, y, vx, vy) { const l = rnd(4, 9); this.add({ k: 6, x, y, vx, vy, size: rnd(.05, .13), life: l, max: l, grow: 0, a: rnd(6.28), c: Math.random() < .7 ? 0 : 1 }); }
@@ -130,6 +130,8 @@ export class FX {
       const a = rnd(6.28), s = rnd(2, 16) * pw;
       this.fire(x + Math.cos(a) * rnd(1.5) * pw, y + Math.sin(a) * rnd(1.5) * pw, vx * 0.5 + Math.cos(a) * s, vy * 0.5 + Math.sin(a) * s * 0.7 + 4, rnd(2.5, 5.5) * pw, rnd(0.5, 1.4));
     }
+    // rolling fireball core that lifts and darkens into the smoke column
+    for (let i = 0; i < 6 * pw; i++) this.fire(x + rnd(-1, 1) * pw, y + rnd(0, 1.5) * pw, vx * 0.3 + rnd(-3, 3), vy * 0.3 + rnd(3, 8), rnd(5, 8) * pw, rnd(0.6, 1.1));
     for (let i = 0; i < 12 * pw; i++) {
       const a = rnd(6.28), s = rnd(1, 8) * pw;
       this.smoke(x + rnd(-2, 2) * pw, y + rnd(-1, 2) * pw, vx * 0.4 + Math.cos(a) * s, vy * 0.3 + Math.sin(a) * s * 0.5 + 4, rnd(3, 6) * pw, rnd(4, 8), rnd(0, 0.15), 0.85);
@@ -171,8 +173,10 @@ export class FX {
     this.flashAmt = Math.max(0, this.flashAmt - dt * 1.8);
     this.snapT -= dt;
     this.audio?.setScrape(this.scrapeLvl); this.scrapeLvl = Math.max(0, this.scrapeLvl - dt * 5);
+    this.sparkN = 0;
     for (let i = p.length - 1; i >= 0; i--) {
       const q = p[i];
+      if (q.k === 2) this.sparkN++;
       q.life -= dt;
       if (q.life <= 0) { p[i] = p[p.length - 1]; p.pop(); continue; }
       const k = q.k;
@@ -185,7 +189,7 @@ export class FX {
         if (k !== 2) { q.vx -= q.vx * dt * 0.6; }
         const gh = Math.max(W.height(q.x), k === 5 ? 0 : -1e9);
         if (q.y < gh) {
-          if (k === 2 && q.vy < -3) { q.y = gh; q.vy *= -0.35; q.vx *= 0.6; } else { if (k === 7 && gh >= 0) this.decal(q.x, .3, 'blood', .3); q.life = 0; }
+          if (k === 2 && q.vy < -3) { q.y = gh; q.vy *= -0.35; q.vx *= 0.5; q.life *= 0.5; } else { if (k === 7 && gh >= 0) this.decal(q.x, .3, 'blood', .3); q.life = 0; }
         }
       }
       q.x += q.vx * dt; q.y += q.vy * dt;
@@ -196,8 +200,9 @@ export class FX {
       if (f.life<=0) this.foam.splice(i,1);
     }
     // debris
-    let plumeBudget=2;
+    let plumeBudget=2, wisp=3;
     for (const d of this.debris) {
+      if (d.char > 0.3 && d.rest && wisp > 0 && Math.random() < dt * 1.5 * d.char) { wisp--; this.smoke(d.x, d.y + 0.2, wind.x * 0.3, 1, 0.4 + d.r * 0.5, rnd(3, 6), rnd(0, 0.4), 0.35); }
       if (d.rest) { d.age += dt; continue; }
       const rx = d.vx - wind.x, ry = d.vy - wind.y, sp = Math.hypot(rx, ry);
       let ax = -d.drag * sp * rx, ay = -d.drag * sp * ry - 9.81;
@@ -260,6 +265,8 @@ export class FX {
       if (gy < 0) { this.gfires.splice(i, 1); continue; }
       if (Math.random() < dt * 30 * k) this.fire(g.x + rnd(-wd, wd), gy + rnd(0.2, 1), rnd(-1, 1) + wind.x * 0.2, rnd(2, 5), rnd(1, 2.4) * (0.6 + g.size * 0.5), rnd(0.4, 0.9));
       if (Math.random() < dt * 12 * k) this.smoke(g.x + rnd(-wd, wd), gy + 2, wind.x * 0.5 + rnd(-1, 1), rnd(3, 6), rnd(2, 4) * (0.6 + g.size * 0.4), rnd(4, 8), rnd(0, 0.15), 0.8);
+      // wreckage lying in the fire chars and keeps smoking
+      for (const d of this.debris) if (d.kind < 2 && Math.abs(d.x - g.x) < wd && d.y - gy < 3) d.char = Math.min(1, (d.char || 0) + dt * 0.12 * k);
     }
     for (let i = this.smolders.length - 1; i >= 0; i--) {
       const s = this.smolders[i];

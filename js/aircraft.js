@@ -788,7 +788,7 @@ export class Aircraft {
     } else fx.panel(points, vx, vy, col, c.win, skin);
     if (c.kind === 'fus' && (c.sub === 'cabin' || c.sub === 'hold' || c.sub === 'aft')) {
       // insulation blankets shred into drifting flakes; cut wiring arcs for a while
-      for (let i = 0; i < 6; i++) fx.fluff(cx + rnd(-.5, .5), cy + rnd(-.4, .4), vx * .3 + rnd(-2, 2), vy * .3 + rnd(0, 3));
+      for (let i = 0; i < 3; i++) fx.fluff(cx + rnd(-.5, .5), cy + rnd(-.4, .4), vx * .3 + rnd(-2, 2), vy * .3 + rnd(0, 3));
       c.arc = 2 + Math.random() * 5;
       this.arcing.add(c);
     }

@@ -88,6 +88,19 @@ export function decorate(ac) {
         }
       }
       P.push(['r',0,0,.011,1,'rgba(26,49,70,.14)']);
+      // lap joints with their rivet rows, and a faint lit band along the crown
+      for (const v of c.row === S.rows - 2 ? [.3, .93] : [.42]) P.push(['r', 0, v, 1, .006, 'rgba(20,34,48,.16)'], ['d', v + .014, .006, 'rgba(20,34,48,.22)']);
+      if (c.row === S.rows - 2) P.push(['r', 0, .955, 1, .035, 'rgba(255,255,255,.28)']);
+      if (c.row === 0) P.push(['r', 0, 0, 1, .06, 'rgba(0,0,0,.12)']);
+      c.ext = [];
+      if (id === 'meridian') {
+        if (c.row === 1 && (Math.abs(xm - 6.2) < .6 || Math.abs(xm + 7.5) < .6)) c.ext.push(['p', [[.3, .99], [.62, .99], [.5, 1.17], [.4, 1.17]], '#c7cdd3'], ['p', [[.4, 1.17], [.5, 1.17], [.52, 1.19], [.42, 1.19]], '#8d959d']);
+        if (c.row === 1 && Math.abs(xm - 1) < .6) c.ext.push(['p', [[.42, .99], [.56, .99], [.5, 1.08]], '#3c434b']);
+        if (c.row === 0 && (Math.abs(xm - 8.8) < .6 || Math.abs(xm + 9) < .6)) c.ext.push(['p', [[.35, .01], [.6, .01], [.52, -.13], [.44, -.13]], '#8e969e']);
+        if (c.row === 0 && Math.abs(xm + 11) < .6) c.ext.push(['p', [[.45, .01], [.55, .01], [.5, -.09]], '#2c3238']);
+        if (c.row === 0 && c.sub === 'hold' && (Math.abs(xm - 6.2) < .6 || Math.abs(xm + 6.4) < .6)) P.push(['r', .06, .14, .88, .012, 'rgba(0,0,0,.35)'], ['r', .06, .74, .88, .012, 'rgba(0,0,0,.35)'], ['r', .06, .14, .012, .6, 'rgba(0,0,0,.35)'], ['r', .93, .14, .012, .6, 'rgba(0,0,0,.35)'], ['r', .45, .4, .12, .05, 'rgba(0,0,0,.4)']);
+        if (c.row === 1 && c.sub === 'cabin' && Math.abs(xm - S.wing.x0 + 1.2) < .6) P.push(['r', .55, .22, .34, .012, 'rgba(0,0,0,.3)'], ['r', .55, .78, .34, .012, 'rgba(0,0,0,.3)'], ['r', .55, .22, .012, .57, 'rgba(0,0,0,.3)'], ['r', .88, .22, .012, .57, 'rgba(0,0,0,.3)'], ['r', .6, .7, .24, .05, '#e05a3a']);
+      } else if (c.row === S.rows - 2 && Math.abs(xm - (S.canopy[0] - 1.2)) < S.ds * .5) c.ext.push(['p', [[.45, .99], [.55, .99], [.35, 1.5], [.31, 1.5]], '#30363c']);
       for(let i=1;i<9;i++) P.push(['c',.034,i/9,.009,.006,'rgba(22,39,57,.24)']);
       if(c.sub === 'cabin') P.push(['r',0,.81,1,.028,'#ffffff99']);
     } else if (c.kind === 'nose' || c.kind === 'tailcone') {
@@ -105,6 +118,13 @@ export function decorate(ac) {
       c.col = dark(L.wing[0], k); c.colT = dark(L.wing[1], k); c.innerCol = '#2b3138';
       P.push(['r', 0, 0, c.kind === 'wing' ? 0.24 : 0.32, 1, 'rgba(0,0,0,0.13)'], ['r', c.kind === 'wing' ? 0.235 : 0.315, 0, 0.012, 1, 'rgba(0,0,0,0.35)'], ['r', 0.94, 0, 0.06, 1, 'rgba(255,255,255,0.4)']);
       if (c.kind === 'wing' && c.j === 1) P.push(['r', 0, 0.9, 1, 0.1, id === 'meridian' ? L.fin[0] : L.accent]);
+      if (c.kind === 'wing') {
+        P.push(['r', 0.3, 0, 0.16, 1, 'rgba(255,255,255,0.08)'], ['r', 0.455, 0, 0.007, 1, 'rgba(0,0,0,0.22)'], ['r', 0.3, 0, 0.006, 1, 'rgba(0,0,0,0.18)']);
+        P.push(['r', 0.875, 0, 0.008, 1, 'rgba(0,0,0,0.25)'], ['r', 0.6, 0, 0.005, 1, 'rgba(0,0,0,0.1)']);
+        for (let i = 1; i < 10; i++) P.push(['r', 0.6, i / 10, 0.005, 0.02, 'rgba(0,0,0,0.12)']);
+        if (c.j === 1) P.push(['r', 0, 0.45, 0.235, 0.008, 'rgba(0,0,0,0.3)'], ['c', 0.86, 0.95, 0.04, 0.035, far ? '#c23a32' : '#2fb860']);
+        if (c.j === 0) P.push(['r', 0.5, 0.05, 0.3, 0.006, 'rgba(0,0,0,0.25)'], ['r', 0.5, 0.25, 0.3, 0.006, 'rgba(0,0,0,0.25)']);
+      } else P.push(['r', 0, 0, 0.32, 0.008, 'rgba(0,0,0,0.25)'], ['r', 0.8, 0, 0.005, 1, 'rgba(0,0,0,0.15)']);
       for (const v of [0.02, 0.26, 0.5, 0.74]) I.push(['r', 0.05, v, 0.9, 0.035, '#5a626b']);
       I.push(['r', 0.28, 0, 0.03, 1, '#6c747d'], ['r', 0.7, 0, 0.03, 1, '#6c747d']);
       (far ? lay.far : c.kind === 'wing' ? lay.nearWing : lay.nearStab).push(c);
@@ -114,7 +134,8 @@ export function decorate(ac) {
       if (id === 'meridian') { if (c.j === 0) P.push(['q', 0, 1, 0.25, 0.75, 0.55, 1.05, L.accent], ['q', 0, 1, 0.62, 1.12, 0.74, 1.24, '#ffffff']); else P.push(['c', 0.5, 0.42, 0.2, 0.22, '#ffffff'], ['c', 0.5, 0.42, 0.11, 0.12, L.accent]); }
       else if (c.j === 1) P.push(['r', 0, 0.55, 1, 0.45, L.accent]);
       else if (id === 'finch') P.push(['r', 0, 0.75, 1, 0.07, L.stripe]);
-      P.push(['r', 0, 0, 0.26, 1, 'rgba(0,0,0,0.12)']);
+      P.push(['r', 0, 0, 0.26, 1, 'rgba(0,0,0,0.12)'], ['r', 0.255, 0, 0.008, 1, 'rgba(0,0,0,0.3)'], ['r', 0.93, 0, 0.07, 1, 'rgba(210,216,222,0.55)']);
+      for (let i = 1; i < 8; i++) P.push(['r', 0.24, i / 8, 0.012, 0.015, 'rgba(0,0,0,0.3)']);
       for (const v of [0.1, 0.4, 0.7]) I.push(['r', 0.05, v, 0.9, 0.04, '#5a626b']);
     } else if (c.kind === 'eng') { c.col = '#d9dde2'; c.colT = '#f2f4f6'; }
   }
@@ -139,13 +160,29 @@ function poly(ctx, V, ns) {
   for (let i = 1; i < ns.length; i++) ctx.lineTo(sx(V, ns[i].x), sy(V, ns[i].y));
   ctx.closePath();
 }
+let detailZ = 10;
+// rounded rectangle in cell space (r is a fraction of the smaller side)
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, Math.min(w, h) * r); else ctx.rect(x, y, w, h);
+  ctx.fill();
+}
 function prims(ctx, list) {
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
     switch (p[0]) {
       case 'r': ctx.fillStyle = p[5]; ctx.fillRect(p[1], p[2], p[3], p[4]); break;
       case 'q': ctx.fillStyle = p[7]; ctx.beginPath(); ctx.moveTo(p[1], p[3]); ctx.lineTo(p[2], p[4]); ctx.lineTo(p[2], p[6]); ctx.lineTo(p[1], p[5]); ctx.fill(); break;
-      case 'w': ctx.fillStyle = '#1a2531'; ctx.fillRect(p[1], p[2], p[3], p[4]); ctx.fillStyle = 'rgba(140,180,210,0.5)'; ctx.fillRect(p[1], p[2] + p[4] * 0.55, p[3], p[4] * 0.45); break;
+      case 'w': {
+        const x = p[1], y = p[2], w = p[3], h = p[4];
+        if (detailZ < 7) { ctx.fillStyle = '#1a2531'; ctx.fillRect(x, y, w, h); ctx.fillStyle = 'rgba(140,180,210,0.5)'; ctx.fillRect(x, y + h * 0.55, w, h * 0.45); break; }
+        ctx.fillStyle = 'rgba(70,80,92,0.55)'; rr(ctx, x - w * 0.14, y - h * 0.12, w * 1.28, h * 1.24, 0.3);
+        ctx.fillStyle = '#16202b'; rr(ctx, x, y, w, h, 0.35);
+        ctx.fillStyle = 'rgba(128,168,200,0.55)'; rr(ctx, x + w * 0.1, y + h * 0.5, w * 0.8, h * 0.38, 0.4);
+        ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillRect(x + w * 0.18, y + h * 0.72, w * 0.22, h * 0.08);
+        break;
+      }
+      case 'd': if (detailZ < 9) break; ctx.fillStyle = p[3]; for (let j = 0; j < 14; j++) ctx.fillRect(j / 14 + 0.03, p[1], 0.012, p[2]); break;
       case 'c': ctx.fillStyle = p[5]; ctx.beginPath(); ctx.ellipse(p[1], p[2], p[3], p[4], 0, 0, 6.2832); ctx.fill(); break;
       case 'p': ctx.fillStyle = p[2]; ctx.beginPath(); ctx.moveTo(p[1][0][0], p[1][0][1]); for (let j = 1; j < p[1].length; j++) ctx.lineTo(p[1][j][0], p[1][j][1]); ctx.fill(); break;
     }
@@ -215,6 +252,8 @@ function drawCell(ctx, V, c, people) {
   tf(ctx, V, c); prims(ctx, c.prims);
   if (c.crumple > 0.02) { ctx.globalAlpha = Math.min(1, c.crumple * 5); prims(ctx, c.creases); ctx.globalAlpha = 1; }
   if (c.soot > 0.02) { base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = `rgba(16,14,12,${c.soot * 0.82})`; ctx.fill(); }
+  // heat-blistered paint and sooty streaks once a burning cell has charred
+  if (c.soot > 0.3) { tf(ctx, V, c); ctx.globalAlpha = Math.min(1, (c.soot - 0.3) * 2); prims(ctx, c.creases); ctx.fillStyle = 'rgba(90,60,40,0.5)'; for (const [x, y] of c.hole) ctx.fillRect(x * 0.9, y * 0.8, 0.07, 0.05); ctx.globalAlpha = 1; }
   if (torn) {
     ctx.restore();
     // Expose the bright, fractured edge of the skin and the wiring beneath.
@@ -232,9 +271,10 @@ function drawCell(ctx, V, c, people) {
     }
   }
   ctx.restore();
+  if (c.ext && c.ext.length && !c.skin && c.crumple < 0.3) { ctx.save(); tf(ctx, V, c); prims(ctx, c.ext); ctx.restore(); }
 }
 
-let podGrad = null;
+let podGrad = null, coreGrad = null, plugGrad = null, lipGrad = null;
 function drawPod(ctx, V, e, ac) {
   const c = e.cell, q = e.nodes, far = e.side < 0;
   if (c.dead) return;
@@ -244,6 +284,8 @@ function drawPod(ctx, V, e, ac) {
     ctx.moveTo(sx(V, q[3].x + (q[2].x - q[3].x) * 0.25), sy(V, q[3].y + (q[2].y - q[3].y) * 0.25));
     ctx.lineTo(sx(V, q[2].x), sy(V, q[2].y)); ctx.lineTo(sx(V, le.x), sy(V, le.y)); ctx.lineTo(sx(V, le.x - 1.6), sy(V, le.y));
     ctx.fillStyle = far ? '#8c949d' : '#c3c9d0'; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = Math.max(0.5, 0.03 * V.z);
+    ctx.beginPath(); ctx.moveTo(sx(V, (q[2].x + q[3].x) / 2), sy(V, (q[2].y + q[3].y) / 2)); ctx.lineTo(sx(V, le.x - 0.8), sy(V, le.y)); ctx.stroke();
   }
   tf(ctx, V, c);
   if (!podGrad) { podGrad = ctx.createLinearGradient(0, 0, 0, 1); podGrad.addColorStop(0, '#8f98a2'); podGrad.addColorStop(0.55, '#f4f6f8'); podGrad.addColorStop(1, '#cfd5db'); }
@@ -252,21 +294,34 @@ function drawPod(ctx, V, e, ac) {
     ctx.quadraticCurveTo(1.02, 0.02, 1.0, 0.5); ctx.quadraticCurveTo(1.02, 0.98, 0.9, 1);
     ctx.lineTo(0.3, 0.97); ctx.lineTo(0.0, 0.7); ctx.closePath();
   };
-  // core + exhaust
-  ctx.fillStyle = '#3c4148'; ctx.beginPath(); ctx.moveTo(-0.16, 0.42); ctx.lineTo(0.1, 0.26); ctx.lineTo(0.1, 0.74); ctx.lineTo(-0.16, 0.58); ctx.fill();
+  // core cowl, heat-tinted nozzle and the exhaust plug behind it
+  if (!coreGrad) {
+    coreGrad = ctx.createLinearGradient(0, 0.26, 0, 0.74); coreGrad.addColorStop(0, '#2c3036'); coreGrad.addColorStop(0.45, '#7b828b'); coreGrad.addColorStop(1, '#30353b');
+    plugGrad = ctx.createLinearGradient(0, 0.38, 0, 0.62); plugGrad.addColorStop(0, '#3a3530'); plugGrad.addColorStop(0.5, '#8a7a68'); plugGrad.addColorStop(1, '#2e2a26');
+  }
+  ctx.fillStyle = plugGrad; ctx.beginPath(); ctx.moveTo(-0.12, 0.4); ctx.lineTo(-0.3, 0.5); ctx.lineTo(-0.12, 0.6); ctx.fill();
+  ctx.fillStyle = coreGrad; ctx.beginPath(); ctx.moveTo(-0.13, 0.39); ctx.lineTo(0.1, 0.26); ctx.lineTo(0.1, 0.74); ctx.lineTo(-0.13, 0.61); ctx.fill();
+  ctx.fillStyle = 'rgba(120,84,52,0.55)'; ctx.fillRect(-0.13, 0.39, 0.035, 0.22);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(0.02, 0.29, 0.008, 0.42);
   if (c.skin < 2) {
     body(); ctx.fillStyle = podGrad; ctx.fill();
+    // fan cowl doors, thrust-reverser sleeve and inlet cowl seams
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0.3, 0.03, 0.01, 0.94); ctx.fillRect(0.62, 0.01, 0.008, 0.98); ctx.fillRect(0.9, 0.01, 0.008, 0.98);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(0.31, 0.76, 0.58, 0.05);
+    ctx.fillStyle = 'rgba(0,0,0,0.1)'; ctx.fillRect(0.31, 0.03, 0.58, 0.14);
+    for (const u of [0.38, 0.47, 0.56]) { ctx.fillStyle = '#4a525a'; ctx.fillRect(u, 0.06, 0.04, 0.025); }
+    for (let i = 0; i < 9; i++) { ctx.fillStyle = 'rgba(40,52,62,0.35)'; ctx.fillRect(0.64 + i * 0.03, 0.115, 0.006, 0.012); ctx.fillRect(0.64 + i * 0.03, 0.885, 0.006, 0.012); }
     ctx.fillStyle = LIV.meridian.belly[1]; ctx.fillRect(0.78, 0.02, 0.07, 0.96);
-    ctx.fillStyle = '#b7bec6'; ctx.fillRect(0.93, 0.03, 0.07, 0.94);
-    ctx.fillStyle = '#20252b'; ctx.beginPath(); ctx.ellipse(0.985, 0.5, 0.03, 0.43, 0, 0, 6.2832); ctx.fill();
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0.3, 0.03, 0.012, 0.94);
-    // Inlet fan, nacelle fasteners and service hatch.
-    ctx.strokeStyle='#697784';ctx.lineWidth=.009;
-    ctx.strokeRect(.4,.33,.21,.28);
-    for(let i=0;i<8;i++){
-      ctx.fillStyle='#8999a4';ctx.fillRect(.925,.1+i*.105,.012,.014);
-    }
-    ctx.fillStyle='#9caab3';ctx.beginPath();ctx.ellipse(.985,.5,.014,.093,0,0,6.29);ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(0.78, 0.76, 0.07, 0.05);
+    // polished inlet lip
+    if (!lipGrad) { lipGrad = ctx.createLinearGradient(0, 0, 0, 1); lipGrad.addColorStop(0, '#7f8890'); lipGrad.addColorStop(0.3, '#f6f8fa'); lipGrad.addColorStop(0.62, '#d0d6dc'); lipGrad.addColorStop(1, '#8a939b'); }
+    ctx.fillStyle = lipGrad; ctx.beginPath(); ctx.moveTo(0.92, 0.01); ctx.quadraticCurveTo(1.03, 0.04, 1.02, 0.5); ctx.quadraticCurveTo(1.03, 0.96, 0.92, 0.99); ctx.fill();
+    // fan face seen nearly edge-on: spinner and blades turning past the intake
+    ctx.fillStyle = '#15191e'; ctx.beginPath(); ctx.ellipse(0.99, 0.5, 0.028, 0.42, 0, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = '#5d666f';
+    for (let i = 0; i < 12; i++) { const a = (e.spin || 0) + i * 0.5236, cy = Math.cos(a); if (Math.sin(a) > 0) ctx.fillRect(0.978, 0.5 + cy * 0.38 - 0.012, 0.022, 0.024); }
+    ctx.fillStyle = '#c9cfd4'; ctx.beginPath(); ctx.ellipse(0.995, 0.5, 0.02, 0.09, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#20252b'; ctx.beginPath(); ctx.moveTo(1.0, 0.5); ctx.lineTo(1.012, 0.47); ctx.lineTo(1.012, 0.53); ctx.fill();
     if (c.skin === 1 || c.crumple > 0.04) { ctx.fillStyle = '#2a2e34'; ctx.beginPath(); ctx.moveTo(0.35, 0.2); ctx.lineTo(0.62, 0.32); ctx.lineTo(0.7, 0.75); ctx.lineTo(0.5, 0.62); ctx.lineTo(0.38, 0.8); ctx.fill(); }
   } else {
     ctx.fillStyle = '#2f343a'; ctx.fillRect(0.1, 0.22, 0.78, 0.56);
@@ -307,14 +362,46 @@ function drawGear(ctx, V, ac) {
     const wn = g.wheel, x = sx(V, wn.x), y = sy(V, wn.y);
     g.beams.forEach((bm, i) => {
       if (bm.broken) return;
-      const o = bm.a === wn ? bm.b : bm.a;
-      ctx.strokeStyle = i ? '#7b838c' : '#aeb5bd'; ctx.lineWidth = Math.max(1, wr * (i ? 0.16 : 0.34) * V.z);
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(sx(V, o.x), sy(V, o.y)); ctx.stroke();
+      const o = bm.a === wn ? bm.b : bm.a, ox = sx(V, o.x), oy = sy(V, o.y);
+      if (i) {
+        // side stay: two tubes meeting at a knee joint
+        const mx = (x + ox) / 2, my = (y + oy) / 2, lw = Math.max(1, wr * 0.15 * V.z);
+        ctx.strokeStyle = '#5f676f'; ctx.lineWidth = lw * 1.4; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox, oy); ctx.stroke();
+        ctx.strokeStyle = '#9aa2aa'; ctx.lineWidth = lw * 0.6; ctx.stroke();
+        ctx.fillStyle = '#41484f'; ctx.beginPath(); ctx.arc(mx, my, lw * 1.2, 0, 6.2832); ctx.fill();
+        return;
+      }
+      const dx = ox - x, dy = oy - y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, px = -uy, py = ux, W = wr * V.z;
+      const at = (f, p) => [x + dx * f + px * p * W, y + dy * f + py * p * W];
+      // gear door hanging beside the upper strut
+      if (L > 6 && S.id === 'meridian') {
+        const [a1, a2] = at(0.5, -0.62), [b1, b2] = at(1, -0.62), [c1, c2] = at(1, -0.4), [d1, d2] = at(0.5, -0.4);
+        ctx.fillStyle = '#c9cfd5'; ctx.beginPath(); ctx.moveTo(a1, a2); ctx.lineTo(b1, b2); ctx.lineTo(c1, c2); ctx.lineTo(d1, d2); ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      // outer cylinder
+      ctx.lineCap = 'butt';
+      ctx.strokeStyle = '#7d858d'; ctx.lineWidth = Math.max(1.5, W * 0.6); ctx.beginPath(); ctx.moveTo(...at(0.42, 0)); ctx.lineTo(ox, oy); ctx.stroke();
+      ctx.strokeStyle = '#b9c0c7'; ctx.lineWidth = Math.max(0.6, W * 0.14); ctx.beginPath(); ctx.moveTo(...at(0.42, -0.08)); ctx.lineTo(...at(1, -0.08)); ctx.stroke();
+      // chrome piston
+      ctx.strokeStyle = '#5b636b'; ctx.lineWidth = Math.max(1, W * 0.36); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(...at(0.45, 0)); ctx.stroke();
+      ctx.strokeStyle = '#eef2f5'; ctx.lineWidth = Math.max(0.5, W * 0.12); ctx.beginPath(); ctx.moveTo(...at(0.05, -0.04)); ctx.lineTo(...at(0.43, -0.04)); ctx.stroke();
+      ctx.fillStyle = '#3c434a'; const [g1, g2] = at(0.42, 0); ctx.beginPath(); ctx.arc(g1, g2, W * 0.26, 0, 6.2832); ctx.fill();
+      // torque link scissors
+      if (W > 4) {
+        ctx.strokeStyle = '#4c545c'; ctx.lineWidth = Math.max(0.8, W * 0.09); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(...at(0.12, 0.12)); ctx.lineTo(...at(0.27, 0.42)); ctx.lineTo(...at(0.48, 0.12)); ctx.stroke();
+      }
+      ctx.lineCap = 'round';
     });
     for (const off of g.main ? [[wr * 0.5, wr * 0.22, 0.6], [0, 0, 1]] : [[0, 0, 1]]) {
       const cx = x + off[0] * V.z, cy = y - off[1] * V.z, r = wr * V.z;
       ctx.fillStyle = off[2] < 1 ? '#0d0e10' : '#191b1f'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.2832); ctx.fill();
       ctx.fillStyle = off[2] < 1 ? '#4d535a' : '#8c939b'; ctx.beginPath(); ctx.arc(cx, cy, r * 0.48, 0, 6.2832); ctx.fill();
+      if (r > 4) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = r * 0.12; ctx.beginPath(); ctx.arc(cx, cy, r * 0.8, 3.6, 5.4); ctx.stroke();
+        ctx.strokeStyle = '#0a0b0d'; ctx.lineWidth = Math.max(0.5, r * 0.05); ctx.beginPath(); ctx.arc(cx, cy, r * 0.93, 0, 6.2832); ctx.stroke();
+      }
       if (r>6) {
         ctx.strokeStyle='#444b54';ctx.lineWidth=r*.07;ctx.beginPath();ctx.arc(cx,cy,r*.78,0,6.29);ctx.stroke();
         for(let i=0;i<6;i++){
@@ -337,7 +424,7 @@ function flapPoly(ctx, V, a, d, la, ld, ext, drop, col) {
 
 let clock = 0;
 export function drawAircraft(ctx, V, ac) {
-  clock = ac.t;
+  clock = ac.t; detailZ = V.z;
   const lay = ac.layers, S = ac.spec;
   // bare structure shows wherever the skin and cell are gone
   base(ctx, V);
