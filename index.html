@@ -59,7 +59,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=4">
+<link rel="stylesheet" href="cockpit.css?v=5">
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -89,7 +89,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   <div id="resTitle"></div><div id="inspect">Drag to inspect · Pinch to zoom</div>
   <div id="resBody"></div>
   <canvas hidden id="trail" aria-label="Wreckage positions. Select a location to inspect. Amber marks the first contact."></canvas>
-  <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="resMenu">Hangar</button></div>
+  <div class="row"><button class="btn" id="again">Fly again</button><button class="btn ghost" id="backDeck">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
 </div>
 <div id="transport" hidden>
 <div class="tape"><span>● REPLAY</span><output id="stamp"></output><span id="recordInfo"></span></div>
@@ -100,7 +100,7 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <section>
 <div id="rail">
 <button id="assist">FLIGHT ASSIST <b></b></button>
-<div id="warn"></div>
+<button id="warn" disabled></button>
 <button id="gear">GEAR <b id="gearSt"></b></button>
 <button id="bMenu" aria-haspopup="dialog">MENU ☰</button>
 </div>
@@ -144,6 +144,6 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=4"></script>
+<script type="module" src="js/main.js?v=5"></script>
 </body>
 </html>

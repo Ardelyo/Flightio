@@ -13,9 +13,14 @@ export function seatCabin(a) {
 
 export function updateRescue(a) {
   if(!a.dead || a.evacStart!=null) return;
+  // Loose metal may keep the structural solver awake after the cabin stops.
+  const slow=Math.hypot(a.cvx,a.cvy)<.5 && a.nodes.some(n=>n.comp===a.mainComp && n.contact)
+    && a.seats.every(b=>b.dead || b.n[0].comp!==a.mainComp || b.n.every(n=>Math.hypot(n.vx,n.vy)<1));
+  if(!slow) a.slowSince=null;
+  else a.slowSince??=a.t;
   const safeSpeed = a.ditched ? Math.abs(a.cvx)<3 && Math.abs(a.cvy)<1 :
-    a.settledTime>.12;
-  if(!safeSpeed || a.deadT<1) return;
+    a.settledTime>.12 || (slow && a.t-a.slowSince>.8);
+  if(!safeSpeed || a.deadT<1 || a.engines.some(en=>en.T>0)) return;
   // Only occupants in surviving bays of the main wreck have a route
   // to this exit. The others stay on the rescue search list.
   const reachable=a.seats.filter(c=>!c.dead && c.n.every(n=>n.comp===a.mainComp));
@@ -30,11 +35,31 @@ export function updateRescue(a) {
   const order=reachable.sort((u,v)=>dir*(v.n[0].x-u.n[0].x)).map(c=>c.seat);
   const clearance=Math.max(0,...a.nodes.filter(n=>n.comp===a.mainComp).map(n=>(n.x-exit)*dir));
   const staging=Math.max(4,clearance+1);
-  a.rescue={dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),order};
+  // A steadier neighbour goes down first, then waits at the foot of
+  // the slide. Keep the pair together without jumping the exit queue.
+  const partner=order.map(()=>-1), departures=[];
+  const need=id=>a.rigs[id].smoke+a.rigs[id].fear*.45+(a.seats[id].crumple||0);
+  let time=.6;
+  for(let i=0;i<order.length;i++){
+    const u=order[i], v=order[i+1];
+    departures.push(time);
+    if(v!=null && Math.abs(u-v)===1 && Math.max(need(u),need(v))>.25){
+      if(need(u)>need(v)) [order[i],order[i+1]]=[v,u];
+      partner[i]=i+1;partner[i+1]=i;
+      departures.push(time+.58);
+      time+=1.55;
+      i++;
+    } else time+=.52+.3*need(u);
+  }
+  a.ctl.engine=false;
+  a.rescue={partner,departures,dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),order};
   a.evacStart=a.t;
 }
 export function evacuated(a) {
-  return a.evacStart==null?0:Math.min(a.rescue.order.length,Math.max(0,Math.floor((a.t-a.evacStart-.6)/.55)+1));
+  if(a.evacStart==null) return 0;
+  let n=0;
+  while(n<a.rescue.departures.length && a.t-a.evacStart>=a.rescue.departures[n]) n++;
+  return n;
 }
 function person(c,x,y,h,id,pose,phase=0) {
   c.save(); c.translate(x,y); c.scale(h,h); c.lineCap='round';
@@ -143,11 +168,33 @@ export function drawRescue(c,V,a) {
     circle(Math.sin(t*9)>0?'#fd5e39':'#813e36',a.ditched?4:staging+10+offset,a.ditched?-.7:ground(staging+10+offset)-2.2,.11);
   }
   if(!a.people) { c.restore(); return; }
-  for(let i=0;i<evacuated(a);i++){
-    const age=t-.6-i*.55, target=a.ditched?5+i*.5:staging+i*.44;
-    const x=Math.min(target,age*(a.ditched?3:2.3));
-    const y=x<end ? -rise*(1-x/end)+ground(end)*x/end : a.ditched?-.45:ground(x);
-    person(c,x,y,x<end||a.ditched?1.15:1.62,a.rescue.order[i],x<end||a.ditched?'sit':'stand',x<target?age*10:0);
+  const {partner,departures,order}=a.rescue;
+  const count=evacuated(a), speed=a.ditched?3:2.3;
+  const target=i=>(a.ditched?5:staging)+(order.length-1-i)*.56;
+  const groundAt=x=>x<end ? -rise*(1-x/end)+ground(end)*x/end : a.ditched?-.45:ground(x);
+  const positions=[];
+  for(let i=0;i<count;i++){
+    const age=t-departures[i], other=partner[i];
+    let x=age*speed;
+    if(other!==-1 && x>=end){
+      const together=t-departures[Math.max(i,other)]-end/speed;
+      const lead=other>i ? .56 : 0;
+      x=Math.min(x,end+lead+Math.max(0,together)*(a.ditched?1.7:1.25));
+    }
+    // Preserve space behind slower evacuees.
+    positions.push(Math.min(target(i),x,i?positions[i-1]-.47:Infinity));
+    x=positions[i];
+    const seated=x<end||a.ditched;
+    const waiting=other>i && (t-departures[other])*speed<end && x>=end;
+    person(c,x,groundAt(x),seated?1.15:1.62,order[i],seated?'sit':'stand',x<target(i)&&!waiting?age*9:0);
+    if(i>0 && other===i-1 && x>=end-.5){
+      const leader=positions[i-1], shoulder=seated?.68:.99;
+      const mid=(x+leader)*.5, hand=groundAt(leader)-shoulder+.18;
+      c.lineWidth=.105;c.strokeStyle='#d49b78';c.lineCap='round';
+      c.beginPath();c.moveTo(x,groundAt(x)-shoulder);
+      c.lineTo(mid,hand);c.lineTo(leader,groundAt(leader)-shoulder);c.stroke();
+      circle('#edbc91',mid,hand,.073);
+    }
   }
   c.restore();
 }

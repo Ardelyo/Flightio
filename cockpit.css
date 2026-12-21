@@ -103,8 +103,11 @@ header button,#strip button{height:36px}
 
 #center,#inspect,.wreck #wind{display:none}
 .wreck #center{display:block;font-size:14px;padding:0 10px}
-.wreck #console{opacity:.65;pointer-events:none}
-.report #console{visibility:hidden}
+#deck #warn{background:#121313;opacity:1}
+#deck #warn:enabled{font-size:clamp(10px,2.9vw,14px);border-color:#b36738}
+#backDeck{display:none}
+.report #backDeck{display:block}
+.report #result .row .btn{flex:1;min-width:0;padding-inline:2px}
 .report #console{visibility:hidden}
 .report #result.bad{
   top:auto;bottom:calc(var(--deck)*.05 + var(--sb));height:calc(var(--deck)*.67);
@@ -293,4 +296,7 @@ body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
   #menu .in{padding-bottom:6px}
   #weather .sl{grid-template-columns:80px 1fr 115px;padding:5px 9px}
   #weather output{grid-column:3}
+}
+@media(max-height:550px) and (max-width:680px){
+  #response{left:38%;max-width:33vw;font-size:11px;padding:6px}
 }

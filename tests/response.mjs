@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import {Aircraft} from '../js/aircraft.js';
+import {Sim} from '../js/physics.js';
+import {World} from '../js/world.js';
+import {FX} from '../js/fx.js';
+import {stepRigs} from '../js/occupants.js';
+import {seatCabin,updateRescue,evacuated} from '../js/cabin.js';
+import {decorate} from '../js/acdraw.js';
+
+const world=new World(),sim=new Sim(world),fx=new FX(world);
+fx.sim=sim;
+const a=new Aircraft(sim,world,fx,'meridian',{x:260});
+decorate(a);seatCabin(a);
+a.dead=true;
+Object.assign(a.ctl,{engine:true,throttle:.7,stick:-1,brake:1,flaps:2});
+a.update(.01);
+a.applyForces(1/600);
+assert.ok(a.linked && a.elev<0 && a.flap>0 && a.engines.some(e=>e.T>0));
+assert.ok(a.gears.some(g=>g.wheel.brake>0));
+const cockpit=a.cockpit.comp;
+a.cockpit.comp=-1;
+a.applyForces(1/600);
+assert.ok(!a.canPower && a.elev===0);
+a.cockpit.comp=cockpit;
+a.ctl.engine=false;
+a.update(.01);
+const source=a.seats[0].n[0];
+a.addFire(source,10,1);
+let cough=false,check=false;
+for(let j=0;j<400;j++){
+  a.t+=.01;
+  stepRigs(a,.01);
+  cough ||= a.mood[0]===3;
+  check ||= a.mood.includes(4);
+}
+assert.ok(cough && check);
+assert.ok(a.rigs[0].smoke>a.rigs.at(-1).smoke);
+a.deadT=4;a.settledTime=1;
+updateRescue(a);
+assert.ok(a.rescue.partner.some(i=>i>=0));
+assert.equal(evacuated(a),0);
+a.t+=30;
+assert.equal(evacuated(a),a.seats.length);
+assert.ok(!a.canPower);
+console.log('Control continuity, smoke response and paired evacuation passed');

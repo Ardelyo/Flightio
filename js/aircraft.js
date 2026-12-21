@@ -304,6 +304,15 @@ export class Aircraft {
     return { alpha, e: (T.a * (alpha * 0.7 + T.inc) - CLt) / (T.a * T.tau * T.dmax) };
   }
 
+  // An incident starts recording and rescue, independent of control continuity.
+  get linked() {
+    return !this.exploded && this.cockpit.comp===this.boxA.comp && this.aeroOK;
+  }
+  get canPower() {
+    return this.linked && !this.ditched && !this.rescue && this.fuel>0 &&
+      this.engines.some(en=>en.alive && !en.nodes.some(n=>n.wet));
+  }
+
   // forces applied every physics substep
   applyForces(h) {
     const S = this.spec, A = this.boxA, B = this.boxB, wx = this.wind.x, wy = this.wind.y;
@@ -328,14 +337,14 @@ export class Aircraft {
     const alpha = Math.atan2(-(rvx * ux + rvy * uy), rvx * fx + rvy * fy);
     this.V = V; this.alpha = alpha; this.rho = rho; this.fwd = fx; this.fwdY = fy;
     const sas = this.assist ? clamp(-this.omegaF * 1.6, -0.45, 0.45) : 0;
-    let cmd = this.dead ? 0 : this.stick * 0.75 + this.trim;
+    let cmd = this.stick * 0.75 + this.trim;
     if (this.assist) {
       // soft stall protection: fade out nose-up authority near the critical angle
       const m = (S.wing.as - 0.025 - alpha) / 0.07;
       if (m < 1 && cmd > 0 && V > 12) cmd = Math.max(cmd * Math.max(m, 0), m < 0 ? Math.max(-0.35, m * 0.5) : 0);
     }
-    const e = this.elev = this.dead ? 0 : clamp(cmd + sas, -1, 1);
-    if (this.aeroOK && !this.dead && V > 0.5) {
+    const e = this.elev = !this.linked ? 0 : clamp(cmd + sas, -1, 1);
+    if (this.aeroOK && V > 0.5) {
       const W = S.wing, F = S.flap, q = hr * V * V;
       const st = 1 / (1 + Math.exp(-(Math.abs(alpha) - (W.as - this.flap * 0.008)) / 0.028));
       const brk = this.spoil;
@@ -370,7 +379,7 @@ export class Aircraft {
       }
     }
     for (const en of this.engines) {
-      if (!en.T || !en.alive || this.dead) continue;
+      if (!en.T || !en.alive || !this.linked) continue;
       if (en.type === 'pod') {
         const q = en.nodes; let ax = q[1].x - q[0].x, ay = q[1].y - q[0].y;
         const l = Math.hypot(ax, ay) || 1; ax *= en.T / (4 * l); ay *= en.T / (4 * l);
@@ -479,11 +488,11 @@ export class Aircraft {
       this.aeroOK = this.boxB.comp === mc;
       for (const w of this.wings) {
         w.on = false;
-        w.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && w.nodes[0].comp === mc; w.ok[k] = ok; n.aero = ok && !this.dead; if (ok) w.on = true; });
+        w.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && w.nodes[0].comp === mc; w.ok[k] = ok; n.aero = ok; if (ok) w.on = true; });
       }
       for (const s of this.stabs) {
         s.on = false;
-        s.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && s.nodes[0].comp === mc && this.tailA.comp === mc; s.ok[k] = ok; n.aero = ok && !this.dead; if (ok) s.on = true; });
+        s.nodes.forEach((n, k) => { const ok = this.aeroOK && n.comp === mc && s.nodes[0].comp === mc && this.tailA.comp === mc; s.ok[k] = ok; n.aero = ok; if (ok) s.on = true; });
       }
       for (const en of this.engines) if (en.alive && en.nodes.some(n=>n.comp !== mc)) this.killEngine(en, false);
     }
@@ -500,7 +509,7 @@ export class Aircraft {
     // --- controls
     this.stick += (c.stick - this.stick) * Math.min(1, dt * 12);
     this.trim = clamp(this.trim + c.stick * 0.28 * dt, -0.75, 0.75);
-    this.flap += clamp(c.flaps - this.flap, -dt * 0.5, dt * 0.5);
+    if(this.linked) this.flap += clamp(c.flaps - this.flap, -dt * 0.5, dt * 0.5);
     let wow = false;
     for (const g of this.gears) if (g.wheel.contact && !g.broken && g.wheel.comp === this.mainComp) wow = true;
     const hullContact = this.nodes.some(n => !n.wheel && n.contact && n.comp === this.mainComp);
@@ -537,18 +546,19 @@ export class Aircraft {
       if (this.dead) this.stats.impactIas = this.ias;
     }
     if (this.airT > 2 && !onGround && !this.dead) this.strike = null;
-    if (!this.dead && !S.gear.fixed && !this.gearJam) {
+    if (this.linked && !S.gear.fixed && !this.gearJam) {
       const want = (c.gear || wow) ? 1 : 0;
       if (want !== this.gearPos) { this.gearPos = clamp(this.gearPos + Math.sign(want - this.gearPos) * dt * 0.28, 0, 1); this.applyGear(); }
     }
-    for (const g of this.gears) g.wheel.brake = c.brake * (g.main ? 1 : 0.25);
-    this.spoil += (((c.brake > 0.5) ? 1 : 0) - this.spoil) * Math.min(1, dt * 3) || 0;
+    for (const g of this.gears) g.wheel.brake = !this.linked || g.broken || g.wheel.comp!==this.cockpit.comp ? 0 : c.brake * (g.main ? 1 : 0.25);
+    if(this.linked) this.spoil += (((c.brake > 0.5) ? 1 : 0) - this.spoil) * Math.min(1, dt * 3) || 0;
     if (!(this.spoil >= 0)) this.spoil = 0;
     // --- engines
     const E = S.engine, rr = (this.rho || 1.2) / 1.225;
     let burn = 0;
     for (const en of this.engines) {
-      const on = !this.dead && c.engine && en.alive && this.fuel > 0;
+      const available=this.linked && !this.ditched && !this.rescue && en.alive && !en.nodes.some(n=>n.wet);
+      const on = available && c.engine && this.fuel > 0;
       const rev = on && E.reverse && wow && this.cvx > 8 && c.brake > 0.5 && c.throttle < 0.15;
       en.rev += ((rev ? 1 : 0) - en.rev) * Math.min(1, dt * 1.5) || 0;
       if (!(en.rev >= 0)) en.rev = 0;
@@ -560,7 +570,7 @@ export class Aircraft {
       else T = E.T * f * Math.pow(rr, 0.75) * (1 - 0.3 * Math.min(1, this.V / 320));
       if (!on) T *= 0.2 * (en.alive ? 1 : 0);
       if (en.rev > 0.05) T *= 1 - 1.45 * en.rev;
-      en.T = this.dead ? 0 : T;
+      en.T = available && (!this.dead || on) ? T : 0;
       en.spin += en.n * dt * (E.type === 'prop' ? 42 : 30);
       if (on) burn += E.type === 'prop' ? E.burn * (0.15 + 0.85 * f) : Math.abs(T) * E.burn + E.T * E.burn * 0.03;
       if (en.fire > 0 && !en.nodes[0].fire) en.fire = 0;
@@ -643,12 +653,13 @@ export class Aircraft {
         this.dead = true;
         c.engine = false; c.throttle = 0;
         for (const en of this.engines) en.T = 0;
-        for (const n of this.nodes) n.aero = false;
+
         this.stats.impactIas = this.strike?.ias ?? this._ias1 ?? this.ias;
       }
     } else this.deadT += dt;
     if (this.dead) {
-      sim.settle(dt);
+      if(this.engines.some(en=>en.T>0)) sim.wake();
+      else sim.settle(dt);
       const settled = this.ditched ? Math.abs(this.cvx) < 1.5 && Math.abs(this.cvy) < 1.5 :
         sim.groups[this.mainComp].nodes[0].sleeping;
       this.settledTime = settled ? this.settledTime + dt : 0;

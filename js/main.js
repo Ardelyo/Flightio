@@ -235,7 +235,7 @@ const setStickUI = v => { stickKnob.style.top = (50 + v * 38) + '%'; };
 pad($('stick'), f => { let v = clamp((f - 0.5) * 2.3, -1, 1); if (Math.abs(v) < 0.06) v = 0; input.stick = cfg.invert ? -v : v; setStickUI(v); }, () => { input.stick = 0; setStickUI(0); });
 const thrKnob = $('thr').querySelector('.knob');
 function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; $('thrVal').textContent = Math.round(t * 100); }
-pad($('thr').querySelector('.track'), f => { if (ac.dead) return; ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
+pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
 
 function syncButtons() {
   const c = ac.ctl;
@@ -250,9 +250,10 @@ function syncButtons() {
     $(id).setAttribute('aria-pressed', !!on);
     $(id).querySelector('b').textContent = on ? 'ON' : 'OFF';
   }
-  if (ac.engines.every(e=>!e.alive)) {
+  if ((ac.dead && !ac.canPower) || ac.engines.every(e=>!e.alive)) {
     $('eng').classList.remove('on');
-    $('eng').querySelector('b').textContent='FAIL';
+    $('eng').querySelector('b').textContent=ac.engines.every(e=>!e.alive)?'FAIL':'CUT';
+    $('eng').setAttribute('aria-pressed','false');
   }
   const fuel = Math.round(100 * ac.fuel / ac.spec.mass.fuelMax);
   $('fuel').textContent = 'FUEL  ' + fuel + '%';
@@ -262,19 +263,20 @@ function syncButtons() {
     ac.ias > ac.spec.vne ? 'OVERSPEED' : ac.engines.some(e=>!e.alive) ? 'ENG FAIL' :
     ac.airborne && ac.vs < -8 && ac.agl < -ac.vs*7 ? 'PULL UP' :
     ac.airborne && ac.agl < 150 && ac.gearPos < .5 && ac.vs < -1 ? 'GEAR' : fuel < 10 ? 'LOW FUEL' : '';
+  $('warn').disabled=!ac.dead;
   $('warn').classList.toggle('alert',!!alert);
-  $('warn').textContent = alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr*1.944) + ' KT');
+  $('warn').textContent = ac.dead ? (ac.linked ? alert : 'LINK LOST')+' · REPORT' : alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr*1.944) + ' KT');
 }
 const act = {
   vfx() { cfg.vfx = !cfg.vfx; save(); applyCfg(); },
   assist() { cfg.assist = !cfg.assist; save(); applyCfg(); },
-  eng() { ac.ctl.engine = !ac.ctl.engine; },
+  eng() { ac.ctl.engine = !ac.ctl.engine && ac.canPower; },
   brk() { ac.ctl.brake = ac.ctl.brake > 0.5 ? 0 : 1; },
   gear() { if (!ac.spec.gear.fixed) ac.ctl.gear = !ac.ctl.gear; },
   flapUp() { ac.ctl.flaps = Math.max(0, ac.ctl.flaps - 1); },
   flapDn() { ac.ctl.flaps = Math.min(3, ac.ctl.flaps + 1); },
 };
-for (const k in act) $(k).addEventListener('click', () => { sound.start(); if (!ac.dead || k==='vfx' || k==='assist') act[k](); syncButtons(); });
+for (const k in act) $(k).addEventListener('click', () => { sound.start(); act[k](); syncButtons(); });
 $('bReset').addEventListener('click', () => { sound.start(); reset(); });
 $('bZin').addEventListener('click', () => { userZoom = clamp(userZoom * 1.35, 0.12, 4); });
 $('bZout').addEventListener('click', () => { userZoom = clamp(userZoom / 1.35, 0.12, 4); });
@@ -323,7 +325,6 @@ window.addEventListener('keydown', e => {
   if(e.key==='Escape'||e.key.toLowerCase()==='m'){openMenu(true);return}
   sound.start();
   const k = e.key.toLowerCase(); keys.add(k);
-  if (ac.dead && ['g','f','v','b',' ','e'].includes(k)) return;
   if (k === 'g') act.gear(); else if (k === 'f') act.flapDn(); else if (k === 'v') act.flapUp(); else if (k === 'b' || k === ' ') act.brk();
   else if (k === 'e') act.eng(); else if (k === 'r') reset();
   else if (k === 'z') userZoom = clamp(userZoom * 1.35, 0.12, 4); else if (k === 'x') userZoom = clamp(userZoom / 1.35, 0.12, 4);
@@ -422,6 +423,12 @@ $('mClose').addEventListener('click', () => openMenu(false));
 $('mFly').addEventListener('click', () => { openMenu(false); reset(); if(cfg.sound) sound.start(); });
 
 // ---------- loop
+$('warn').onclick=()=>{if(ac.dead) showResult()};
+$('backDeck').onclick=()=>{
+  document.body.classList.remove('report');
+  $('result').className='';
+  resultShown=false;
+};
 function showResult() {
   resultShown = true;
   const st = ac.stats, lost = Math.round((1 - ac.mainMass / ac.totalMass) * 100);
@@ -446,7 +453,7 @@ function frame(now) {
   const ks = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0);
   input.keyStick += clamp(ks - input.keyStick, -dt * 5, dt * 5);
   const kt = (keys.has('shift') || keys.has('=') || keys.has('pageup') ? 1 : 0) - (keys.has('control') || keys.has('-') || keys.has('pagedown') ? 1 : 0);
-  if (kt && !paused && !ac.dead) { ac.ctl.throttle = clamp(ac.ctl.throttle + kt * dt * 0.6, 0, 1); setThrottleUI(); }
+  if (kt && !paused) { ac.ctl.throttle = clamp(ac.ctl.throttle + kt * dt * 0.6, 0, 1); setThrottleUI(); }
   ac.ctl.stick = clamp(input.stick + input.keyStick, -1, 1);
   if (!input.stick) setStickUI(input.keyStick * (cfg.invert ? -1 : 1));
   // time
@@ -480,7 +487,7 @@ function frame(now) {
     if (ac.dead && $('result').classList.contains('good')) {
       resultShown = false; $('result').classList.remove('show');
     }
-    if (ac.dead && !resultShown && ac.settledTime > .8 && ac.deadT > 1.5) showResult();
+
     if (ac.touched) { ac.touched = false; const f = Math.round(ac.stats.touchdown * 196.85); if (!ac.dead && ac.stats.breaks < 3 && f > -1500) toast(`Touchdown ${f} fpm · ${f > -200 ? 'smooth' : f > -500 ? 'firm' : 'hard'}`, f > -500 ? 'good' : 'warn'); }
     if (ac.airborne || Math.abs(ac.cvx)>1.5) {
       landedT=0;

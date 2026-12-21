@@ -42,7 +42,7 @@ export class Recorder {
     const frame={
       state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue},
       time:world.time, breaks:a.stats.breaks,
-      pose:a.pose.slice(),
+      pose:a.pose.slice(), mood:a.mood.slice(),
       positions:pack(a.nodes,['x','y','spin','stowed','comp']),
       cells:pack(a.cells,['skin','dead','crumple','soot']),
       beams:Uint8Array.from(a.sim.beams,b=>b.broken),
@@ -67,7 +67,7 @@ export class Recorder {
     const cursor=Math.max(0,Math.min(this.frames.length-1,seconds*20));
     const index=Math.floor(cursor+1e-7);
     const f=this.frames[index];
-    a.pose.set(f.pose);
+    a.pose.set(f.pose); a.mood.set(f.mood);
     Object.assign(a,f.state); a.stats.breaks=f.breaks;
     a.world.time=f.time;
     unpack(a.nodes,['x','y','spin','stowed','comp'],f.positions);
