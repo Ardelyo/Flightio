@@ -136,17 +136,22 @@ export class Sim {
         const len = Math.hypot(dx, dy) || 1e-6;
         let C = len - bm.rest;
         const s = C / bm.rest;
-        if (s > bm.yT) {
+        // damaged or heated metal yields sooner
+        const soft = 1 - .6 * bm.damage, yT = bm.yT * soft, yC = bm.yC * soft;
+        if (s > yT) {
           if (s > bm.snapT * (1 - .55 * bm.damage)) { this.breakBeam(bm, s * bm.rest / h); continue; }
-          bm.rest += (s - bm.yT) * bm.rest * bm.pr;
+          // every cycle of yielding work-hardens and cracks the member a little more
+          if (it === 0) { bm.damage = Math.min(1, bm.damage + (s - yT) / bm.yT * .012); if (bm.damage >= 1) { this.breakBeam(bm, s * bm.rest / h); continue; } }
+          bm.rest += (s - yT) * bm.rest * bm.pr;
           if (bm.rest > bm.rest0 * bm.maxT) { this.breakBeam(bm, s * bm.rest / h); continue; }
           bm.def = bm.rest / bm.rest0 - 1;
           C = len - bm.rest;
         } else if (-s > bm.snapC) { this.breakBeam(bm, -s * bm.rest / h); continue; }
-        else if (s < -bm.yC) {
+        else if (s < -yC) {
           const lim = bm.rest0 * bm.minC;
+          if (it === 0) bm.damage = Math.min(.95, bm.damage + (-s - yC) / bm.yC * .006);
           if (bm.rest > lim) {
-            bm.rest = Math.max(lim, bm.rest - (-s - bm.yC) * bm.rest * bm.pr);
+            bm.rest = Math.max(lim, bm.rest - (-s - yC) * bm.rest * bm.pr);
             // a member crushed to its limit either jams solid or shatters
             if (bm.rest <= lim && bm.frag > 0 && bm.damage + bm.frag + Math.abs(s) >= .8) { this.breakBeam(bm, -s * bm.rest / h); continue; }
             bm.def = bm.rest / bm.rest0 - 1;
@@ -197,6 +202,15 @@ export class Sim {
       let dx = b.x - a.x, dy = b.y - a.y;
       const len = Math.hypot(dx, dy) || 1e-6;
       dx /= len; dy /= len;
+      if (bm.damage > .35 && bm.tag !== 'gear') {
+        // a cracked, bent member keeps tearing while it carries load: the
+        // weight of a twisted section can finish what the impact started
+        const load = Math.abs(len / bm.rest - 1) / bm.yT;
+        if (load > .5) {
+          bm.damage += h * .35 * bm.damage * load * (1 + 4 * Math.abs(bm.def));
+          if (bm.damage >= 1) { this.breakBeam(bm, 0); continue; }
+        }
+      }
       const vr = (b.vx - a.vx) * dx + (b.vy - a.vy) * dy;
       const ws = a.w + b.w;
       let j = bm.c ? Math.min(bm.c * h, 0.9 / ws) * vr : bm.df * vr / ws;

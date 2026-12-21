@@ -62,6 +62,10 @@ function build(sim, S, wx, gx) {
     const [a, b, c, d] = ns, beams = [], od = { ...o, s: (o.s || 1) * 0.85 };
     if (d) beams.push(beam(a, b, o), beam(b, c, o), beam(c, d, o), beam(d, a, o), beam(a, c, od), beam(b, d, od));
     else beams.push(beam(a, b, o), beam(b, c, o), beam(c, a, o));
+    // structural role for drawing: longitudinal stringers, transverse frames,
+    // and the diagonal shear members that stand in for the skin's stiffness
+    const roles = d ? (kind === 'fus' ? ['str', 'frame', 'str', 'frame', 'diag', 'diag'] : ['edge', 'edge', 'edge', 'edge', 'diag', 'diag']) : ['edge', 'edge', 'edge'];
+    beams.forEach((bm, i) => { if (!bm.role || bm.role === 'diag') bm.role = roles[i]; });
     const tris = d ? [sim.tri(a, b, c), sim.tri(a, c, d)] : [sim.tri(a, b, c)];
     let lx = 0, ly = 0;
     for (const n of ns) { lx += n.x / ns.length; ly += n.y / ns.length; }
@@ -815,6 +819,13 @@ export class Aircraft {
       const rate = (22 * scale + 4) * dt;
       if (Math.random() < rate) fx.fire(n.x + rnd(-0.4, 0.4) * sz, n.y + rnd(-0.2, 0.4) * sz, n.vx * 0.85 + this.wind.x * 0.2 + rnd(-1, 1), n.vy * 0.85 + rnd(1.5, 4), sz * rnd(0.8, 1.5), rnd(0.35, 0.8));
       if (Math.random() < rate * 0.6) fx.smoke(n.x + rnd(-0.5, 0.5), n.y + sz * 0.6, n.vx * 0.6 + this.wind.x * 0.5 + rnd(-1, 1), n.vy * 0.5 + rnd(2, 5), sz * rnd(.7, 1.3), rnd(2.5, 5.5), rnd(0, 0.36), 0.25);
+      // heat softens the structure around the fire until it sags and gives way
+      for (const b of n.links) {
+        if (b.broken || b.tag === 'gear') continue;
+        b.damage += dt * .03 * f.size * fade;
+        if (b.damage >= 1) this.sim.breakBeam(b, 0);
+        else if (b.damage > .5 && b.a.sleeping && Math.random() < dt * .2) this.sim.wake();
+      }
       if (spread) {
         const bm = n.links[Math.random() * n.links.length | 0], o = bm.a === n ? bm.b : bm.a;
         if (!bm.broken && !o.fire && Math.random() < (this.spills.length ? 0.1 : 0.03)) this.addFire(o, rnd(8, 30), f.size * rnd(0.6, 1));

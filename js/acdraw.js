@@ -201,8 +201,45 @@ export function panelPaint(ctx,mapping){
   ctx.restore();
 }
 
+const hsh = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+// What is left of a skin panel once its bay has been torn apart: ragged strips
+// still riveted along whichever edges kept their frame or stringer.
+function drawRemnant(ctx, V, c) {
+  const ns = c.n, m = ns.length;
+  if (!c.beams || c.skin >= 2 && !c.col) return;
+  let cx = 0, cy = 0; for (const n of ns) { cx += n.lx / m; cy += n.ly / m; }
+  for (let e = 0; e < m; e++) {
+    const bm = c.beams[e]; if (!bm || bm.broken) continue;
+    const A = ns[e], B = ns[(e + 1) % m];
+    const rl = Math.atan2(B.ly - A.ly, B.lx - A.lx), rc = Math.atan2(B.y - A.y, B.x - A.x), rot = rc - rl;
+    // inward normal in rest space, turned with the edge
+    const mx = (A.lx + B.lx) / 2, my = (A.ly + B.ly) / 2, ix = cx - mx, iy = cy - my, il = Math.hypot(ix, iy) || 1;
+    const nx = (ix * Math.cos(rot) - iy * Math.sin(rot)) / il, ny = (ix * Math.sin(rot) + iy * Math.cos(rot)) / il;
+    const seed = A.id * 31 + B.id * 7, depth = il * (.25 + .3 * hsh(seed));
+    const K = 7;
+    ctx.beginPath(); ctx.moveTo(sx(V, A.x), sy(V, A.y)); ctx.lineTo(sx(V, B.x), sy(V, B.y));
+    const jag = [];
+    for (let k = K; k >= 0; k--) {
+      const u = k / K, d = depth * (k === 0 || k === K ? .15 : .35 + .9 * hsh(seed + k * 3.7)) * (k % 2 ? 1 : .6);
+      const px = A.x + (B.x - A.x) * u + nx * d, py = A.y + (B.y - A.y) * u + ny * d;
+      jag.push([sx(V, px), sy(V, py)]); ctx.lineTo(sx(V, px), sy(V, py));
+    }
+    ctx.closePath();
+    ctx.fillStyle = c.col || '#c9cfd5'; ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fill();
+    if (c.soot > .02) { ctx.fillStyle = `rgba(16,14,12,${c.soot * .8})`; ctx.fill(); }
+    // bright fractured edge where the sheet tore
+    ctx.strokeStyle = '#e2e7ea'; ctx.lineWidth = Math.max(.6, .025 * V.z); ctx.lineJoin = 'miter';
+    ctx.beginPath(); jag.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
+    if (V.z > 8) {
+      ctx.fillStyle = 'rgba(30,40,50,.35)';
+      for (let k = 1; k < 8; k++) { const u = k / 8; ctx.fillRect(sx(V, A.x + (B.x - A.x) * u + nx * depth * .08) - .7, sy(V, A.y + (B.y - A.y) * u + ny * depth * .08) - .7, 1.4, 1.4); }
+    }
+  }
+}
+
 function drawCell(ctx, V, c, people) {
-  if (c.dead) return;
+  if (c.dead) { if (c.kind !== 'eng') drawRemnant(ctx, V, c); return; }
   const ns = c.n;
   ctx.save();
   base(ctx,V); poly(ctx,V,ns);
@@ -426,42 +463,60 @@ let clock = 0;
 export function drawAircraft(ctx, V, ac) {
   clock = ac.t; detailZ = V.z;
   const lay = ac.layers, S = ac.spec;
-  // bare structure shows wherever the skin and cell are gone
+  // bare structure shows wherever the skin and cell are gone: frames as
+  // flanged ribs, stringers as thin rolled sections; the diagonal shear
+  // members only stand in for the skin's stiffness and are not drawn
   base(ctx, V);
-  ctx.beginPath();
+  const zz = V.z, frames = new Path2D(), strs = new Path2D(), other = new Path2D();
   for (const bm of ac.sim.beams) {
-    if (bm.broken || bm.tag === 'gear' || (!ac.stats.breaks && (bm.tag==='pylon'||bm.tag==='eng'))) continue;
-    ctx.moveTo(sx(V, bm.a.x), sy(V, bm.a.y)); ctx.lineTo(sx(V, bm.b.x), sy(V, bm.b.y));
+    if (bm.broken || bm.tag === 'gear' || bm.role === 'diag' || (!ac.stats.breaks && (bm.tag==='pylon'||bm.tag==='eng'))) continue;
+    const path = bm.role === 'frame' ? frames : bm.role === 'str' ? strs : other;
+    const ax = sx(V, bm.a.x), ay = sy(V, bm.a.y), bx = sx(V, bm.b.x), by = sy(V, bm.b.y);
+    path.moveTo(ax, ay);
+    if (bm.role === 'frame') {
+      // frames are curved rings: bow them slightly, more when buckled
+      const k = .06 + Math.max(0, -bm.def) * 1.5, mx = (ax + bx) / 2 - (by - ay) * k, my = (ay + by) / 2 + (bx - ax) * k;
+      path.quadraticCurveTo(mx, my, bx, by);
+    } else path.lineTo(bx, by);
   }
-  ctx.strokeStyle = '#4a5159'; ctx.lineWidth = Math.max(1, 0.08 * V.z); ctx.lineCap = 'round'; ctx.stroke();
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#3f474f'; ctx.lineWidth = Math.max(1.2, .16 * zz); ctx.stroke(frames);
+  ctx.strokeStyle = '#9aa5ad'; ctx.lineWidth = Math.max(.6, .06 * zz); ctx.stroke(frames);
+  ctx.strokeStyle = '#4f5860'; ctx.lineWidth = Math.max(.8, .07 * zz); ctx.stroke(strs);
+  ctx.strokeStyle = '#b8c1c7'; ctx.lineWidth = Math.max(.4, .022 * zz); ctx.stroke(strs);
+  ctx.strokeStyle = '#4a5159'; ctx.lineWidth = Math.max(1, 0.08 * zz); ctx.stroke(other);
   if (ac.stats.breaks) {
-    ctx.strokeStyle='#a4adb4'; ctx.lineWidth=Math.max(.5,.028*V.z); ctx.stroke();
-    // Torn stringers remain anchored to each surviving end.
+    // Torn members: each surviving end keeps a short, bent, ragged stub that
+    // follows how its joint has rotated. Wire looms hang from torn frames.
     for (const bm of ac.sim.beams) {
-      if (!bm.broken || bm.tag!=='fus') continue;
-      for(const n of [bm.a,bm.b]){
-        const link=n.links.find(l=>!l.broken);
-        if(!link) {
-          // A separated frame joint retains a small bent mounting plate.
-          const x=sx(V,n.x),y=sy(V,n.y),r=n.r*V.z;
-          ctx.fillStyle='#606b72';ctx.fillRect(x-r,y-r*.55,r*2,r);
-          ctx.fillStyle='#c0c6c8';ctx.fillRect(x-r,y-r*.55,r*1.7,r*.24);
-          continue;
-        }
-        const m=link.a===n?link.b:link.a;
-        const other=bm.a===n?bm.b:bm.a;
-        const rot=Math.atan2(m.y-n.y,m.x-n.x)-Math.atan2(m.ly-n.ly,m.lx-n.lx);
-        const a=rot+Math.atan2(other.ly-n.ly,other.lx-n.lx);
-        const len=Math.min(.48,bm.rest0*.32)*V.z;
-        const x=sx(V,n.x),y=sy(V,n.y);
-        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+len*.68*Math.cos(a),y-len*.68*Math.sin(a));
-        ctx.lineTo(x+len*Math.cos(a+.22),y-len*Math.sin(a+.22));
-        ctx.lineWidth=Math.max(1,.065*V.z);ctx.strokeStyle='#64717c';ctx.stroke();
-        ctx.lineWidth=Math.max(.5,.022*V.z);ctx.strokeStyle='#d3dbe0';ctx.stroke();
-        if(n.id%3===0 && len>3){
-          ctx.beginPath(); ctx.moveTo(x,y);
-          ctx.quadraticCurveTo(x+len*Math.cos(a),y-len*Math.sin(a),x+len*1.4*Math.cos(a),y+len*.5);
-          ctx.lineWidth=Math.max(.7,.019*V.z); ctx.strokeStyle='#bc7e47';ctx.stroke();
+      if (!bm.broken || bm.tag !== 'fus' || bm.role === 'diag') continue;
+      for (const n of [bm.a, bm.b]) {
+        const link = n.links.find(l => !l.broken && l.role !== 'diag');
+        if (!link) continue;
+        const m = link.a === n ? link.b : link.a, other = bm.a === n ? bm.b : bm.a;
+        const rot = Math.atan2(m.y - n.y, m.x - n.x) - Math.atan2(m.ly - n.ly, m.lx - n.lx);
+        const a = rot + Math.atan2(other.ly - n.ly, other.lx - n.lx);
+        const len = Math.min(.55, bm.rest0 * .3) * zz, x = sx(V, n.x), y = sy(V, n.y);
+        if (len < 2) continue;
+        const curl = ((n.id * 7 + other.id) % 5 - 2) * .18, w = (bm.role === 'frame' ? .12 : .06) * zz;
+        const c0 = Math.cos(a), s0 = Math.sin(a), c1 = Math.cos(a + curl), s1 = Math.sin(a + curl);
+        const ex = x + len * c1, ey = y - len * s1, px = -s0, py = -c0;
+        // tapered strip bent at mid length with a jagged tip
+        ctx.fillStyle = bm.role === 'frame' ? '#5d6770' : '#76818a';
+        ctx.beginPath();
+        ctx.moveTo(x + px * w * .5, y + py * w * .5);
+        ctx.quadraticCurveTo(x + len * .6 * c0 + px * w * .45, y - len * .6 * s0 + py * w * .45, ex + px * w * .3, ey + py * w * .3);
+        ctx.lineTo(ex + c1 * w * .4, ey - s1 * w * .4); ctx.lineTo(ex, ey); ctx.lineTo(ex + c1 * w * .25 - px * w * .3, ey - s1 * w * .25 - py * w * .3);
+        ctx.quadraticCurveTo(x + len * .6 * c0 - px * w * .45, y - len * .6 * s0 - py * w * .45, x - px * w * .5, y - py * w * .5);
+        ctx.fill();
+        ctx.strokeStyle = '#d6dde1'; ctx.lineWidth = Math.max(.5, .02 * zz); ctx.beginPath(); ctx.moveTo(x + px * w * .3, y + py * w * .3); ctx.quadraticCurveTo(x + len * .6 * c0 + px * w * .3, y - len * .6 * s0 + py * w * .3, ex, ey); ctx.stroke();
+        if (bm.role === 'frame' && n.id % 3 === 0 && len > 4) {
+          // a loom of wires sagging under its own weight from the torn frame
+          for (const [col, k] of [['#c9863f', 0], ['#5f8fa8', 1], ['#c23b2e', 2]]) {
+            const dx = len * (.9 + .2 * k) * c0, hang = len * (.5 + .25 * k);
+            ctx.strokeStyle = col; ctx.lineWidth = Math.max(.6, .02 * zz); ctx.beginPath(); ctx.moveTo(x, y);
+            ctx.bezierCurveTo(x + dx * .3, y + hang * .2, x + dx * .7, y + hang * 1.1, x + dx, y + hang * .8); ctx.stroke();
+          }
         }
       }
     }

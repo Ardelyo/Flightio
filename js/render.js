@@ -390,7 +390,7 @@ export class Renderer {
         const x = X(q.x), y = Y(q.y), r = Math.max(1.5, q.size * V.z), t = q.life / q.max;
         if (x < -r * 2 || x > W + r * 2 || y < -r * 3 || y > H + r) continue;
         // a soft additive glow first, then the flame body drawn normally so it keeps its colour
-        if (t > 0.45) { ctx.globalAlpha = 0.1 * t; ctx.drawImage(spr.glow, x - r * 1.7, y - r * 1.9, r * 3.4, r * 3.4); }
+        if (t > 0.45) { ctx.globalAlpha = 0.035 * t; ctx.drawImage(spr.glow, x - r * 1.7, y - r * 1.9, r * 3.4, r * 3.4); }
         if (t < 0.18) continue;
         ctx.globalCompositeOperation = 'source-over';
         const fl = 0.75 + 0.4 * Math.sin(q.life * 23 + q.max * 50), w = r * 0.75 * (1.15 - 0.3 * fl), h = r * 1.9 * fl;
