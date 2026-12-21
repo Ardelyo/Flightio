@@ -2,9 +2,8 @@ import { drawCabin, drawRescue } from "./cabin.js";
 import { drawDolls } from "./dolls.js";
 // World, effects and instrument rendering.
 import { drawAircraft, drawLights, panelPaint } from './acdraw.js';
+import { clamp, hash, KT, FT, FPM } from './util.js';
 
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const SKY = [
   { top: '#2263a2', mid: '#519bd5', low: '#cfe6f6', amb: null, sun: '#fff7d6', cloud: 'day', haze: '#b9d5ea' },
   { top: '#27275a', mid: '#c0607a', low: '#ffc98f', amb: 'rgba(70,30,60,0.24)', sun: '#ffb070', cloud: 'dusk', haze: '#d99a86' },
@@ -93,8 +92,9 @@ export class Renderer {
     this.stars = Array.from({ length: 90 }, () => [R(), R() * 0.7, 0.4 + R()]);
   }
 
+  // quality < 1 renders fewer pixels on phones that cannot keep up (see main.js)
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = window.innerWidth, h = window.innerHeight;
+    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2) * (this.quality ?? 1)), w = window.innerWidth, h = window.innerHeight;
     this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr);
     this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
     this.W = w; this.H = h; this.V.dpr = dpr;
@@ -282,11 +282,15 @@ export class Renderer {
       if (d.kind < 2) {
         const p = d.pts; ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath();
         ctx.fillStyle = d.col; ctx.fill();
-        if (d.kind === 0) {
+        // panels too small on screen to show paint and sheen are drawn flat
+        if (d.kind === 0 && d.r * V.z > 5) {
           ctx.save(); ctx.clip();
-          const sheen = ctx.createLinearGradient(0,-d.r,0,d.r);
-          sheen.addColorStop(0,'#101a2880'); sheen.addColorStop(.7,'#faffff30');
-          sheen.addColorStop(1,'#28374366'); ctx.fillStyle=sheen;ctx.fill();
+          // the sheen is in panel coordinates, so one gradient serves every frame
+          if (!d.sheen) {
+            d.sheen = ctx.createLinearGradient(0,-d.r,0,d.r);
+            d.sheen.addColorStop(0,'#101a2880'); d.sheen.addColorStop(.7,'#faffff30'); d.sheen.addColorStop(1,'#28374366');
+          }
+          ctx.fillStyle=d.sheen;ctx.fill();
           ctx.lineWidth=.055;ctx.strokeStyle='#798590';ctx.stroke();
           ctx.lineWidth=.018;ctx.strokeStyle='#dfe5e8';ctx.stroke();
           ctx.fillStyle='#39455288';ctx.fillRect(-d.r,-.04,d.r*2,.04);
@@ -656,11 +660,11 @@ export class Renderer {
       arc(88,'#ffffff12',1.2,Math.PI*1.05,Math.PI*1.55);
       c.restore();
     };
-    const speedMax=Math.ceil(ac.spec.vne*1.944/100)*100, vne=ac.spec.vne*1.944, vr=ac.spec.vr*1.944;
+    const speedMax=Math.ceil(ac.spec.vne* KT/100)*100, vne=ac.spec.vne* KT, vr=ac.spec.vr* KT;
     const cy=h/2, offset=r*1.08;
-    dial(w/2-offset,cy,r,'IAS',ac.ias*1.944,speedMax,speedMax/5,'KT',
-      [[vr*.6,vr*1.3,'#e9e6dc',86,2.5],[vr*.9,vne*.82,'#55c46a'],[vne*.82,vne,'#e7c23a']],ac.ias*1.944,vne);
-    const alt=ac.alt*3.281;
+    dial(w/2-offset,cy,r,'IAS',ac.ias* KT,speedMax,speedMax/5,'KT',
+      [[vr*.6,vr*1.3,'#e9e6dc',86,2.5],[vr*.9,vne*.82,'#55c46a'],[vne*.82,vne,'#e7c23a']],ac.ias* KT,vne);
+    const alt=ac.alt* FT;
     dial(w/2+offset,cy,r,'ALT',((alt%1000)+1000)%1000,1000,100,'FT',[],alt);
   }
   // strip map along the top: terrain profile, airfields and the aircraft
@@ -715,11 +719,11 @@ export class Renderer {
       c.fillStyle = '#fff'; c.font = `700 ${Math.min(17, tw * 0.3)}px ${mono}`; c.textAlign = 'center'; c.fillText(Math.round(val), x + tw / 2, cy + 1);
       c.fillStyle = 'rgba(255,255,255,0.6)'; c.font = `8px ${mono}`; c.fillText(tw < 35 ? unit.toUpperCase() : label, x + tw / 2, 7);
     };
-    const kt = ac.ias * 1.944, S = ac.spec;
-    tape(0, kt, 10, 'IAS KT', 'kt', kt > S.vne * 1.944 || ac.stall);
-    tape(w - tw, ac.alt * 3.281, 100, 'ALT FT', 'ft', false);
+    const kt = ac.ias * KT, S = ac.spec;
+    tape(0, kt, 10, 'IAS KT', 'kt', kt > S.vne * KT || ac.stall);
+    tape(w - tw, ac.alt * FT, 100, 'ALT FT', 'ft', false);
     // vertical speed
-    const vs = ac.vs * 196.85;
+    const vs = ac.vs * FPM;
     c.fillStyle = 'rgba(12,16,22,0.92)'; c.fillRect(tw, ah, w - tw * 2, 0);
     c.fillStyle = '#0c1016'; c.fillRect(0, ah, w, 24);
     c.font = `600 ${w < 250 ? 9 : 10}px ${mono}`; c.textBaseline = 'middle';
@@ -731,7 +735,7 @@ export class Renderer {
     const warn = [];
     if (ac.stall) warn.push('STALL');
     if (!ac.dead && ac.airborne && ac.vs < -8 && ac.agl / -ac.vs < 7 && ac.agl > 3 && (ac.gearPos < 0.9 || ac.vs < -14)) warn.push('PULL UP');
-    if (kt > S.vne * 1.944) warn.push('OVERSPEED');
+    if (kt > S.vne * KT) warn.push('OVERSPEED');
     if (ac.fires.length) warn.push('FIRE');
     if (!S.gear.fixed && ac.airborne && ac.agl < 150 && ac.gearPos < 0.5 && ac.vs < -1 && ac.ctl.throttle < 0.5) warn.push('GEAR');
     if (warn.length && (t * 3 % 1) < 0.62) { c.textAlign = 'center'; c.font = `800 12px ${mono}`; const tx = warn.join(' · '), mw = c.measureText(tx).width + 12; c.fillStyle = 'rgba(190,20,20,0.92)'; c.fillRect(cx - mw / 2, 3, mw, 17); c.fillStyle = '#fff'; c.fillText(tx, cx, 12); }

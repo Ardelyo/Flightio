@@ -9,9 +9,9 @@ import { FX } from './fx.js';
 import { Renderer } from './render.js';
 import { decorate } from './acdraw.js';
 import { Sound } from './audio.js';
+import { clamp, KT, FT, FPM } from './util.js';
 
 const $ = id => document.getElementById(id);
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const H = 1 / 600;
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('flightio') || '{}'); } catch { return {}; } })();
@@ -43,10 +43,11 @@ const STARTS = {
   high: S => ({ x: 4000, alt: 3800, speed: S.vapp * 2.2, throttle: 0.7 }),
 };
 // Stored settings come from older versions too: keep only values this build understands.
-const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, blood: true };
+const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, blood: true, seenMotion: false };
 for (const k of Object.keys(cfg)) {
   const d = DEFAULTS[k], v = cfg[k];
-  if (d === undefined || typeof v !== typeof d || (typeof v === 'number' && !Number.isFinite(v))) cfg[k] = d;
+  if (d === undefined) delete cfg[k];
+  else if (typeof v !== typeof d || (typeof v === 'number' && !Number.isFinite(v))) cfg[k] = d;
 }
 for (const k of Object.keys(DEFAULTS)) if (!(k in cfg)) cfg[k] = DEFAULTS[k];
 if (!SPECS[cfg.plane]) cfg.plane = DEFAULTS.plane;
@@ -201,7 +202,7 @@ function drawPlayback(dt){
   $('seek').value=replay.position;
   $('stamp').textContent=replay.position.toFixed(2)+' / '+recorder.duration.toFixed(2)+' s';
   $('recordInfo').textContent=a.stats.breaks+(a.stats.breaks===1?' BREAK':' BREAKS');
-  $('info').textContent=Math.round(Math.hypot(a.cvx,a.cvy)*1.944)+' KT';
+  $('info').textContent=Math.round(Math.hypot(a.cvx,a.cvy)* KT)+' KT';
   drawView(a,dt,0);
 }
 
@@ -257,10 +258,10 @@ function pad(el, onMove, onEnd) {
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 }
 const stickKnob = $('stick').querySelector('.knob');
-const setStickUI = v => { stickKnob.style.top = (50 + v * 38) + '%'; };
+const setStickUI = v => { stickKnob.style.top = (50 + v * 38) + '%'; $('stick').setAttribute('aria-valuenow', Math.round(-v * 100)); };
 pad($('stick'), f => { let v = clamp((f - 0.5) * 2.3, -1, 1); if (Math.abs(v) < 0.06) v = 0; input.stick = cfg.invert ? -v : v; setStickUI(v); }, () => { input.stick = 0; setStickUI(0); });
 const thrKnob = $('thr').querySelector('.knob');
-function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; $('thrVal').textContent = Math.round(t * 100); }
+function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; $('thrVal').textContent = Math.round(t * 100); $('thr').setAttribute('aria-valuenow', Math.round(t * 100)); }
 pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
 
 function syncButtons() {
@@ -295,7 +296,7 @@ function syncButtons() {
   $('warn').disabled=!ac.dead;
   $('warn').classList.toggle('alert',!!alert);
   $('warn').classList.toggle('red',/FIRE|IMPACT|STALL|PULL UP|ENG FAIL|LEAK|OVERSPEED/.test(alert));
-  $('warn').textContent = ac.dead ? (ac.linked ? alert : 'LINK LOST')+' · REPORT' : alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr*1.944) + ' KT');
+  $('warn').textContent = ac.dead ? (ac.linked ? alert : 'LINK LOST')+' · REPORT' : alert || (c.brake ? 'BRAKES' : ac.airborne ? 'IN FLIGHT' : 'ROTATE ' + Math.round(ac.spec.vr* KT) + ' KT');
 }
 const act = {
   eng() { ac.ctl.engine = !ac.ctl.engine && ac.canPower; },
@@ -395,7 +396,7 @@ function buildMenu() {
   }
   const w = $('mWind'), g = $('mGust');
   w.value = cfg.wind; g.value = cfg.gust;
-  const lab = () => { $('mWindV').textContent = (cfg.wind === 0 ? 'calm' : `${Math.abs(Math.round(cfg.wind * 1.944))} kt ${cfg.wind > 0 ? 'tailwind →' : '← headwind'}`); $('mGustV').textContent = ['none', 'light', 'moderate', 'severe'][Math.min(3, Math.round(cfg.gust * 3))]; };
+  const lab = () => { $('mWindV').textContent = (cfg.wind === 0 ? 'calm' : `${Math.abs(Math.round(cfg.wind * KT))} kt ${cfg.wind > 0 ? 'tailwind →' : '← headwind'}`); $('mGustV').textContent = ['none', 'light', 'moderate', 'severe'][Math.min(3, Math.round(cfg.gust * 3))]; };
   w.oninput = () => { cfg.wind = +w.value; lab(); save(); applyCfg(); };
   g.oninput = () => { cfg.gust = +g.value; lab(); save(); applyCfg(); };
   lab();
@@ -463,19 +464,32 @@ function showResult() {
   document.body.classList.add('report');
   $('trail').hidden = ac.ditched;
   $('resTitle').textContent = ac.ditched ? (ac.waterEntry?.hard ? 'Water impact' : 'Water landing') : ac.exploded ? 'Destroyed' : 'Wreckage';
-  $('resBody').innerHTML = `<span><b>${Math.round(st.impactIas * 1.944)}</b> kt at impact</span><span><b>${Math.min(999, Math.round(st.maxG))}</b> G estimated peak</span><span><b>${st.breaks}</b> members failed</span><span><b>${lost}%</b> mass separated</span>`;
+  $('resBody').innerHTML = `<span><b>${Math.round(st.impactIas * KT)}</b> kt at impact</span><span><b>${Math.min(999, Math.round(st.maxG))}</b> G estimated peak</span><span><b>${st.breaks}</b> members failed</span><span><b>${lost}%</b> mass separated</span>`;
   if (ac.ditched && ac.waterEntry) {
     const water = ac.waterEntry;
-    $('resBody').innerHTML = `<span><b>${Math.round(water.speed*1.944)}</b> kt at entry</span>
+    $('resBody').innerHTML = `<span><b>${Math.round(water.speed* KT)}</b> kt at entry</span>
       <span><b>${water.sink.toFixed(1)}</b> m/s descent</span>
       <span><b id="distance">${Math.round(water.travel)}</b> m travelled</span>
       <span><b>${st.breaks}</b> members failed</span>`;
   }
   $('result').className = 'show bad';
 }
+// Drawing, not physics, is what runs slow on phones: when frames take too long for a
+// couple of seconds render fewer pixels; give them back once there is headroom.
+let frameAvg = 0.016, slowFor = 0, fastFor = 0;
+function adapt(raw) {
+  if (raw > 0.25) return; // tab switch or stall, not a measure of drawing cost
+  frameAvg += (raw - frameAvg) * 0.05;
+  slowFor = frameAvg > 0.028 ? slowFor + raw : 0;
+  fastFor = frameAvg < 0.0175 ? fastFor + raw : 0;
+  const q = R.quality ?? 1;
+  if (slowFor > 2 && q > 0.55) { R.quality = q - 0.15; R.resize(); slowFor = 0; }
+  else if (fastFor > 6 && q < 1) { R.quality = Math.min(1, q + 0.15); R.resize(); fastFor = 0; }
+}
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+  const raw = (now - last) / 1000 || 0.016, dt = Math.min(0.05, raw); last = now;
+  adapt(raw);
   if(replay){drawPlayback(dt);return}
   // input
   const ks = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0);
@@ -516,7 +530,7 @@ function frame(now) {
       resultShown = false; $('result').classList.remove('show');
     }
 
-    if (ac.touched) { ac.touched = false; const f = Math.round(ac.stats.touchdown * 196.85); if (!ac.dead && ac.stats.breaks < 3 && f > -1500) toast(`Touchdown ${f} fpm · ${f > -200 ? 'smooth' : f > -500 ? 'firm' : 'hard'}`, f > -500 ? 'good' : 'warn'); }
+    if (ac.touched) { ac.touched = false; const f = Math.round(ac.stats.touchdown * FPM); if (!ac.dead && ac.stats.breaks < 3 && f > -1500) toast(`Touchdown ${f} fpm · ${f > -200 ? 'smooth' : f > -500 ? 'firm' : 'hard'}`, f > -500 ? 'good' : 'warn'); }
     if (ac.airborne || Math.abs(ac.cvx)>1.5) {
       landedT=0;
       if ($('result').classList.contains('good')) {
@@ -525,7 +539,7 @@ function frame(now) {
     }
     if (!ac.dead && !ac.airborne && ac.stats.touchdown && Math.hypot(ac.cvx,ac.cvy) < 1.5 && !resultShown) {
       landedT += sdt;
-      if (landedT > 1.2) { resultShown = true; $('resTitle').textContent = 'Landed'; $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * 196.85)}</b> fpm touchdown</span><span><b>${ac.stats.maxG.toFixed(1)}</b> G estimated peak</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
+      if (landedT > 1.2) { resultShown = true; $('resTitle').textContent = 'Landed'; $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * FPM)}</b> fpm touchdown</span><span><b>${ac.stats.maxG.toFixed(1)}</b> G estimated peak</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
     }
   }
   drawView(ac,dt,sdt);
@@ -546,11 +560,11 @@ function frame(now) {
     if (cfg.digital) R.map(mctx,map._w,map._h,ac);
     let best = null;
     for (const r of world.runways) { const d = ac.cx < r.x0 ? r.x0 - ac.cx : ac.cx > r.x1 ? ac.cx - r.x1 : 0; if (!best || d < best.d) best = { d, r, dir: ac.cx < r.x0 ? '→' : ac.cx > r.x1 ? '←' : '' }; }
-    $('wind').textContent = 'WIND ' + (ac.wind.x < 0 ? '← ' : '→ ') + Math.abs(Math.round(ac.wind.x * 1.944)) + ' KT';
-    $('info').textContent = ac.dead && ac.strike && !ac.ditched ? Math.round(Math.abs(cam.x-ac.strike.x)) + ' M FROM IMPACT' : best.r.name + (best.d ? ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : ' RWY') + '  ·  ' + Math.round(Math.max(0, agl - ac.spec.R - ac.spec.gear.len * ac.gearPos) * 3.281) + ' FT AGL';
+    $('wind').textContent = 'WIND ' + (ac.wind.x < 0 ? '← ' : '→ ') + Math.abs(Math.round(ac.wind.x * KT)) + ' KT';
+    $('info').textContent = ac.dead && ac.strike && !ac.ditched ? Math.round(Math.abs(cam.x-ac.strike.x)) + ' M FROM IMPACT' : best.r.name + (best.d ? ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : ' RWY') + '  ·  ' + Math.round(Math.max(0, agl - ac.spec.R - ac.spec.gear.len * ac.gearPos) * FT) + ' FT AGL';
     if (ac.waterEntry) {
       if (resultShown && $("distance")) $("distance").textContent=Math.round(ac.waterEntry.travel || 0);
-      $('info').textContent = Math.round(Math.abs(ac.cvx)*1.944)+' KT  ·  '+Math.round(ac.waterEntry.travel || 0)+' M ON WATER';
+      $('info').textContent = Math.round(Math.abs(ac.cvx)* KT)+' KT  ·  '+Math.round(ac.waterEntry.travel || 0)+' M ON WATER';
     }
     $('bSlow').classList.toggle('auto', cineT > 0 && !slow);
   }

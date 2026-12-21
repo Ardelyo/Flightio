@@ -1,14 +1,12 @@
+import { clamp, smooth, hash, mix } from './util.js';
+export { clamp, smooth, hash };
 // One character model for every person in the game. A passenger keeps the
 // same proportions, clothes and hair whether seated, sliding, walking,
 // hoisted or thrown clear. Poses are joint angles; drawing works from the
 // resulting points, so ragdolls and animation share the same renderer.
 // Local units: about 1.3 for a standing adult, y down, facing +x.
 const TAU = Math.PI * 2;
-export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-export const smooth = x => { const v = clamp(x, 0, 1); return v * v * (3 - 2 * v); };
-export const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 const pick = (list, r) => list[Math.floor(r * list.length) % list.length];
-const mix = (a, b, u) => a + (b - a) * u;
 
 const SKIN = ['#f3cfae', '#e6b38c', '#cf9269', '#b0734d', '#8a5536', '#643c27'];
 const HAIR = ['#1d1716', '#33251e', '#55392a', '#86592f', '#b98a4e', '#d9c49a', '#2a2a2f', '#7a2f1e'];

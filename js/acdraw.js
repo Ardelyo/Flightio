@@ -1,6 +1,6 @@
+import { clamp, hash as hsh } from './util.js';
 // Aircraft painting: every structural cell carries its own skin panel, livery details and interior,
 // drawn through a transform taken from the cell's current (possibly crushed) shape.
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const sx = (V, x) => (x - V.x) * V.z + V.cw, sy = (V, y) => (V.y - y) * V.z + V.ch;
 const base = (ctx, V) => ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
 
@@ -201,7 +201,6 @@ export function panelPaint(ctx,mapping){
   ctx.restore();
 }
 
-const hsh = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 // What is left of a skin panel once its bay has been torn apart: ragged strips
 // still riveted along whichever edges kept their frame or stringer.
 function drawRemnant(ctx, V, c, reach = 1) {

@@ -1,0 +1,13 @@
+{
+  "name": "flightio",
+  "private": true,
+  "type": "module",
+  "description": "2D flight sandbox with soft-body crashes. No build step: index.html runs as is.",
+  "scripts": {
+    "test": "node tests/all.mjs",
+    "stamp": "node tools/stamp.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.47.0"
+  }
+}

@@ -1,8 +1,7 @@
 // Aircraft: builds a soft-body airframe from a spec, then runs aerodynamics, engines, systems and damage.
 import { G, Sim } from './physics.js';
+import { clamp, rnd } from './util.js';
 
-const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 
 export const SPECS = {
   finch: {

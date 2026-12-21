@@ -34,7 +34,7 @@ header,#strip,#deck{font-size:clamp(12px,3.5vw,15px)}
 #strip{bottom:calc(var(--deck) + var(--sb) + 4px)}
 header{top:calc(var(--st) + 4px)}
 #toasts{top:50px}
-header button,#strip button{height:36px}
+header button,#strip button{height:40px;min-width:40px}
 }
 #map{display:none}
 .digital #map{display:block;position:fixed;top:calc(var(--st) + 2.7vh + 50px);left:3vw;width:min(420px,94vw);height:35px;background:#121b24ba;pointer-events:none}

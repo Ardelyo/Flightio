@@ -1,0 +1,96 @@
+// Browser checks of the menu and the post-impact cockpit on phone sizes.
+// Serves the repo itself; needs Playwright with Chromium (preinstalled in CI images).
+// Run: node tests/ui.mjs
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {extname, join, normalize} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createRequire} from 'node:module';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const types = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2'};
+const server = createServer(async (req, res) => {
+  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\])+/, '') || 'index.html';
+  try { const body = await readFile(join(root, path)); res.writeHead(200, {'content-type': types[extname(path)] || 'application/octet-stream'}); res.end(body); }
+  catch { res.writeHead(404); res.end(); }
+}).listen(0);
+const url = `http://localhost:${server.address().port}/index.html`;
+
+let chromium;
+try { ({chromium} = createRequire(import.meta.url)('playwright')); }
+catch { console.log('ui: Playwright not installed, skipped'); server.close(); process.exit(0); }
+const browser = await chromium.launch();
+const errors = [];
+try {
+  // ---- menu on four phone sizes: every tab opens, the menu pauses, options scroll
+  {
+    const ctx = await browser.newContext({hasTouch: true, isMobile: true, viewport: {width: 390, height: 844}});
+    const page = await ctx.newPage(); page.setDefaultTimeout(4000);
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    for (const [w, h] of [[320, 568], [568, 320], [390, 844], [844, 390]]) {
+      await page.setViewportSize({width: w, height: h});
+      await page.tap('#bMenu');
+      const t = await page.evaluate(() => __game.ac.t);
+      for (const tab of ['guide', 'failures', 'weather', 'options', 'flight']) {
+        await page.tap(`[data-page="${tab}"]`);
+        assert.ok(await page.isVisible('#' + tab), tab + ' tab');
+      }
+      assert.equal(await page.evaluate(() => __game.ac.t), t, 'menu pauses the sim');
+      // the menu body scrolls and stops at the button bar, so nothing hides behind it
+      assert.ok(await page.evaluate(() => menu.children[1].getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 1), 'menu body clears the bar at ' + w);
+      await page.tap('#mClose');
+      await page.waitForFunction(t0 => __game.ac.t > t0, t);
+    }
+    await page.keyboard.press('m'); await page.waitForSelector('#menu');
+    await page.keyboard.press('Escape'); await page.waitForSelector('#menu', {state: 'hidden'});
+    await page.tap('#bMenu');
+    await page.tap('#mPlane button:first-child');
+    await page.tap('#mStart button:nth-child(4)');
+    await page.tap('#mFly');
+    await page.waitForFunction(() => __game.ac.spec.id === 'finch' && __game.ac.dead, null, {timeout: 20000});
+    await page.tap('#bMenu');
+    await page.tap('#mStart button:first-child');
+    await page.tap('#mFly');
+    await page.waitForFunction(() => !__game.ac.dead && __game.ac.ctl.brake === 1);
+    await ctx.close();
+    console.log('menu, keyboard, impact and restart passed');
+  }
+  // ---- after an impact the cockpit controls still respond
+  {
+    const ctx = await browser.newContext({hasTouch: true, isMobile: true, viewport: {width: 390, height: 844}});
+    const page = await ctx.newPage(); page.setDefaultTimeout(8000);
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    for (const [w, h] of [[390, 844], [568, 320]]) {
+      await page.setViewportSize({width: w, height: h});
+      await page.evaluate(() => { __game.cfg.start = 'impact'; __game.cfg.cine = false; __game.cfg.seenMotion = true; __game.reset(); });
+      await page.waitForFunction(() => __game.ac.dead && !warn.disabled, null, {timeout: 20000});
+      await page.tap('#brk'); await page.tap('#flapDn'); await page.tap('#thr .track');
+      assert.ok(await page.evaluate(() => __game.ac.ctl.brake === 1 && __game.ac.ctl.flaps === 1 && __game.ac.ctl.throttle > .2), 'controls after impact');
+      await page.keyboard.press('b');
+      assert.ok(await page.evaluate(() => __game.ac.ctl.brake === 0));
+      await page.tap('#warn'); await page.waitForTimeout(450);
+      await page.tap('#backDeck'); await page.tap('#flapUp');
+      assert.ok(await page.evaluate(() => __game.ac.ctl.flaps === 0));
+      await page.selectOption('#camera', 'cabin'); await page.waitForTimeout(300);
+    }
+    await ctx.close();
+    console.log('post-impact cockpit passed');
+  }
+  // ---- stored settings from another version never break the start
+  {
+    const ctx = await browser.newContext({viewport: {width: 600, height: 400}});
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url);
+    for (const bad of ['{"start":"custom"}', '{"plane":"gone","tod":9,"wind":"x"}', 'not json']) {
+      await page.evaluate(v => localStorage.setItem('flightio', v), bad);
+      await page.reload(); await page.waitForFunction(() => window.__game?.ac);
+    }
+    await ctx.close();
+    console.log('stored settings passed');
+  }
+  assert.deepEqual(errors, []);
+} finally { await browser.close(); server.close(); }

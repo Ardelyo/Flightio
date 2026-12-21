@@ -1,5 +1,5 @@
+import { rnd } from './util.js';
 // Effects: particles, tumbling debris, ground scars, fires and explosions.
-const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 export const K = { SMOKE: 0, FIRE: 1, SPARK: 2, DIRT: 3, DUST: 4, DROP: 5 };
 
 const CLOTH = ['#d8443a', '#2f62b8', '#f1d45a', '#ffffff', '#3c8b5a', '#e48ab0', '#2b2d33', '#9b6fd0', '#f0a24a'];

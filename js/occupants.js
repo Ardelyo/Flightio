@@ -2,8 +2,7 @@
 // frame, so a sudden change in floor velocity drives angular momentum.
 import {look,figure,seated} from './people.js';
 import {eject,stepDolls} from './dolls.js';
-const clamp=(v,lo,hi)=>Math.min(hi,Math.max(lo,v));
-const hsh=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
+import { clamp, hash as hsh } from './util.js';
 // What a passenger does with their time when nothing is wrong. Moods 10+ in
 // a.mood carry the activity, so the replay draws the same props.
 export const ACTS=8; // read, phone, sleep, drink, talk, window, laptop, music
