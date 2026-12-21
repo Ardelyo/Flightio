@@ -1,0 +1,233 @@
+// Soft-body structural physics: point masses joined by beams that bend, crush, stretch and tear.
+// Position-based dynamics with small substeps; plasticity changes a beam's rest length, tension tears it.
+export const G = 9.81;
+
+export class Sim {
+  constructor(world) {
+    this.world = world;
+    this.nodes = [];
+    this.beams = [];
+    this.tris = [];
+    this.events = [];
+    this.compDirty = true;
+    this.time = 0;
+  }
+
+  node(x, y, m, o = {}) {
+    const n = {
+      id: this.nodes.length, x, y, px: x, py: y, vx: 0, vy: 0, m, w: 1 / m,
+      r: o.r ?? 0.2, fx: 0, fy: 0, wheel: !!o.wheel, brake: 0, stowed: false,
+      contact: 0, cnx: 0, cny: 1, slip: 0, impact: 0, surf: 0, muK: o.muK ?? 1,
+      buoy: o.buoy ?? 1, flood: 0, wet: 0, comp: 0, cda: o.cda ?? 0, cdn: o.cdn ?? 0,
+      axn: null, aero: false, spin: 0, tag: o.tag || '', fxT: 0, links: [], fire: null,
+    };
+    this.nodes.push(n);
+    return n;
+  }
+
+  beam(a, b, o = {}) {
+    const rest = Math.hypot(b.x - a.x, b.y - a.y);
+    const s = o.s ?? 1;
+    const bm = {
+      a, b, rest, rest0: rest, comp: o.comp ?? 0, df: o.df ?? 0.015, c: o.c ?? 0,
+      yT: (o.yT ?? 0.02) * s, yC: (o.yC ?? 0.014) * s, maxT: 1 + (o.maxT ?? 0.05),
+      minC: o.minC ?? 0.72, snapT: (o.snapT ?? 0.05) * Math.sqrt(s), frag: o.frag ?? 0.7, snapC: o.snapC ?? Infinity,
+      pr: o.pr ?? 0.6, broken: 0, tag: o.tag || '', def: 0, ref: o.ref || null,
+    };
+    a.links.push(bm); b.links.push(bm);
+    this.beams.push(bm);
+    return bm;
+  }
+
+  tri(a, b, c) {
+    const A0 = 0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+    const t = { a, b, c, A0, on: true };
+    this.tris.push(t);
+    return t;
+  }
+
+  breakBeam(bm, v = 0) {
+    if (bm.broken) return;
+    bm.broken = 1;
+    this.compDirty = true;
+    this.events.push({ type: 'break', beam: bm, x: (bm.a.x + bm.b.x) / 2, y: (bm.a.y + bm.b.y) / 2, v });
+  }
+
+  step(h) {
+    const nodes = this.nodes, beams = this.beams, W = this.world;
+    this.time += h;
+    // integrate
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      let ax = n.fx * n.w, ay = n.fy * n.w - G;
+      n.fx = 0; n.fy = 0;
+      if (n.y < 0 && W.height(n.x) < 0) {
+        // water: buoyancy that fades as the piece floods, and heavy drag
+        const sub = Math.min(1, -n.y / 0.9 + 0.15);
+        n.flood = Math.min(1, n.flood + h * 0.12);
+        ay += G * (1.7 - 1.25 * n.flood) * n.buoy * sub;
+        const sp = Math.hypot(n.vx, n.vy);
+        const k = Math.min(0.5, (1.1 * sp + 2.5) * h * sub);
+        n.vx -= n.vx * k; n.vy -= n.vy * k;
+        if (!n.wet) { n.wet = 1; if (sp > 6) this.events.push({ type: 'splash', n, sp }); }
+      } else n.wet = 0;
+      n.vx += ax * h; n.vy += ay * h;
+      n.px = n.x; n.py = n.y;
+      n.x += n.vx * h; n.y += n.vy * h;
+    }
+    // beams
+    for (let it = 0; it < 2; it++) {
+      for (let i = 0; i < beams.length; i++) {
+        const bm = beams[i];
+        if (bm.broken) continue;
+        const a = bm.a, b = bm.b;
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1e-6;
+        let C = len - bm.rest;
+        const s = C / bm.rest;
+        if (s > bm.yT) {
+          if (s > bm.snapT) { this.breakBeam(bm, s * bm.rest / h); continue; }
+          bm.rest += (s - bm.yT) * bm.rest * bm.pr;
+          if (bm.rest > bm.rest0 * bm.maxT) { this.breakBeam(bm, s * bm.rest / h); continue; }
+          bm.def = bm.rest / bm.rest0 - 1;
+          C = len - bm.rest;
+        } else if (-s > bm.snapC) { this.breakBeam(bm, -s * bm.rest / h); continue; }
+        else if (s < -bm.yC) {
+          const lim = bm.rest0 * bm.minC;
+          if (bm.rest > lim) {
+            bm.rest = Math.max(lim, bm.rest - (-s - bm.yC) * bm.rest * bm.pr);
+            // a member crushed to its limit either jams solid or shatters
+            if (bm.rest <= lim && Math.random() < bm.frag) { this.breakBeam(bm, -s * bm.rest / h); continue; }
+            bm.def = bm.rest / bm.rest0 - 1;
+            C = len - bm.rest;
+          }
+        }
+        const wsum = a.w + b.w + bm.comp / (h * h);
+        const l = C / (wsum * len);
+        a.x += dx * l * a.w; a.y += dy * l * a.w;
+        b.x -= dx * l * b.w; b.y -= dy * l * b.w;
+      }
+    }
+    // keep cells from turning inside out
+    const tris = this.tris;
+    for (let i = 0; i < tris.length; i++) {
+      const t = tris[i];
+      if (!t.on) continue;
+      const a = t.a, b = t.b, c = t.c;
+      const A = 0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+      const min = t.A0 * 0.12;
+      const C = t.A0 > 0 ? A - min : A - min;
+      if (t.A0 > 0 ? C >= 0 : C <= 0) continue;
+      const gax = 0.5 * (b.y - c.y), gay = 0.5 * (c.x - b.x);
+      const gbx = 0.5 * (c.y - a.y), gby = 0.5 * (a.x - c.x);
+      const gcx = 0.5 * (a.y - b.y), gcy = 0.5 * (b.x - a.x);
+      const den = a.w * (gax * gax + gay * gay) + b.w * (gbx * gbx + gby * gby) + c.w * (gcx * gcx + gcy * gcy);
+      if (den < 1e-9) continue;
+      const l = -C / den * 0.5;
+      a.x += gax * l * a.w; a.y += gay * l * a.w;
+      b.x += gbx * l * b.w; b.y += gby * l * b.w;
+      c.x += gcx * l * c.w; c.y += gcy * l * c.w;
+    }
+    // collisions + velocity
+    const ih = 1 / h;
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      n.contact = 0;
+      if (!n.stowed) this.collide(n, h);
+      n.vx = (n.x - n.px) * ih; n.vy = (n.y - n.py) * ih;
+      if (n.fxT > 0) n.fxT -= h;
+    }
+    // damping along beams
+    for (let i = 0; i < beams.length; i++) {
+      const bm = beams[i];
+      if (bm.broken) continue;
+      const a = bm.a, b = bm.b;
+      let dx = b.x - a.x, dy = b.y - a.y;
+      const len = Math.hypot(dx, dy) || 1e-6;
+      dx /= len; dy /= len;
+      const vr = (b.vx - a.vx) * dx + (b.vy - a.vy) * dy;
+      const ws = a.w + b.w;
+      let j = bm.c ? Math.min(bm.c * h, 0.9 / ws) * vr : bm.df * vr / ws;
+      a.vx += dx * j * a.w; a.vy += dy * j * a.w;
+      b.vx -= dx * j * b.w; b.vy -= dy * j * b.w;
+    }
+  }
+
+  collide(n, h) {
+    const W = this.world;
+    const obs = W.near(n.x);
+    if (obs) {
+      for (let k = 0; k < obs.length; k++) {
+        const o = obs[k];
+        if (o.gone || n.x < o.x0 - n.r || n.x > o.x1 + n.r || n.y > o.y1 + n.r || n.y < o.y0) continue;
+        const sp = Math.hypot(n.vx, n.vy);
+        if (o.brk && sp * Math.sqrt(n.m) > o.brk) {
+          o.hp -= 1;
+          const j = o.jolt;
+          n.x = n.px + (n.x - n.px) * (1 - j); n.y = n.py + (n.y - n.py) * (1 - j);
+          if (n.fxT <= 0) { n.fxT = 0.05; this.events.push({ type: 'obst', o, n, sp }); }
+          if (o.hp <= 0) { o.gone = true; this.events.push({ type: 'obstGone', o, n, sp }); }
+          continue;
+        }
+        let d;
+        if (n.px <= o.x0 - n.r * 0.5) {
+          d = n.x - (o.x0 - n.r); n.x = o.x0 - n.r;
+          const dy = n.y - n.py, f = Math.min(Math.abs(dy), 0.5 * d); n.y -= Math.sign(dy) * f;
+        } else if (n.px >= o.x1 + n.r * 0.5) {
+          d = (o.x1 + n.r) - n.x; n.x = o.x1 + n.r;
+          const dy = n.y - n.py, f = Math.min(Math.abs(dy), 0.5 * d); n.y -= Math.sign(dy) * f;
+        } else {
+          d = (o.y1 + n.r) - n.y; n.y = o.y1 + n.r;
+          const dx = n.x - n.px, f = Math.min(Math.abs(dx), 0.5 * d); n.x -= Math.sign(dx) * f;
+        }
+        n.contact = 2;
+        if (sp > 4 && n.fxT <= 0) { n.fxT = 0.06; this.events.push({ type: 'hit', n, sp, slip: sp, surf: 0, wall: 1 }); }
+      }
+    }
+    const gh = W.height(n.x);
+    if (n.y - n.r < gh) {
+      const sl = W.slope(n.x), inv = 1 / Math.hypot(sl, 1), nx = -sl * inv, ny = inv;
+      const d = (gh + n.r - n.y) * ny;
+      n.x += nx * d; n.y += ny * d;
+      const tx = ny, ty = -nx;
+      const dt = (n.x - n.px) * tx + (n.y - n.py) * ty;
+      const S = W.surface(n.x);
+      let maxf;
+      if (n.wheel) maxf = (S.roll + n.brake * S.brake) * d + S.roll * 0.004 * Math.abs(dt);
+      else maxf = S.mu * n.muK * d + S.plough * Math.abs(dt);
+      const f = Math.min(Math.abs(dt), maxf), sg = dt < 0 ? -1 : 1;
+      n.x -= tx * sg * f; n.y -= ty * sg * f;
+      n.contact = 1; n.cnx = nx; n.cny = ny; n.surf = S.id;
+      n.slip = (dt - sg * f) / h;
+      n.impact = -(n.vx * nx + n.vy * ny);
+      if (n.wheel) n.spin += dt / n.r;
+      if (n.fxT <= 0 && (n.impact > 2.5 || (!n.wheel && Math.abs(n.slip) > 6) || (n.wheel && n.impact > 1.2 && Math.abs(n.slip) > 15))) {
+        n.fxT = 0.035;
+        this.events.push({ type: 'hit', n, sp: n.impact, slip: n.slip, surf: S.id });
+      }
+    }
+  }
+
+  // label connected components; returns count
+  components() {
+    const nodes = this.nodes;
+    for (const n of nodes) n.comp = -1;
+    let c = 0;
+    const stack = [];
+    for (const s of nodes) {
+      if (s.comp >= 0) continue;
+      s.comp = c; stack.push(s);
+      while (stack.length) {
+        const n = stack.pop();
+        for (const bm of n.links) {
+          if (bm.broken) continue;
+          const o = bm.a === n ? bm.b : bm.a;
+          if (o.comp < 0) { o.comp = c; stack.push(o); }
+        }
+      }
+      c++;
+    }
+    this.compDirty = false;
+    return c;
+  }
+}
