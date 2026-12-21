@@ -101,6 +101,10 @@ The helicopter has two pilots in the cockpit and a hoist operator at the sliding
 
 **Injuries and casualties.** Hard contacts leave wounds on the body part that hit, with blood spray and stains on the ground. A person who hits hard enough dies: they stay where they fell, a pool spreads under them, and later they are covered with a blanket. Survivors keep their wounds and limp. Seriously hurt evacuees are drawn with wounds too. Turn this off with **Injuries and blood** in Options.
 
+**Injuries.** Wounds have a kind: cut, graze, bruise, burn or broken bone, placed by where and how the body was hit or how long it lay near fire. Cuts soak clothing and dry darker; the medic's visit leaves a dressing. Bodies are never dismembered. All of it is behind **Injuries and blood**, off by default.
+
+**Cabin and airport life.** `js/aisle.js` runs the airliner's crew and passengers in the aisle: safety demonstration, trolley, belt checks, the lavatory. Anyone standing is thrown by a hard jolt and gets up when it is steady. `js/airport.js` draws boarding, baggage, fuelling, maintenance and spotters from the clock and the aircraft's state, so replays match; after a crash nearby people run clear and watch. Run `node tests/living.mjs`.
+
 **Wreck detail.** Suitcases burst open and scatter clothing, shredded insulation drifts away from torn fuselage, cut wiring sparks for a few seconds, and oxygen masks hang swinging in torn cabin sections.
 
 ![Rescue crew, ragdoll recovery and seated passengers](docs/people-preview.png)

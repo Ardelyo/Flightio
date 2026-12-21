@@ -2,7 +2,8 @@ import {escapeRoute,laneAt} from './routes.js';
 import {airlift,drawHelicopter,smooth,spacing} from './airlift.js';
 import { initializeRigs, drawOccupant, REST } from './occupants.js';
 import { look, figure, fk, rig, gait, styleFor, strideLen, stand, slideSit, sitGround, crouch, kneel, hang, crawl, lerpRig, plant, seated, hash, clamp } from './people.js';
-import { bodySize } from './dolls.js';
+import { bodySize, drawDolls } from './dolls.js';
+import { boardCrew, drawAisle } from './aisle.js';
 // One visible longitudinal seat row in the side projection.
 export function seatCabin(a) {
   const large=a.spec.id==='meridian';
@@ -11,6 +12,7 @@ export function seatCabin(a) {
   a.seats=seats.filter(Boolean);
   a.seats.forEach((c,i)=>c.seat=i);
   initializeRigs(a);
+  boardCrew(a);
   a.evacStart=null;
 }
 
@@ -93,17 +95,31 @@ export function evacuated(a) {
 // Paint in world metres, using each bay's current floor axis.
 export function drawCabin(c,V,a) {
   const z=V.z, X=x=>(x-V.x)*z+V.cw, Y=y=>(V.y-y)*z+V.ch;
-  const departed=evacuated(a);
-  for(const bay of a.layers.fus) {
-    if(bay.dead || bay.n.length!==4 || (!a.xray && bay.skin<2)) continue;
+  const departed=evacuated(a), shown=bay=>!(bay.dead || bay.n.length!==4 || (!a.xray && bay.skin<2));
+  const busy=a.people && (a.aisle?.length || a.dolls?.some(d=>d.inside));
+  // cabin walls first, then whoever is in the aisle, then the seats in front of them
+  if(busy){
+    for(const bay of a.layers.fus) if(shown(bay)) drawBay(bay,true,false);
+    within(()=>drawAisle(c,V,a));
+  }
+  for(const bay of a.layers.fus) if(shown(bay)) drawBay(bay,!busy,true);
+  if(busy) within(()=>drawDolls(c,V,a,true));
+  // only through the open or see-through parts of the hull
+  function within(draw){
+    const open=a.layers.fus.filter(shown); if(!open.length) return;
+    c.save();c.setTransform(V.dpr,0,0,V.dpr,0,0);c.beginPath();
+    for(const bay of open){bay.n.forEach((n,i)=>i?c.lineTo(X(n.x),Y(n.y)):c.moveTo(X(n.x),Y(n.y)));c.closePath();}
+    c.clip();draw();c.restore();
+  }
+  function drawBay(bay,back,front) {
     const [l,r,tr,tl]=bay.n;
     const width=Math.hypot(r.x-l.x,r.y-l.y);
-    if(width<.12) continue;
+    if(width<.12) return;
     c.save();c.setTransform(V.dpr,0,0,V.dpr,0,0);
     c.beginPath();for(const n of bay.n)c.lineTo(X(n.x),Y(n.y));c.closePath();c.clip();
     c.translate(X(l.x),Y(l.y)); c.rotate(Math.atan2(l.y-r.y,r.x-l.x));c.scale(z,z);
     const height=(Math.hypot(tl.x-l.x,tl.y-l.y)+Math.hypot(tr.x-r.x,tr.y-r.y))/2;
-    if(a.xray){
+    if(back && a.xray){
       const g=c.createLinearGradient(0,-height,0,0);
       g.addColorStop(0,'#0a1d29');g.addColorStop(.6,'#264456');g.addColorStop(1,'#0c2231');
       c.fillStyle=g;c.fillRect(-width,-2*height,width*3,height*3);
@@ -125,7 +141,7 @@ export function drawCabin(c,V,a) {
         }
       }
     }
-    if(bay.seat!=null){
+    if(front && bay.seat!=null){
       const size=bodySize(a);
       c.fillStyle='#182636';c.fillRect(width*.12,-size*.84,.14,size*.84);
       c.fillRect(width*.15,-size*.32,width*.54,.16);
@@ -135,7 +151,7 @@ export function drawCabin(c,V,a) {
       c.fillStyle='#9eaeb4';c.fillRect(width*.18,-size*.53,width*.28,.036);
       if(a.people && !a.rescue?.order.slice(0,departed).includes(bay.seat)) drawOccupant(c,a,bay.seat,width,size);
     }
-    if(bay.sub==='cockpit' && a.spec.id==='meridian' && bay.lx>13 && bay.lx<14.5){
+    if(front && bay.sub==='cockpit' && a.spec.id==='meridian' && bay.lx>13 && bay.lx<14.5){
       if(a.people){
         const R=seated(REST,0); R.ua[1]=.95; R.fa[1]=1.55; R.nk=-.05+.04*Math.sin(a.t*.7);
         c.save();c.translate(width*.4,-.06-.36*1.17);figure(c,look('pilot'),R,1.17,1,{t:a.t});c.restore();
@@ -363,7 +379,10 @@ export function drawRescue(c,V,a) {
     const f=info[i], L=f.L;
     if(t<f.d) continue;
     const o={t:a.t,mood:f.hurry||f.need>.3?1:0,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1};
-    if(f.hurt>.5 && a.blood!==false) o.wounds=f.hurt>.8?[[2,.45,i*7],[9,.5,i*7+1],[3,.3,i*7+2]]:[[2,.3,i*7],[11,.35,i*7+1]];
+    if(f.hurt>.2 && a.blood!==false) o.wounds=f.hurt>.8?[[2,.45,i*7],[9,.5,i*7+1,null,4],[3,.3,i*7+2]]:f.hurt>.5?[[2,.3,i*7],[11,.35,i*7+1]]:[[2,.3,i*7,null,2],[11,.2,i*7+1,null,1]];
+    o.soot=Math.min(1,Math.max(0,f.need-.35));
+    // dressed once the medic has been
+    if(o.wounds && visits[i] && t>visits[i].start+1) o.bandage=true;
     let R, x, y, face=1, rot=0;
     if(t<f.tSlide){
       const u=(t-f.d)/.55;

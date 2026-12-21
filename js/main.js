@@ -2,6 +2,7 @@ import {Motion} from './motion.js';
 let motion;
 import { airlift, spacing } from './airlift.js';
 import { stepRigs } from './occupants.js';
+import { isCrew } from './aisle.js';
 import { Recorder } from './recorder.js';
 import { seatCabin, updateRescue, evacuated } from './cabin.js';
 import { Sim } from './physics.js';
@@ -292,9 +293,9 @@ function drawView(a,dt) {
     const phase=mission && mission.away<1 && a.people && rescue.order.length &&
       (mission.lift===1?'AIRLIFT OUTBOUND':mission.lift>0?'HOISTING':mission.lower>0?'WINCH DOWN':'HELICOPTER INBOUND');
     // a head count: out safe (by the exit or walked clear), hurt and lying, killed, and not yet found
-    const D=a.dolls||[], seatDead=(a.rigs||[]).filter(r=>r.fatal&&!r.out).length;
+    const D=(a.dolls||[]).filter(d=>!isCrew(d.id)), seatDead=(a.rigs||[]).filter(r=>r.fatal&&!r.out).length;
     const safe=count+D.filter(d=>!d.dead&&(d.state==='walk'||d.state==='idle'||d.state==='float'||d.state==='up')).length;
-    const hurt=D.filter(d=>!d.dead&&d.state==='rest').length, dead=seatDead+D.filter(d=>d.dead).length;
+    const hurt=D.filter(d=>!d.dead&&(d.state==='rest'||d.state==='crawl')).length, dead=seatDead+D.filter(d=>d.dead).length;
     const heads=safe+' SAFE'+(hurt?' · '+hurt+' HURT':'')+(dead?' · '+dead+' DEAD':'');
     const queued=a.rescue?a.rescue.order.length-count:0;
     const message=a.rescue?.waiting?'ROUTE BLOCKED · '+heads:phase ? phase+' · '+heads : a.evacStart==null?'SOS · '+heads:

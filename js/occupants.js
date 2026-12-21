@@ -2,10 +2,12 @@
 // frame, so a sudden change in floor velocity drives angular momentum.
 import {look,figure,seated} from './people.js';
 import {eject,stepDolls} from './dolls.js';
+import {stepAisle} from './aisle.js';
+import {alarm} from './airport.js';
 import { clamp, hash as hsh } from './util.js';
 // What a passenger does with their time when nothing is wrong. Moods 10+ in
 // a.mood carry the activity, so the replay draws the same props.
-export const ACTS=8; // read, phone, sleep, drink, talk, window, laptop, music
+export const ACTS=12; // read, phone, sleep, drink, talk, window, laptop, music, meal, newspaper, game, camera
 const joints=[
   // angle at rest, lower and upper stops, spring, damping, effective lever
   [-.12,-.23,.88,115,12,.32], // spine
@@ -24,7 +26,7 @@ export function initializeRigs(a){
     const [l,r]=bay.n;
     const rest=joints.map(([v],k)=>v+.028*Math.sin(3*i+5*k));
     a.pose.set(rest,i*joints.length);
-    const act=Math.floor(hsh(i*3.7+1.3)*ACTS);
+    const act=look(i).kid?[10,5,3][i%3]:Math.floor(hsh(i*3.7+1.3)*ACTS);
     return {rest,goal:new Float32Array(rest),fear:0,shock:0,smoke:0,alert:0,calm:30,act,actT:20+hsh(i*5.1)*60,phase:i*2.4,omega:new Float32Array(joints.length),
       vx:.6*l.vx+.4*r.vx,vy:.6*l.vy+.4*r.vy,spin:0};
   });
@@ -60,6 +62,7 @@ function perceive(a,dt){
 }
 function gesture(a,i,r){
   if(r.out){a.mood[i]=7;return;}
+  if(a.mood[i]===9) return; // up and about, see aisle.js
   if(r.fatal){
     // slumped forward in the belt, head down, no breathing
     a.mood[i]=6; const g=r.goal; g.set(r.rest); g[0]=.78; g[1]=.65; return;
@@ -83,7 +86,10 @@ function gesture(a,i,r){
     if(r.alert>.32 || r.calm<4){
       // noticed something: look up and around, hands on the armrests
       a.mood[i]=1; g[1]=.05+.3*Math.sin(phase*.7+i); g[0]-=.06; g[2]=g[4]=.12; g[3]=g[5]=.75;
-    } else activity(a,i,r,g);
+    } else if((a.airborne && a.agl<180 && a.vs<1) || (!a.airborne && a.V>22)){
+      // take-off and landing: things put away, upright, watching the ground
+      a.mood[i]=15; g[1]=-.16+.05*Math.sin(phase*.3+i); g[0]=.0; g[2]=g[4]=.16; g[3]=g[5]=.8;
+    } else if(!fidget(a,i,r,g)) activity(a,i,r,g);
     return;
   }
   if(mode===1){g[0]+=.17;g[1]+=.19*breath;g[4]=.62;g[5]=1.65;}
@@ -92,6 +98,20 @@ function gesture(a,i,r){
   if(mode===4){g[0]=.38;g[1]=-.28;g[4]=1.27;g[5]=.48+.19*breath;}
 }
 
+// Every half minute or so people shift: stretch, rub the neck, scratch, look round, yawn.
+function fidget(a,i,r,g){
+  const T=24+hsh(i*2.9)*16, c=(a.t+hsh(i*8.1)*T)%T, len=2.8;
+  if(c>len || r.act===2 || r.act===8) return false;
+  const u=Math.sin(Math.PI*c/len)**.6, n=Math.floor(hsh(i*4.7+Math.floor((a.t+hsh(i*8.1)*T)/T)*3.3)*5);
+  activity(a,i,r,g);
+  const to=(k,v)=>{g[k]+=(v-g[k])*u;};
+  if(n===0){a.mood[i]=30;to(0,-.2);to(1,-.25);to(2,1.3);to(3,1.7);to(4,1.29);to(5,1.65);}        // arms out, a long stretch
+  else if(n===1){a.mood[i]=30;to(1,.35);to(4,1.25);to(5,2.2);}                                       // rubs the back of the neck
+  else if(n===2){a.mood[i]=30;to(1,-.3+.3*Math.sin(c*3));to(2,.2);to(4,.2);to(3,.8);to(5,.8);}       // looks round the cabin
+  else if(n===3){a.mood[i]=31;to(1,-.2);to(4,1.2);to(5,2.24);}                                       // yawns behind a hand
+  else {to(6,-.12+.12*Math.sin(c*14));to(7,.3);}                                                     // jiggles a leg
+  return true;
+}
 function activity(a,i,r,g){
   const t=a.t, ph=i*1.7, act=r.act;
   a.mood[i]=10+act;
@@ -110,6 +130,14 @@ function activity(a,i,r,g){
       g[1]=-.22+.05*Math.sin(t*.3+ph); g[0]=.05; break;
     case 6: // laptop on the tray, both hands typing
       g[1]=.35; g[2]=.62; g[3]=1.55+.05*Math.sin(t*11+ph); g[4]=.66; g[5]=1.5+.05*Math.sin(t*12.3+ph+1); break;
+    case 8: { // meal on the tray: fork from plate to mouth and back
+      const e=Math.max(0,Math.sin(t*1.15+ph))**3; g[0]=.1; g[1]=.3-.12*e; g[4]=.55+.6*e; g[5]=1.35+.88*e; g[2]=.55; g[3]=1.35; break; }
+    case 9: // newspaper held wide, a page turned and shaken out
+      g[1]=.2+.05*Math.sin(t*.7+ph); g[2]=.95; g[3]=1.45; g[4]=1.0; g[5]=1.4; if(Math.sin(t*.33+ph)>.95){g[4]=.7;g[5]=1.9+.1*Math.sin(t*20);} break;
+    case 10: { // handheld game: leaning with the action
+      const s=Math.sin(t*2.1+ph)*Math.sin(t*.9+ph); g[0]=.12+.1*s; g[1]=.4; g[2]=.66+.05*s; g[3]=1.8+.04*Math.sin(t*15); g[4]=.72-.05*s; g[5]=1.78+.04*Math.sin(t*17); break; }
+    case 11: // filming out of the window
+      g[1]=-.08; g[0]=.08; g[4]=1.05; g[5]=1.55+.03*Math.sin(t*.8+ph); g[2]=.5; g[3]=1.2; break;
     case 7: // music: head bobbing to the beat
       g[1]=.12+.07*Math.sin(t*6.5+ph); g[0]=-.1; break;
   }
@@ -218,18 +246,34 @@ export function stepRigs(a,dt){
       a.pose[start+k]=clamp(next,lo,hi);
     }
   }
+  stepAisle(a,dt);
+  alarm(a);
   stepDolls(a,dt);
 }
 
 // The same character model (people.js) is used in the seat, on the slide
 // and outside, so a passenger keeps their look through the whole sequence.
+// what a fatal impact does to someone held by a belt: head and chest first, then the limbs that flailed
+const belted=new Map();
+function seatWounds(id){
+  if(!belted.has(id)){
+    const r=k=>hsh(id*6.3+k*2.9), L=[[2,.35+.6*r(1),id*7,null,r(2)<.3?2:0]];
+    if(r(3)<.6) L.push([1,.3+.6*r(4),id*7+1,null,r(5)<.4?2:0]);
+    L.push([r(6)<.5?10:12,.3+.6*r(7),id*7+2,null,[0,1,4,2][Math.floor(r(8)*4)]]);
+    if(r(9)<.7) L.push([r(10)<.5?4:6,.3+.6*r(11),id*7+3,null,[0,4,1][Math.floor(r(12)*3)]]);
+    belted.set(id,L);
+  }
+  return belted.get(id);
+}
 export function drawOccupant(c,a,id,w,size){
-  if(a.mood[id]===7) return;
+  if(a.mood[id]===7 || a.mood[id]===9) return;
   const L=look(id);
   c.save(); c.translate(w*.38,-.06-.36*size);
-  const m=a.mood[id], gone=m===6, act=m>=10?m-10:-1, blink=Math.sin(a.t*1.3+L.phase*3)>.985?0:1;
-  const o=gone ? {mood:2,t:a.t,eyes:0,wounds:a.blood!==false ? [[2,.75,id*7],[1,.6,id*7+1],[9,.5,id*7+2],[3,.4,id*7+3]] : null}
+  const m=a.mood[id], gone=m===6, act=m>=10&&m<30?m-10:-1, blink=Math.sin(a.t*1.3+L.phase*3)>.985?0:1;
+  const o=gone ? {mood:2,t:a.t,eyes:0,pale:a.blood!==false?.6:0,wounds:a.blood!==false ? seatWounds(id) : null}
     : act===2 ? {mood:2,t:a.t,eyes:0}
+    : m>=30 ? {mood:m===31?3:0,t:a.t,eyes:blink}
+    : act===10 ? {mood:Math.sin(a.t*.9+id)>.6?5:0,t:a.t,eyes:blink}
     : act===4 ? {mood:Math.sin(a.t*7+id)>.2?3:5,t:a.t,eyes:blink}
     : act===7 ? {mood:5,t:a.t,eyes:blink}
     : {mood:act>=0?0:m,t:a.t,eyes:blink};
@@ -286,6 +330,19 @@ function prop(c,L,P,act,t,id){
       rr(0,-.012,.19,.014,'#2b3036');rr(.012,-.008,.166,.006,'#9fc6e6');
       c.restore();break;
     }
+    case 8: { // meal tray with a hot dish, bread and a cup; the fork is in the near hand
+      const x=.2,y=P.p[1]-.17; rr(x,y,.34,.018,'#8f9aa0'); rr(x+.02,y-.02,.13,.02,'#e9ecec'); rr(x+.03,y-.034,.1,.016,'#c7793a'); rr(x+.05,y-.042,.05,.01,'#6d9a4c');
+      rr(x+.18,y-.025,.05,.025,'#d8a45c'); rr(x+.26,y-.05,.036,.05,'#f4f1ea'); c.strokeStyle='#dfe5e7';c.lineWidth=.008;c.beginPath();c.moveTo(W1[0]+.02,W1[1]);c.lineTo(W1[0]+.085,W1[1]+.012);c.stroke();break; }
+    case 9: { // newspaper
+      c.save();c.translate((W0[0]+W1[0])/2+.05,(W0[1]+W1[1])/2-.08);c.rotate(-.28);
+      c.fillStyle='#e9e4d6';c.beginPath();c.moveTo(-.05,-.15);c.lineTo(.09,-.17);c.lineTo(.1,.13);c.lineTo(-.04,.15);c.fill();
+      c.fillStyle='rgba(40,40,44,.75)';c.fillRect(-.03,-.135,.1,.018);c.fillStyle='rgba(60,60,66,.4)';for(let k=0;k<9;k++){c.fillRect(-.032,-.1+k*.025,.05,.006);if(k>3)c.fillRect(.03,-.1+k*.025,.05,.006);}
+      c.fillStyle='rgba(70,86,100,.6)';c.fillRect(.028,-.1,.052,.075);c.restore();break; }
+    case 10: { // handheld game
+      c.save();c.translate((W0[0]+W1[0])/2+.03,(W0[1]+W1[1])/2-.02);c.rotate(-.7);
+      c.fillStyle='#d8433a';c.beginPath();c.roundRect(-.075,-.035,.15,.07,.018);c.fill();rr(-.045,-.027,.09,.052,Math.sin(t*6+id)>0?'#8fe0c0':'#9cc7f2');c.restore();break; }
+    case 11: { // phone held up to the window
+      c.save();c.translate(W1[0]+.03,W1[1]-.05);c.rotate(.1);rr(-.012,-.05,.024,.1,'#1b1e22');rr(-.02,-.044,.01,.088,'#a8cbe6');c.restore();break; }
     case 7: { // over-ear headphones
       const h=P.hd,r=L.hr;c.save();c.translate(h[0],h[1]);c.rotate(P.ha);
       c.strokeStyle='#22262b';c.lineWidth=.022;c.beginPath();c.arc(0,-.01,r*1.08,Math.PI*1.05,Math.PI*1.95);c.stroke();

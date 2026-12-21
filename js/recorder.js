@@ -2,7 +2,7 @@ import {captureBays,restoreBays} from './structures.js';
 // Store rendering state instead of video. The live solver stays paused while
 // a separate drawing model is scrubbed, including through random failures.
 const channels = ['V','stall','cx','cy','cvx','cvy','pitch','agl','gearPos','flap','elev','spoil',
-  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart','breachT','masksT'];
+  'dead','deadT','ditched','t','mainComp','ias','alt','settledTime','evacStart','breachT','masksT','alarmX'];
 const particles = ['k','x','y','vx','vy','size','life','max','a','c'];
 function pack(list, keys, limit = list.length) {
   const count = Math.min(limit,list.length);
@@ -51,7 +51,8 @@ export class Recorder {
       state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue?{...a.rescue}:undefined},
       time:world.time, breaks:a.stats.breaks,
       pose:a.pose.slice(), mood:a.mood.slice(),
-      dolls:(a.dolls||[]).map(d=>({id:d.id,t:d.t,state:d.state,S:d.S,face:d.face,mood:d.mood,wounds:d.wounds.map(w=>[...w]),pool:d.pool,poolX:d.poolX,cover:d.cover,dead:d.dead,pts:Float32Array.from(d.pts.flat())})),
+      dolls:(a.dolls||[]).map(d=>({id:d.id,t:d.t,state:d.state,S:d.S,face:d.face,mood:d.mood,wounds:d.wounds.map(w=>[...w]),pool:d.pool,poolX:d.poolX,cover:d.cover,dead:d.dead,inside:d.inside,burn:d.burn,pts:Float32Array.from(d.pts.flat())})),
+      aisle:(a.aisle||[]).map(w=>({...w,wounds:w.wounds?.map(v=>[...v])})),
       positions:pack(a.nodes,['x','y','spin','stowed','comp','vx','vy']),
       cells:pack(a.cells,['skin','dead','crumple','soot','stage']),
       def:Float32Array.from(a.sim.beams,b=>b.def),
@@ -86,10 +87,12 @@ export class Recorder {
     const a=this.view, fx=a.fx;
     const cursor=Math.max(0,Math.min(this.frames.length-1,seconds*20));
     const index=Math.floor(cursor+1e-7);
-    const f=this.frames[index];
+    const f=this.frames[index], next0=this.frames[index+1];
     a.rigs.forEach((r,i)=>{[r.fatal,r.out]=f.rigs[i]});
     a.pose.set(f.pose); a.mood.set(f.mood);
     a.dolls=f.dolls.map(d=>({...d,pts:Array.from({length:d.pts.length/2},(_,i)=>[d.pts[2*i],d.pts[2*i+1]])}));
+    a.aisle=f.aisle.map(w=>({...w}));
+    if(next0){const u=Math.max(0,cursor-index);for(const w of a.aisle){const m=next0.aisle.find(e=>e.id===w.id);if(m&&m.st===w.st){w.u+=(m.u-w.u)*u;w.dist+=(m.dist-w.dist)*u;w.t+=(m.t-w.t)*u;}}}
     Object.assign(a,f.state); a.stats.breaks=f.breaks;
     a.world.time=f.time; a.world.weather=f.weather; a.world.tod=f.tod;
     fx.flashAmt=enabled?f.flash:0; fx.scrapeLvl=f.scrape;

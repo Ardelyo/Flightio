@@ -3,6 +3,7 @@ import {gates,cirrus,verge,apron,atmosphere,combustion} from './scenery.js';
 import {TOWER} from './world.js';
 import { drawCabin, drawRescue } from "./cabin.js";
 import { drawDolls } from "./dolls.js";
+import { drawAirport } from "./airport.js";
 // World, effects and instrument rendering.
 import { drawAircraft, drawLights, panelPaint } from './acdraw.js';
 import { clamp, hash, KT, FT, FPM, heightFt } from './util.js';
@@ -262,6 +263,7 @@ export class Renderer {
     verge(ctx,V,X,Y,world,xl,xr,night);
     for(const r of world.runways) if(xr>=r.x0 && xl<=r.x1)
       apron(ctx,r,V,X,Y,xl,xr,night,world.weather==='rain');
+    drawAirport(ctx,V,X,Y,world,env,ac,env.quality??1);
     // ---- scars on the ground
     ctx.lineCap = 'butt';
     for (const d of fx.decals) {
