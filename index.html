@@ -54,8 +54,8 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=9b6bde58">
-<link rel="stylesheet" href="deck.css?v=598ab360">
+<link rel="stylesheet" href="cockpit.css?v=2470d7e8">
+<link rel="stylesheet" href="deck.css?v=305aef65">
 <script type="importmap" id="versions">
 {
  "imports": {
@@ -65,7 +65,7 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   "./js/airlift.js": "./js/airlift.js?v=9c38b8ef",
   "./js/alarms.js": "./js/alarms.js?v=3b40c920",
   "./js/audio.js": "./js/audio.js?v=cba8c759",
-  "./js/blackbox.js": "./js/blackbox.js?v=d3a160b2",
+  "./js/blackbox.js": "./js/blackbox.js?v=158efdc5",
   "./js/cabin.js": "./js/cabin.js?v=5ebbe90c",
   "./js/career.js": "./js/career.js?v=2089d4de",
   "./js/dolls.js": "./js/dolls.js?v=bf34bfbe",
@@ -73,7 +73,10 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   "./js/first.js": "./js/first.js?v=56685b8d",
   "./js/foley.js": "./js/foley.js?v=c2bdaa6a",
   "./js/fx.js": "./js/fx.js?v=e214f451",
-  "./js/main.js": "./js/main.js?v=6fd7919d",
+  "./js/haptics.js": "./js/haptics.js?v=31796da9",
+  "./js/i18n.js": "./js/i18n.js?v=4b6ff309",
+  "./js/id.js": "./js/id.js?v=08a1cc2f",
+  "./js/main.js": "./js/main.js?v=7f570b87",
   "./js/modes.js": "./js/modes.js?v=f433871a",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=d0c3c48c",
@@ -96,7 +99,7 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 <body>
 <canvas id="c"></canvas>
 <output hidden id="frames" aria-label="Frame rate" aria-live="off"></output>
-<div id="brand"><svg viewBox="0 0 50 36"><path fill="white" d="M0 4H49L42 11H7ZM10 14H39L32 21H17ZM20 24H29L25 30Z"/></svg>FLIGHTIO</div>
+<div id="brand" translate="no"><svg viewBox="0 0 50 36"><path fill="white" d="M0 4H49L42 11H7ZM10 14H39L32 21H17ZM20 24H29L25 30Z"/></svg>FLIGHTIO</div>
 <canvas id="map" hidden></canvas>
 <button id="focus" aria-label="Show interface" title="Show interface"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
 <aside id="notice" hidden role="status"><span><strong>Impact warning</strong><span id="noticeText"></span></span><button id="hidePeople">Hide people</button><button id="dismiss" aria-label="Dismiss warning">×</button></aside>
@@ -108,7 +111,7 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   <div id="resTitle"></div><div id="inspect">Drag to inspect · Pinch to zoom</div>
   <div id="resBody"></div>
   <canvas hidden id="trail" aria-label="Wreckage positions. Select a location to inspect. Amber marks the first contact."></canvas>
-  <div class="row"><button class="btn" id="rewind">Try again</button><button class="btn ghost" id="watch">Watch it</button><button class="btn" id="again">Fly again</button><button class="btn ghost" id="retry" hidden>Fly again</button><button class="btn ghost" id="bbOpen">Black box</button><button class="btn ghost" id="backDeck" aria-label="Back to the cockpit">Cockpit</button><button class="btn ghost" id="resMenu">Hangar</button></div>
+  <div class="row"><button class="btn" id="rewind">Try again</button><button class="btn ghost" id="watch">Watch it</button><button class="btn" id="again">Fly again</button><button class="btn ghost" id="retry" hidden>Fly again</button><button class="btn ghost" id="bbOpen">Black box</button><button class="btn ghost" id="backDeck" aria-label="Back to the cockpit">Cockpit</button><button class="btn ghost" id="resMenu">Menu</button></div>
 </div>
 <div id="transport" hidden>
 <div class="tape"><span>● REPLAY</span><output id="stamp"></output><span id="recordInfo"></span></div>
@@ -142,67 +145,56 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 <canvas id="pfd" role="img" aria-label="Speed and height"></canvas><canvas id="pfd2" role="img" aria-label="Height"></canvas>
 <button id="gear">Gear <b id="gearSt"></b></button>
 <button id="brk">Brake <b></b></button>
-<div id="flaps"><button id="flapUp" aria-label="Flaps up">−</button><div id="detent"><em>Flaps</em><b id="flapSt">0</b></div><button id="flapDn" aria-label="Flaps down">+</button></div>
+<div id="flaps"><button id="flapUp" aria-label="Flaps up">−</button><div id="detent"><em>Flaps</em><b id="flapSt" translate="no">0</b></div><button id="flapDn" aria-label="Flaps down">+</button></div>
 </div>
 <div class="ctl" id="thr" role="slider" aria-label="Throttle, percent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span><b id="thrVal"></b>%</span><div class="track"><div class="knob"></div></div><span id="pwr"></span></div>
 </div>
 </div></div>
 <dialog id="menu" aria-label="Flight settings">
   <div id="tabs" aria-label="Settings sections">
-    <button data-page="flight">Flight</button><button data-page="weather">Weather</button>
-    <button data-page="options">Options</button><button data-page="failures">Failures</button><button data-page="guide">Guide</button>
+    <button data-page="fly">Fly</button><button data-page="world">World</button><button data-page="settings">Settings</button>
   </div>
   <div class="in">
-    <div id="flight" class="page">
-    <h2>Mode</h2><div class="grid" id="mMode"></div>
-    <div id="mCareerBox"><h2>Jobs <span id="mStars"></span></h2><p class="help" id="mBrief"></p><div class="grid" id="mJobs"></div></div>
+    <div id="fly" class="page">
+    <h2>What to fly</h2><div class="grid" id="mMode"></div>
+    <div id="mCareerBox"><h2>Jobs <span id="mStars" translate="no"></span></h2><p class="help" id="mBrief"></p><div class="grid" id="mJobs"></div></div>
     <div id="mLessonBox"><h2>Lesson</h2><div class="grid" id="mLesson"></div></div>
-    <h2>Engines</h2><div class="grid"><button class="chip" id="eng"><i>Tap to switch on or off</i><b></b></button></div>
     <div id="mPlaneBox"><h2>Aircraft</h2><div class="grid" id="mPlane"></div></div>
     <div id="mStartBox"><h2>Start</h2><div class="grid" id="mStart"></div>
     <div id="mSandbox"><h2>Custom start</h2><div class="grid" id="mAirport"></div><div id="mSb"></div></div>
-    <h2>World</h2><button class="tog" id="mKeep"><span><b>Keep damage</b><i>wrecks, broken buildings and debris stay for the next flight</i></span><em></em></button>
-    <div class="grid"><button class="chip" id="mClean"><b>Repair the world</b><i>clears all damage and restarts the flight</i></button></div></div>
-    <h2>Flight data</h2><div class="grid"><button class="chip" id="mBox"><b>Black box</b><i>charts of this flight</i></button></div>
-    </div><div class="page" hidden id="weather">
-    <p class="help" id="mEnvNote">Career jobs set their own weather and time of day. These settings apply to every other mode.</p>
-    <h2>Time of day</h2><div class="grid" id="mTime"></div>
-    <h2>Conditions</h2><div class="grid" id="mWeather"></div>
-    <h2>Weather</h2>
-    <label class="sl">Wind<input type="range" id="mWind" min="-15" max="15" step="1"><output id="mWindV"></output></label>
-    <label class="sl">Turbulence<input type="range" id="mGust" min="0" max="1" step="0.05"><output id="mGustV"></output></label>
-    </div><div class="page" hidden id="options">
+    <details class="fold" id="mCrashBox"><summary>Crash tests</summary><div class="grid" id="mCrash"></div></details>
+</div>
+    <details class="fold" id="mFlight"><summary>This flight</summary><div class="grid"><button class="chip" id="eng"><i>Tap to switch on or off</i><b></b></button><button class="chip" id="mBox"><b>Black box</b><i>charts of this flight</i></button></div>
+    <h2>Break something</h2><div class="grid" id="mFail"></div></details>
+    </div><div class="page" hidden id="world">
+    <p class="help" id="mEnvNote">Career jobs and lessons that set their own weather are not changed by this page.</p>
+    <h2>Time of day</h2><div class="grid four" id="mTime"></div>
+    <h2>Sky</h2><div class="grid four" id="mWeather"></div>
+    <label class="sl"><span>Wind</span><input type="range" id="mWind" min="-15" max="15" step="1"><output id="mWindV"></output></label>
+    <label class="sl"><span>Turbulence</span><input type="range" id="mGust" min="0" max="1" step="0.05"><output id="mGustV"></output></label>
+    <button class="tog" id="mKeep"><span><b>Keep damage</b><i>wrecks and debris stay for the next flight</i></span><em></em></button>
+    <button class="chip" id="mClean"><b>Repair the world</b><i>clears all damage and restarts the flight</i></button>
+    </div><div class="page" hidden id="settings">
+    <h2>Language</h2><div class="grid" id="mLang"></div>
+    <h2>Main settings</h2><div class="togs" id="mMain"></div>
     <h2>Graphics</h2><div class="grid three" id="mQuality"></div>
-    <h2>Camera</h2><div id="mCam"></div>
-    <h2>Options</h2><div id="mToggles"></div>
-    <h2>Sound mix</h2><div id="mMix"></div>
-    </div><div class="page" hidden id="failures">
-    <h2>Failures</h2><div class="grid" id="mFail"></div>
-    </div><div class="page" hidden id="guide">
-    <h2>Modes</h2>
-    <p class="help"><b>First flight</b>, under Flight School, puts you in the air and tells you what to do until you have landed. <b>Flight School</b> walks you through a takeoff, then a landing, one step at a time. <b>Career</b> is ten jobs with set aircraft, loads and weather; softer landings on the right runway earn up to three stars, and there is no clock. <b>Precision landing</b> scores how close to the yellow AIM marker you touch down, how softly, and whether you stop on the runway. <b>Emergency landing</b> fails something at random on the way in. Best scores are kept for each aircraft.</p>
-    <h2>Black box and damage</h2>
-    <p class="help">After any flight, tap <b>Black box</b> to see airspeed, height, vertical speed, load, engine, fuel and structural stress over time, with touchdowns, failures and first contact marked. Drag across the charts to read values. After a crash, tap <b>Damage</b> to colour the aircraft by health: green, amber, red.</p>
-    <h2>A world that remembers</h2>
-    <p class="help">In Free flight, broken buildings, scorch marks, loose pieces and wrecks stay for your next flight. Wrecks off the runway are solid. Crews tow the hull clear of a runway, but loose pieces can burst a tyre. Tap <b>Repair the world</b> to clear it all, or turn <b>Keep damage</b> off.</p>
-    <h2>Warning sounds</h2>
-    <p class="help">A steady horn is a stall. Two rising whoops mean pull up. A fast clacker is overspeed, a bell is fire, and a slow low horn means the gear is still up. Anything else is one soft chime. Set the level under Sound mix.</p>
-    <h2>After a crash</h2>
-    <p class="help">The report says what went wrong. <b>Try again</b> puts you back in the same flight, ten seconds before the crash; <b>Watch it</b> opens the replay. After going back, a challenge score is not saved as your best, and a career job earns two stars at most.</p>
-    <h2>Without internet</h2>
-    <p class="help">After one visit online, the game opens without a connection. Add it to your home screen to use it like an app.</p>
-    <h2>Custom start</h2>
-    <p class="help">Choose <b>Custom</b> under Start to set the airport, distance, altitude, speed, fuel, payload and gravity. Set altitude to 0 to start on the runway.</p>
-    <h2>Inside the cabin</h2>
-    <p class="help">Select <b>Cabin</b> in the camera selector. Drag along the seats and pinch to zoom. Passenger motion can be sudden during impacts, and passengers can be injured or killed. Turn off <b>Injuries and blood</b> to hide wounds and blood. Turn off <b>Show people</b> in Options to hide the figures. Tap the eye button, then <b>Hide all</b>, to clear the screen; the corner icon brings the controls back.</p>
-    <h2>Replay and rescue</h2>
-    <p class="help">Choose <b>Impact test</b> or <b>Ditching</b> to try a crash. Tap <b>Replay</b> to pause the flight, then drag the timeline, jump to first contact, or step one frame at a time with <b>◀ 1</b> and <b>1 ▶</b> (hold to keep stepping). Restarting clears the recording. Switch cameras and toggle <b>X-ray</b> during flight or replay. Use <b>Rescue</b> to follow the evacuation after the aircraft slows. SOS is simulated.</p>
-    <h2>How to fly</h2>
-    <p class="help">Release <b>BRAKE</b> and move the right lever to full throttle. At the indicated rotation speed, drag the left grip <b>down</b> (NOSE UP) to lift the nose; holding it also re-trims. <b>BRAKE</b> holds the wheels and raises spoilers; on the airliner it adds reverse thrust at idle above 16 kt. Pinch to zoom. The eye button holds the cameras, X-ray, replay, slow motion and restart. The cockpit shows the brake on the ground and the gear in the air; a control glows blue when it is time to use it.<br>Keyboard: <b>↑ ↓</b> pitch · <b>Shift / Ctrl</b> thrust · <b>G</b> gear · <b>F / V</b> flaps · <b>B</b> brake · <b>E</b> engines · <b>T</b> slow motion · <b>R</b> restart · <b>M</b> menu.</p>
+    <details class="fold"><summary>Sound levels</summary><div id="mMix"></div><div class="togs" id="mSoundT"></div></details>
+    <details class="fold"><summary>Camera</summary><div id="mCam"></div><div class="togs" id="mCamT"></div></details>
+    <details class="fold" id="mMoreBox"><summary>More</summary><div class="togs" id="mMore"></div></details>
+    <h2>Help</h2>
+<details class="fold"><summary>How to fly</summary><p class="help" data-help="fly">Release <b>BRAKE</b> and move the right lever to full throttle. At the indicated rotation speed, drag the left grip <b>down</b> (NOSE UP) to lift the nose; holding it also re-trims. <b>BRAKE</b> holds the wheels and raises spoilers; on the airliner it adds reverse thrust at idle above 16 kt. Pinch to zoom. The eye button holds the cameras, X-ray, replay, slow motion and restart. The cockpit shows the brake on the ground and the gear in the air; a control glows blue when it is time to use it.<br>Keyboard: <b>↑ ↓</b> pitch · <b>Shift / Ctrl</b> thrust · <b>G</b> gear · <b>F / V</b> flaps · <b>B</b> brake · <b>E</b> engines · <b>T</b> slow motion · <b>R</b> restart · <b>M</b> menu.</p></details>
+<details class="fold"><summary>Modes</summary><p class="help" data-help="modes"><b>First flight</b>, under Flight School, puts you in the air and tells you what to do until you have landed. <b>Flight School</b> walks you through a takeoff, then a landing, one step at a time. <b>Career</b> is ten jobs with set aircraft, loads and weather; softer landings on the right runway earn up to three stars, and there is no clock. <b>Precision landing</b> scores how close to the yellow AIM marker you touch down, how softly, and whether you stop on the runway. <b>Emergency landing</b> fails something at random on the way in. Best scores are kept for each aircraft. With the <b>Custom</b> start you choose the airport, distance, altitude, speed, fuel, payload and gravity.</p></details>
+<details class="fold"><summary>After a crash</summary><p class="help" data-help="crash">The report says what went wrong. <b>Try again</b> puts you back in the same flight, ten seconds before the crash; <b>Watch it</b> opens the replay. After going back, a challenge score is not saved as your best, and a career job earns two stars at most.</p></details>
+<details class="fold"><summary>Replay and rescue</summary><p class="help" data-help="replay">Tap <b>Replay</b> to pause the flight, then drag the timeline, jump to first contact, or step one frame at a time with <b>◀ 1</b> and <b>1 ▶</b> (hold to keep stepping). Restarting clears the recording. The <b>Rescue</b> camera follows the evacuation after the aircraft slows. SOS is simulated.</p></details>
+<details class="fold"><summary>Black box and damage</summary><p class="help" data-help="box">After any flight, tap <b>Black box</b> to see airspeed, height, vertical speed, load, engine, fuel and structural stress over time, with touchdowns, failures and first contact marked. Drag across the charts to read values. After a crash, tap <b>Damage</b> to colour the aircraft by health: green, amber, red.</p></details>
+<details class="fold"><summary>A world that remembers</summary><p class="help" data-help="world">In Free flight, broken buildings, scorch marks, loose pieces and wrecks stay for your next flight. Wrecks off the runway are solid. Crews tow the hull clear of a runway, but loose pieces can burst a tyre. Tap <b>Repair the world</b> to clear it all, or turn <b>Keep damage</b> off.</p></details>
+<details class="fold"><summary>Inside the cabin</summary><p class="help" data-help="cabin">Choose the <b>Cabin</b> camera. Drag along the seats and pinch to zoom. Passengers can move suddenly during impacts, and can be injured or killed. Turn off <b>Injuries and blood</b> to hide wounds, or <b>Show people</b> to hide everyone. The eye button, then <b>Hide all</b>, clears the screen; the corner icon brings the controls back.</p></details>
+<details class="fold"><summary>Warning sounds</summary><p class="help" data-help="sounds">A steady horn is a stall. Two rising whoops mean pull up. A fast clacker is overspeed, a bell is fire, and a slow low horn means the gear is still up. Anything else is one soft chime. Set the level under Sound levels.</p></details>
+<details class="fold"><summary>Without internet</summary><p class="help" data-help="offline">After one visit online, the game opens without a connection. Add it to your home screen to use it like an app.</p></details>
     </div>
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=6fd7919d"></script>
+<script type="module" src="js/main.js?v=7f570b87"></script>
 </body>
 </html>

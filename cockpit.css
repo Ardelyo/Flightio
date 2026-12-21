@@ -7,6 +7,7 @@
   font:italic 20px Panel,sans-serif;letter-spacing:.045em;pointer-events:none}
 #brand svg{width:28px}
 body:has(#menu[open]) #brand{display:flex}
+@media(orientation:landscape){#brand{left:calc(var(--sl) + var(--rail) + 14px)}}
 
 /* optional map for digital instruments */
 #map{display:none}
@@ -34,7 +35,7 @@ body.focus :is(#deck,#result,#transport,#views){display:none!important}
 #menu{inset:auto 0 0;height:min(78vh,500px);height:min(78dvh,calc(500px + var(--sb)));border-top:1px solid #66747d;background:#171d21;box-shadow:0 -6px 18px #0003;backdrop-filter:none;overscroll-behavior:contain}
 
 #tabs{display:flex;justify-content:center;background:#20282e;z-index:2;box-shadow:0 1px #080e12;padding-inline:var(--sl) var(--sr)}
-#tabs button{font:15px Panel;flex:1;max-width:110px;text-transform:uppercase;color:#b9c6cd;height:46px;letter-spacing:.02em;border-bottom:2px solid transparent}
+#tabs button{font:15px Panel;flex:1;max-width:180px;text-transform:uppercase;color:#b9c6cd;height:46px;letter-spacing:.02em;border-bottom:2px solid transparent}
 #tabs button[aria-pressed=true]{color:var(--pick);border-color:currentColor}
 #menu .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 #menu .three,#menu #mPlane{grid-template-columns:repeat(3,minmax(0,1fr))}
@@ -68,18 +69,38 @@ body.focus :is(#deck,#result,#transport,#views){display:none!important}
 :is(button,select,.ctl):focus-visible{outline:2px solid var(--pick);outline-offset:2px}
 #menu button:focus-visible{outline-offset:-3px}
 #menu .in{scrollbar-color:#677580 #181f23}
-@media(min-width:540px){
-  #mToggles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-  #mToggles .tog{margin:0}
+/* folded sections: rare things stay one tap away */
+.fold{margin:8px 0 0;border:1px solid #3b484f;border-radius:10px;background:#1c2429}
+.fold summary{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 12px;font:15px/1.2 Panel,sans-serif;letter-spacing:.02em;cursor:pointer;list-style:none}
+.fold summary::-webkit-details-marker{display:none}
+.fold summary:after{content:"";width:8px;height:8px;margin-right:4px;border:solid #b9c6cd;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+.fold[open] summary:after{transform:translateY(2px) rotate(225deg)}
+.fold>:not(summary){margin-left:8px;margin-right:8px}
+.fold>:last-child{margin-bottom:8px!important}
+#menu .fold .help{padding:0 4px 4px}
+#menu .tog:disabled{opacity:.6;cursor:default}
+#menu .four{grid-template-columns:repeat(4,minmax(0,1fr))}
+#menu .four .chip{padding:8px 4px;align-items:center;text-align:center}
+#world .sl,#menu #mMix .sl{display:grid;grid-template-columns:96px 1fr 104px;align-items:center;gap:8px;margin:6px 0 0}
+#menu #mMix .sl{grid-template-columns:96px 1fr 48px}
+#world .sl output,#menu #mMix .sl output{grid-column:3;text-align:right}
+#world :is(.tog,#mClean){width:100%;margin:6px 0 0}
+.togs{display:grid;gap:6px}
+#menu .togs .tog{margin:0}
+:is(#mMix,#mCam)+.togs{margin-top:6px}
+@media(min-width:540px){.togs{grid-template-columns:1fr 1fr}}
+
+/* World page: leave the scene in sight and undimmed */
+#menu.peek::backdrop{background:none}
+#menu.peek{height:min(56dvh,470px)}
+@media(orientation:landscape){
+  #menu.peek{inset:0 0 0 auto;width:min(50vw,440px);height:100dvh;border-top:0;border-left:1px solid #66747d}
+  #menu.peek .four{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-height:410px) and (min-width:520px){
-  #flight .chip i{display:none}
-  #flight #mStart{grid-template-columns:repeat(4,1fr)}
+  #fly .chip i{display:none}
   #menu h2{margin:8px 0 4px}
-  #menu .chip{min-height:44px}
   #menu .in{padding-bottom:6px}
-  #weather .sl{grid-template-columns:80px 1fr 115px;padding:5px 9px}
-  #weather output{grid-column:3}
 }
 
 /* black box */
@@ -96,3 +117,7 @@ body.focus :is(#deck,#result,#transport,#views){display:none!important}
 #menu :is(#mSb,#mCam) .sl output{grid-column:3;grid-row:1;text-align:right}
 #menu :is(#mSb,#mCam) .sl{margin:0 0 6px}
 #mCam .tog{margin-top:6px;width:100%}
+
+/* reduced motion: from the switch in Settings, which starts from the device's own setting */
+.calm *,.calm *:before,.calm *:after{transition:none!important;animation:none!important}
+.calm .ask{box-shadow:0 0 0 3px var(--ask)!important}

@@ -14,7 +14,7 @@ try {
       await page.setViewportSize({width: w, height: h});
       await page.tap('#bMenu');
       const t = await page.evaluate(() => __game.ac.t);
-      for (const tab of ['guide', 'failures', 'weather', 'options', 'flight']) {
+      for (const tab of ['settings', 'world', 'fly']) {
         await page.tap(`[data-page="${tab}"]`);
         assert.ok(await page.isVisible('#' + tab), tab + ' tab');
       }
@@ -28,7 +28,7 @@ try {
     await page.keyboard.press('Escape'); await page.waitForSelector('#menu', {state: 'hidden'});
     await page.tap('#bMenu');
     await page.tap('#mPlane button:first-child');
-    await page.tap('#mStart button:nth-child(4)');
+    await page.tap('#mCrashBox summary'); await page.tap('#mCrash button:first-child');
     await page.tap('#mFly');
     await page.waitForFunction(() => __game.ac.spec.id === 'finch' && __game.ac.dead, null, {timeout: 20000});
     await page.tap('#bMenu');
@@ -71,7 +71,8 @@ try {
     await page.evaluate(()=>Object.assign(__game.cfg,{cine:false,seenMotion:true}));
     for(const id of ['slide','hillside']){
       await page.click('#bMenu');
-      await page.locator('#mStart button').filter({hasText:id==='slide'?'Dusk slide':'Hillside'}).click();
+      await page.evaluate(()=>{mCrashBox.open=true;});
+      await page.locator('#mCrash button').filter({hasText:id==='slide'?'Dusk slide':'Hillside'}).click();
       await page.click('#mFly');
       await page.waitForFunction(()=>__game.ac.t>2);
       assert.ok(await page.evaluate(()=>__game.ac.dead));
@@ -85,10 +86,10 @@ try {
       await page.click('#live');
     }
     await page.click('#bMenu');
-    await page.click('[data-page=weather]');
+    await page.click('[data-page=world]');
     await page.locator('#mTime button').filter({hasText:'Golden'}).click();
     await page.locator('#mWeather button').filter({hasText:'Rain'}).click();
-    await page.click('[data-page=options]');
+    await page.click('[data-page=settings]');
     await page.locator('#mQuality button').filter({hasText:'Mobile'}).click();
     await page.click('#mClose');
     await page.waitForTimeout(200);
@@ -143,7 +144,7 @@ try {
     await page.click('#mFly');
     await page.waitForTimeout(500);
     assert.ok(await page.evaluate(() => __game.ac.airborne && __game.world.g === 9.81));
-    await page.click('#bMenu'); await page.click('#mBox');
+    await page.click('#bMenu'); await page.click('#mFlight summary'); await page.click('#mBox');
     assert.ok(await page.isVisible('#bbChart'));
     await page.click('#bbClose');
     assert.ok(await page.evaluate(() => __game.box.rows.length > 0));
@@ -180,7 +181,7 @@ try {
     assert.equal(await page.evaluate(() => __game.fx.decals.length), 0, 'lessons get a clean world');
     await page.evaluate(() => { __game.cfg.mode = 'free'; __game.reset(); });
     assert.equal(await page.evaluate(() => __game.aftermath.wrecks.length), 1, 'and the damaged one comes back');
-    await page.click('#bMenu'); await page.click('#mClean');
+    await page.click('#bMenu'); await page.click('[data-page=world]'); await page.click('#mClean');
     assert.ok(await page.evaluate(() => __game.aftermath.empty && !__game.fx.decals.length && !__game.world.obst.some(o => o.kind === 'wreck')));
 
     await page.waitForFunction(() => __game.recorder.frames.length > 12);

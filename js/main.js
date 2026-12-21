@@ -20,6 +20,8 @@ import { Aftermath, runOver } from './aftermath.js';
 import { FirstFlight } from './first.js';
 import { Rewind, restoreFlight, restoreWorld } from './rewind.js';
 import { verdict } from './verdict.js';
+import { tr, setLang, deviceLang, LANGS, missing } from './i18n.js';
+import { Haptics, canVibrate } from './haptics.js';
 
 const $ = id => document.getElementById(id);
 const H = 1 / 600;
@@ -66,7 +68,7 @@ const STARTS = {
 };
 const SB = { airport: 'ALFA', dist: 6, alt: 1500, speed: 160, fuel: 60, payload: 100, g: 9.81 };
 // Stored settings come from older versions too: keep only values this build understands.
-const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,fps:false,quiet:false,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false, mode: 'free', lesson: 'takeoff', job: 'hop', keep: true, landed: false, sb: { ...SB }, camLead: 1, camSmooth: .5, autoZoom: true, shakeAmt: 1, pathLine: false };
+const DEFAULTS = { people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, quality:matchMedia('(pointer:coarse)').matches?0:1, weather:'clear', flash:true,fps:false,quiet:false,lang:deviceLang(),vibrate:true,calm:matchMedia('(prefers-reduced-motion: reduce)').matches,engine:90,ambient:85,impacts:85,warnings:90,blood: false, seenMotion: false, mode: 'free', lesson: 'takeoff', job: 'hop', keep: true, landed: false, sb: { ...SB }, camLead: 1, camSmooth: .5, autoZoom: true, shakeAmt: 1, pathLine: false };
 for (const k of Object.keys(cfg)) {
   const d = DEFAULTS[k], v = cfg[k];
   if (d === undefined) delete cfg[k];
@@ -83,6 +85,9 @@ if (!['first', 'takeoff', 'landing'].includes(cfg.lesson)) cfg.lesson = 'takeoff
 if (newcomer) { cfg.mode = 'school'; cfg.lesson = 'first'; }
 else if (cfg.lesson === 'first' && cfg.landed) { cfg.mode = 'free'; cfg.lesson = 'takeoff'; }
 cfg.camLead = clamp(cfg.camLead, 0, 2); cfg.camSmooth = clamp(cfg.camSmooth, 0, 1); cfg.shakeAmt = clamp(cfg.shakeAmt, 0, 1);
+if (!LANGS.some(l => l[0] === cfg.lang)) cfg.lang = 'en';
+setLang(cfg.lang); // before anything writes to the page
+const haptics = new Haptics();
 if (!SPECS[cfg.plane]) cfg.plane = DEFAULTS.plane;
 if (!STARTS[cfg.start] || cfg.start === 'custom') cfg.start = DEFAULTS.start;
 if(![0,1,2].includes(cfg.quality)) cfg.quality=1;
@@ -101,11 +106,11 @@ function toast(text, kind = 'info', ms = 3200) {
 }
 
 let recorder, replay=null, fixed=null, xray=false, sample=0, box=null, mode=null, startKey='runway';
-const camera=$('camera');
+const camera=$('camera'), menu=$('menu');
 let noticeTimer;
 function warnPassengers(){
   if(!cfg.people || cfg.seenMotion) return;
-  $('noticeText').textContent='Passengers can be hurt or killed in a crash. '+(cfg.blood?'Blood is on.':'Blood is off.')+' Change it under Injuries and blood in Options.';
+  $('noticeText').textContent=tr('Passengers can be hurt or killed in a crash. '+(cfg.blood?'Blood is on.':'Blood is off.')+' Change it in the Menu, under Settings.');
   $('notice').hidden=false;
   clearTimeout(noticeTimer);
   noticeTimer=setTimeout(dismissWarning,6500);
@@ -170,7 +175,7 @@ $('replay').onclick=()=>{
   $('seek').style.setProperty('--cue',impact===null?'-20%':(100*impact/recorder.duration)+'%');
   $('speed').textContent='½×';
   $('jump').disabled=impact==null;
-  $('jump').textContent=impact==null?'NO IMPACT':'IMPACT';
+  $('jump').textContent=tr(impact==null?'NO IMPACT':'IMPACT');
   $('transport').hidden=false;
   document.body.classList.add('replaying');
   sound.start(); sound.clear();sound.mute(!cfg.sound);
@@ -224,13 +229,13 @@ function drawView(a,dt) {
   const lock=mode==='fixed'||mode==='free'||mode==='runway';
   cam.stationary=lock;
   const zoom=mode==='cinema'?(a.dead?Math.max(.36,.86-a.deadT*.14):.8):mode==='runway'?.52:target?2.6:mode==='wide' ? .49 : a.dead ? .82 : 1;
-  const predictive=mode==='follow' && !a.dead && !replay;
+  const beside=peek && peekSide(), predictive=mode==='follow' && !a.dead && !replay && !beside;
   cam.auto??=1;
-  cam.auto+=((predictive && cfg.autoZoom ? autoZoom(a) : 1)-cam.auto)*(replay?1:-Math.expm1(-dt*1.2));
-  const z=rescue ? Math.min(clearW()/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(clearW() / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1)*(mode==='follow'?cam.auto:1);
+  cam.auto+=((predictive && cfg.autoZoom && !cfg.calm ? autoZoom(a) : 1)-cam.auto)*(replay?1:-Math.expm1(-dt*1.2));
+  const z=rescue ? Math.min(clearW()/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(clearW() / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1)*(mode==='follow'?cam.auto:1)*(beside?.5:1);
   cam.z+=(z-cam.z)*(replay?1:-Math.expm1(-dt*7));
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
-  let x=a.cx+clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
+  let x=a.cx+(beside?0:1)*clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
   let y=(a.ditched?Math.max(-viewH*.3,a.cy):a.cy)+viewH*((clearW()<R.viewHeight?.52:.3)*(1-clamp(agl/(viewH*1.5),0,1))-.12); // on a tall screen the ground sits lower: more sky, less bare tarmac
   if(predictive){
     // Look ahead: the faster the aircraft, the further back on screen it sits.
@@ -279,7 +284,7 @@ function drawView(a,dt) {
   a.people=cfg.people; a.blood=cfg.blood;
   R.world=a.world; R.fx=a.fx;
   // put the live world back even if drawing a replay frame throws
-  try { R.draw(a,cam,{tod:a.world.tod??cfg.tod,quality:cfg.quality,flash:cfg.flash,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx?cfg.shakeAmt:0}); overlay(a,dt); }
+  try { R.draw(a,cam,{tod:a.world.tod??cfg.tod,quality:cfg.quality,flash:cfg.flash&&!cfg.calm,time:a.world.time+skyTime,shake:!replay&&cfg.shake&&!cfg.calm&&cfg.vfx?cfg.shakeAmt:0}); overlay(a,dt); }
   finally { R.world=world; R.fx=fx; }
   if(a.dead){
     const count=evacuated(a);
@@ -348,7 +353,7 @@ function overlay(a,dt){
   if(mode?.kind==='precision'){
     const rw=a.world.runways[0], x=rw.x0+AIM, y=rw.y;
     ctx.fillStyle='#ffd23f'; ctx.fillRect(X(x-15),Y(y)-2,Math.max(3,30*V.z),4);
-    ctx.font='600 12px system-ui,sans-serif'; ctx.textAlign='center'; ctx.fillText('AIM',X(x),Y(y)-8);
+    ctx.font='600 12px system-ui,sans-serif'; ctx.textAlign='center'; ctx.fillText(tr('AIM'),X(x),Y(y)-8);
   }
   if(showParts && !replay) damageTint(a,ctx,X,Y,V);
   if(cfg.pathLine && a.airborne && !a.dead && !replay){
@@ -380,10 +385,10 @@ function drawPlayback(dt){
   if(replay.playing) replay.position=Math.min(recorder.duration,replay.position+dt*replay.rate);
   if(replay.position>=recorder.duration) replay.playing=false;
   const a=recorder.at(replay.position,cfg.vfx);
-  $('playback').textContent=replay.playing?'PAUSE':'PLAY';
+  $('playback').textContent=tr(replay.playing?'PAUSE':'PLAY');
   $('seek').value=replay.position;
   $('stamp').textContent=replay.position.toFixed(2)+' / '+recorder.duration.toFixed(2)+' s';
-  $('recordInfo').textContent=a.stats.breaks+(a.stats.breaks===1?' BREAK':' BREAKS');
+  $('recordInfo').textContent=tr(a.stats.breaks+(a.stats.breaks===1?' BREAK':' BREAKS'));
   $('info').textContent=Math.round(Math.hypot(a.cvx,a.cvy)* KT)+' KT';
   drawView(a,dt);
   sound.mute(!cfg.sound||!replay.playing);
@@ -397,7 +402,7 @@ function drawPlayback(dt){
 // Damage stays between free flights. Lessons, challenges and jobs always get a fresh world,
 // and the damaged one comes back afterwards.
 const aftermath = new Aftermath();
-let keeping = false, damagedWorld = null;
+let keeping = false, damagedWorld = null, felt = 0;
 function clearWorld() { aftermath.clear(); damagedWorld = null; keeping = false; }
 // a job brings its own weather and time of day
 const env = () => mode?.env ?? cfg;
@@ -418,8 +423,8 @@ function reset(from = null) {
   showParts=false; $('dmg').setAttribute('aria-pressed','false');
   phase=''; flown=false; urgentHold=null; flash=null;
   sound.clear(); motion=new Motion();
-  crashAt = 0;
-  $('again').textContent='Fly again'; $('retry').hidden=true; $('backDeck').hidden=false;
+  crashAt = 0; report = null; onward = ''; haptics.stop();
+  $('again').textContent=tr('Fly again'); $('retry').hidden=true; $('backDeck').hidden=false;
   // a mode chooses its own start; a scripted spawn (custom) always wins
   const free = cfg.start === 'custom' || cfg.mode === 'free';
   if (from) restoreWorld(world, from); // same flight, same mode, same world: only the crash is undone
@@ -458,7 +463,7 @@ function reset(from = null) {
   if (!from) rewinder.sample(ac, mode, box);
   recorder=new Recorder(ac,cfg.quality===0);
   if(['hillside','slide','hangar'].includes(startKey)) selectCamera('cinema');
-  cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = 0; landedT = 0; slow = false;
+  cam.x = ac.cx; cam.y = ac.cy; acc = 0; cineT = 0; resultShown = false; lastBreaks = felt = 0; landedT = 0; slow = false;
   $('result').className=''; $('trail').hidden=true; $('bSlow').classList.remove('on');
   $('gear').disabled = !!S.gear.fixed;
   document.body.classList.toggle('fixedgear', !!S.gear.fixed);
@@ -494,23 +499,25 @@ function coach() {
 }
 // A mode's result uses the result card in the cockpit area, never the view.
 const starRow = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+let report = null, onward = ''; // redraws the open report (after a language change); what its main button does
 function modeResult(record) {
   if (ac.dead) return; // the crash report carries it; see showResult
+  report = () => modeResult(record);
   resultShown = true;
   document.body.classList.add('report');
   $('trail').hidden = true;
-  $('resTitle').textContent = mode.title;
+  $('resTitle').textContent = tr(mode.title);
   const b = best[mode.kind + ':' + cfg.plane];
-  $('resBody').innerHTML = `<span class="say">${mode.result.summary}</span>` + (b != null && mode.kind !== 'school' ? `<span><b>${b}</b> best${record ? ' · new record' : ''}</span>` : '');
+  $('resBody').innerHTML = `<span class="say">${tr(mode.result?.summary ?? '')}</span>` + (b != null && mode.kind !== 'school' ? `<span>${tr(b + ' best' + (record ? ' · new record' : ''))}</span>` : '');
   if (mode.kind === 'career') {
     const total = stars(career), all = JOBS.length * 3;
-    $('resTitle').textContent = `${mode.job.name}  ${starRow(mode.result.stars)}`;
-    $('resBody').innerHTML = `<span class="say">${mode.result.summary}</span><span class="say"><b>${total}</b> of ${all} stars${total === all ? ' · career complete' : ''}</span>`;
+    $('resTitle').textContent = `${tr(mode.job.name)}  ${starRow(mode.result.stars)}`;
+    $('resBody').innerHTML = `<span class="say">${tr(mode.result.summary)}</span><span class="say">${tr(`${total} of ${all} stars${total === all ? ' · career complete' : ''}`)}</span>`;
   }
-  if (mode.kind === 'first') $('resTitle').textContent = 'You landed it';
-  const next = mode.kind === 'first' ? 'Learn takeoff' : mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson'
+  if (mode.kind === 'first') $('resTitle').textContent = tr('You landed it');
+  const next = onward = mode.kind === 'first' ? 'Learn takeoff' : mode.kind === 'school' && mode.done && mode.lesson === 'takeoff' ? 'Next lesson'
     : mode.kind === 'career' && mode.done && JOBS.some(j => !career[j.id]) ? 'Next job' : '';
-  $('again').textContent = next || 'Fly again';
+  $('again').textContent = tr(next || 'Fly again');
   $('retry').hidden = !next; $('backDeck').hidden = !!next;
   $('result').className = 'show ' + (mode.done ? 'good' : 'bad');
 }
@@ -527,7 +534,7 @@ function layout(soft = false) {
   rail = lever.width && lever.top < 60 ? lever.width + 8 : 0; // side rails exist only in landscape
   const W = clearW();
 
-  cam.cyT = document.body.classList.contains('focus') ? R.viewHeight * .49 : freeView(deck.top);
+  cam.cyT = peek && !peekSide() ? menu.getBoundingClientRect().top * .5 : document.body.classList.contains('focus') ? R.viewHeight * .49 : freeView(deck.top);
   if (!soft) cam.cy = cam.cyT;
 
   const L = ac ? ac.spec.Ln + ac.spec.Lt : 30;
@@ -610,16 +617,16 @@ function syncButtons() {
   setPhase();
   $('gear').classList.toggle('on', c.gear && !ac.gears.some(g=>g.broken));
   $('gear').classList.toggle('bad', ac.gearJam || ac.gears.some(g=>g.broken));
-  $('gearSt').textContent = ac.gears.some(g=>g.broken) ? 'FAIL' : ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·';
+  $('gearSt').textContent = tr(ac.gears.some(g=>g.broken) ? 'FAIL' : ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·');
   $('flapSt').textContent = c.flaps;
   for (const [id, on] of [['eng',c.engine],['brk',c.brake]]) {
     $(id).classList.toggle('on', !!on);
     $(id).setAttribute('aria-pressed', !!on);
-    $(id).querySelector('b').textContent = on ? 'ON' : 'OFF';
+    $(id).querySelector('b').textContent = tr(on ? 'ON' : 'OFF');
   }
   if ((ac.dead && !ac.canPower) || ac.engines.every(e=>!e.alive)) {
     $('eng').classList.remove('on');
-    $('eng').querySelector('b').textContent=ac.engines.every(e=>!e.alive)?'FAIL':'CUT';
+    $('eng').querySelector('b').textContent=tr(ac.engines.every(e=>!e.alive)?'FAIL':'CUT');
     $('eng').setAttribute('aria-pressed','false');
   }
   $('pwr').textContent = (ac.spec.id==='finch'?'RPM ':'N1 ') + Math.round(100*ac.engines.reduce((s,e)=>s+e.n,0)/ac.engines.length);
@@ -642,6 +649,7 @@ function syncButtons() {
   else if (cmd && !(alert && mode && mode.kind !== 'school' && !(mode.kind === 'first' && ac.agl < 8))) { text = cmd; tone = 'cmd'; ask = ASKS.find(([re]) => re.test(cmd))?.[1] ?? ''; }
   else if (alert) [text, tone, ask = ''] = alert;
   else text = !ac.airborne && c.brake > .5 ? 'BRAKE ON' : place || 'IN FLIGHT';
+  text = tr(text); // everything above works in English
   for (const id of ['stick', 'thr', 'gear', 'brk']) $(id).classList.toggle('ask', id === ask);
   const w = $('warn');
   w.disabled=!ac.dead;
@@ -663,7 +671,7 @@ const act = {
   flapUp() { ac.ctl.flaps = Math.max(0, ac.ctl.flaps - 1); },
   flapDn() { ac.ctl.flaps = Math.min(3, ac.ctl.flaps + 1); },
 };
-for (const k in act) $(k).addEventListener('click', () => { sound.start(); act[k](); syncButtons(); });
+for (const k in act) $(k).addEventListener('click', () => { sound.start(); act[k](); haptics.detent(performance.now()); syncButtons(); });
 $('bReset').addEventListener('click', () => { sound.start(); reset(); });
 $('bZin').addEventListener('click', () => { userZoom = clamp(userZoom * 1.35, 0.12, 4); });
 $('bZout').addEventListener('click', () => { userZoom = clamp(userZoom / 1.35, 0.12, 4); });
@@ -680,9 +688,9 @@ function seekWreck(e) {
 $('trail').onpointerdown = e => { $('trail').setPointerCapture(e.pointerId); seekWreck(e); };
 $('trail').onpointermove = e => { if ($('trail').hasPointerCapture(e.pointerId)) seekWreck(e); };
 $('again').addEventListener('click', () => {
-  if ($('again').textContent === 'Learn takeoff') { cfg.mode = 'school'; cfg.lesson = 'takeoff'; save(); }
-  if ($('again').textContent === 'Next lesson') { cfg.lesson = 'landing'; save(); }
-  if ($('again').textContent === 'Next job') { cfg.job = JOBS[nextJob(career)].id; save(); }
+  if (onward === 'Learn takeoff') { cfg.mode = 'school'; cfg.lesson = 'takeoff'; save(); }
+  if (onward === 'Next lesson') { cfg.lesson = 'landing'; save(); }
+  if (onward === 'Next job') { cfg.job = JOBS[nextJob(career)].id; save(); }
   reset();
 });
 $('retry').addEventListener('click', () => reset());
@@ -735,17 +743,18 @@ window.addEventListener('blur', () => { keys.clear(); input.stick=0; input.keySt
 window.addEventListener('keyup', e => keys.delete(e.key.toLowerCase()));
 
 // ---------- menu
-function chips(id, items, get, set) {
+// Chips that set the same value (starts and crash tests) are one group.
+function chips(id, items, get, set, group = [id]) {
   const el = $(id); el.innerHTML = '';
   for (const [val, label, sub] of items) {
-    const b = document.createElement('button');
-    b.className = 'chip' + (get() === val ? ' sel' : ''); b.innerHTML = `<b>${label}</b>${sub ? `<i>${sub}</i>` : ''}`;
+    const b = document.createElement('button'); b.value = val;
+    b.className = 'chip' + (get() === val ? ' sel' : ''); b.innerHTML = `<b>${tr(label)}</b>${sub ? `<i>${tr(sub)}</i>` : ''}`;
     b.setAttribute('aria-pressed',get()===val);
     b.addEventListener('click', () => {
       set(val); save();
-      for(const chip of el.children){
-        chip.classList.toggle('sel',chip===b);
-        chip.setAttribute('aria-pressed',chip===b);
+      for(const chip of group.flatMap(g=>[...$(g).children])){
+        chip.classList.toggle('sel',chip.value===b.value);
+        chip.setAttribute('aria-pressed',chip.value===b.value);
       }
     });
     el.appendChild(b);
@@ -753,23 +762,26 @@ function chips(id, items, get, set) {
 }
 function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
-  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['hillside','Hillside','Grass slope · gear up'], ['slide','Dusk slide','Belly landing at ALFA'], ['hangar','Hangar','BRAVO · structural test'], ['high', 'High altitude', '12,500 ft over the hills'], ['sandbox', 'Custom', 'set altitude, speed, load']], () => cfg.start, v => { cfg.start = v; menuVis(); });
+  const starts = ['mStart', 'mCrash'], pickStart = v => { cfg.start = v; menuVis(); };
+  chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['high', 'High altitude', '12,500 ft over the hills'], ['sandbox', 'Custom', 'set altitude, speed, load']], () => cfg.start, pickStart, starts);
+  chips('mCrash', [['impact', 'Impact test', 'Steep descent onto ALFA'], ['water', 'Ditching', 'Shallow water entry'], ['plunge', 'Water impact', 'Steep water entry'], ['hillside', 'Hillside', 'Grass slope · gear up'], ['slide', 'Dusk slide', 'Belly landing at ALFA'], ['hangar', 'Hangar', 'BRAVO · structural test']], () => cfg.start, pickStart, starts);
+  if ([...$('mCrash').children].some(b => b.classList.contains('sel'))) $('mCrashBox').open = true;
   chips('mMode', MODES, () => cfg.mode, v => { cfg.mode = v; menuVis(); });
   buildJobs();
   const keep = $('mKeep');
   const showKeep = () => { keep.classList.toggle('on', cfg.keep); keep.setAttribute('aria-pressed', cfg.keep); };
   keep.onclick = () => { cfg.keep = !cfg.keep; if (!cfg.keep) clearWorld(); showKeep(); save(); };
   showKeep();
-  chips('mLesson', [['first', 'First flight', 'Land with help'], ['takeoff', 'Lesson 1', 'Takeoff'], ['landing', 'Lesson 2', 'Landing']], () => cfg.lesson, v => cfg.lesson = v);
+  chips('mLesson', [['first', 'First flight', 'Land with help'], ['takeoff', 'Lesson 1', 'Takeoff'], ['landing', 'Lesson 2', 'Landing']], () => cfg.lesson, v => { cfg.lesson = v; menuVis(); });
   chips('mAirport', [['ALFA', 'ALFA', '2,800 m'], ['BRAVO', 'BRAVO', '2,400 m · 18 km on']], () => cfg.sb.airport, v => cfg.sb.airport = v);
   const sliders = (box, list, obj) => {
     const el = $(box); el.replaceChildren();
     for (const [key, label, min, max, step, fmt] of list) {
       const l = document.createElement('label'); l.className = 'sl';
-      l.innerHTML = label + `<input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
+      l.innerHTML = `<span>${tr(label)}</span><input type="range" min="${min}" max="${max}" step="${step}"><output></output>`;
       const input = l.querySelector('input'), out = l.querySelector('output');
-      input.value = obj[key]; out.value = fmt(obj[key]);
-      input.oninput = () => { obj[key] = +input.value; out.value = fmt(obj[key]); save(); };
+      input.value = obj[key]; out.value = tr(fmt(obj[key]));
+      input.oninput = () => { obj[key] = +input.value; out.value = tr(fmt(obj[key])); save(); };
       el.append(l);
     }
   };
@@ -784,52 +796,63 @@ function buildMenu() {
   ], cfg.sb);
   // snap the gravity slider to the named bodies
   const gIn = $('mSb').lastElementChild.querySelector('input');
-  gIn.addEventListener('change', () => { for (const v of [1.62, 3.71, 9.81]) if (Math.abs(+gIn.value - v) < .35) { gIn.value = cfg.sb.g = v; gIn.nextElementSibling.value = gName(v); save(); } });
+  gIn.addEventListener('change', () => { for (const v of [1.62, 3.71, 9.81]) if (Math.abs(+gIn.value - v) < .35) { gIn.value = cfg.sb.g = v; gIn.nextElementSibling.value = tr(gName(v)); save(); } });
   sliders('mCam', [
     ['camLead', 'Look-ahead', 0, 2, .05, v => v ? Math.round(v * 100) + '%' : 'off'],
     ['camSmooth', 'Smoothing', 0, 1, .05, v => Math.round(v * 100) + '%'],
     ['shakeAmt', 'Shake', 0, 1, .05, v => v ? Math.round(v * 100) + '%' : 'off'],
   ], cfg);
-  for (const [k, label, sub] of [['autoZoom', 'Automatic zoom', 'wider at speed, near high ground, without engines'], ['pathLine', 'Projected flight path', 'where you will be in the next 10 s']]) {
-    const b = document.createElement('button');
-    b.className = 'tog' + (cfg[k] ? ' on' : ''); b.innerHTML = `<span><b>${label}</b><i>${sub}</i></span><em></em>`;
-    b.setAttribute('aria-pressed', cfg[k]);
-    b.onclick = () => { cfg[k] = !cfg[k]; b.classList.toggle('on', cfg[k]); b.setAttribute('aria-pressed', cfg[k]); save(); };
-    $('mCam').append(b);
-  }
   menuVis();
-  chips('mTime', [[0, 'Day'], [3,'Golden hour'],[1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => {cfg.tod=v;world.tod=env().tod});
+  chips('mTime', [[0, 'Day'], [3,'Golden hour'],[1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => {cfg.tod=v;if(!mode?.env)world.tod=v});
   chips('mWeather',[['clear','Clear'],['overcast','Overcast'],['rain','Rain'],['fog','Fog']],()=>cfg.weather,v=>{cfg.weather=v;applyCfg()});
   chips('mQuality',[[0,'Mobile'],[1,'High'],[2,'Ultra']],()=>cfg.quality,v=>{cfg.quality=v;applyCfg()});
   const mix=$('mMix');mix.replaceChildren();
   for(const key of ['engine','ambient','impacts','warnings']){
     const l=document.createElement('label');l.className='sl';
-    l.innerHTML=key[0].toUpperCase()+key.slice(1)+'<input type="range" min="0" max="100"><output></output>';
+    l.innerHTML=`<span>${tr(key[0].toUpperCase()+key.slice(1))}</span>`+'<input type="range" min="0" max="100"><output></output>';
     const input=l.querySelector('input'),out=l.querySelector('output');
     input.value=cfg[key];out.value=cfg[key]+'%';
     input.oninput=()=>{cfg[key]=+input.value;out.value=input.value+'%';sound.configure(cfg);save()};
     mix.append(l);
   }
-  const tg = [['fps','Frame rate','Live rendering speed'],['flash','Impact flashes'],['quiet','Reduced audio peaks'],['vfx','Visual effects','smoke, fire, sparks, debris'],['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map','instruments in portrait only'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
-  const el = $('mToggles'); el.innerHTML = '';
-  for (const [k, label, sub] of tg) {
-    const b = document.createElement('button');
-    b.className = 'tog' + (cfg[k] ? ' on' : ''); b.innerHTML = `<span><b>${label}</b>${sub ? `<i>${sub}</i>` : ''}</span><em></em>`;
-    b.setAttribute('aria-pressed',cfg[k]);
-    b.addEventListener('click', () => { cfg[k] = !cfg[k]; b.setAttribute('aria-pressed',cfg[k]); if(k==='people'){clearTimeout(noticeTimer);$('notice').hidden=true;cfg.seenMotion=false;} b.classList.toggle('on', cfg[k]); save(); applyCfg(); });
-    el.appendChild(b);
-  }
+  chips('mLang', LANGS, () => cfg.lang, v => {
+    cfg.lang = v; setLang(v); buildMenu(); syncButtons();
+    if ($('result').classList.contains('show')) report?.();
+  });
+  toggles('mMain', [['assist', 'Flight assist', 'steadies the nose and prevents stalls'], ['sound', 'Sound'],
+    ['vibrate', 'Vibration', canVibrate() ? 'touchdown, stall and impact' : 'not available in this browser', !canVibrate()],
+    ['calm', 'Reduce motion', 'no shake, flashes or automatic zoom'], ['people', 'Show people', 'passengers and rescue crew'], ['blood', 'Injuries and blood', 'wounds and blood on people']]);
+  toggles('mSoundT', [['quiet', 'Softer loud sounds']]);
+  toggles('mCamT', [['autoZoom', 'Automatic zoom', 'wider at speed and near high ground', cfg.calm], ['shake', 'Camera shake', '', cfg.calm], ['flash', 'Impact flashes', '', cfg.calm], ['cine', 'Slow motion on impact'], ['pathLine', 'Projected flight path', 'where you will be in the next 10 s']]);
+  toggles('mMore', [['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['vfx', 'Visual effects', 'smoke, fire, sparks, debris'], ['digital', 'Digital instruments and map', 'instruments in portrait only'], ['fps', 'Frame rate']]);
   const w = $('mWind'), g = $('mGust');
   w.value = cfg.wind; g.value = cfg.gust;
-  const lab = () => { $('mWindV').textContent = (cfg.wind === 0 ? 'calm' : `${Math.abs(Math.round(cfg.wind * KT))} kt ${cfg.wind > 0 ? 'tailwind →' : '← headwind'}`); $('mGustV').textContent = ['none', 'light', 'moderate', 'severe'][Math.min(3, Math.round(cfg.gust * 3))]; };
+  const lab = () => { $('mWindV').textContent = tr(cfg.wind === 0 ? 'calm' : `${Math.abs(Math.round(cfg.wind * KT))} kt ${cfg.wind > 0 ? 'tailwind →' : '← headwind'}`); $('mGustV').textContent = tr(['none', 'light', 'moderate', 'severe'][Math.min(3, Math.round(cfg.gust * 3))]); };
   w.oninput = () => { cfg.wind = +w.value; lab(); save(); applyCfg(); };
   g.oninput = () => { cfg.gust = +g.value; lab(); save(); applyCfg(); };
   lab();
   const f = $('mFail'); f.innerHTML = '';
   for (const [k, label] of [['engfire', 'Engine fire'], ['engout', 'Engine out'], ['wing', 'Wing failure'], ['tail', 'Tail break-up'], ['gear', 'Gear jam'], ['bomb', 'Cargo blast'], ['breach', 'Hull breach'], ['fuel', 'Empty tanks']]) {
-    const b = document.createElement('button'); b.className = 'chip fail'; b.innerHTML = `<b>${label}</b>`;
+    const b = document.createElement('button'); b.className = 'chip fail'; b.innerHTML = `<b>${tr(label)}</b>`;
     b.addEventListener('click', () => { openMenu(false); box.mark(ac, 'fail', label); ac.fail(k); syncButtons(); });
     f.appendChild(b);
+  }
+}
+// Switches: [setting, label, note, has no effect right now]
+function toggles(id, list) {
+  const el = $(id); el.replaceChildren();
+  for (const [k, label, sub, off] of list) {
+    const b = document.createElement('button'), show = () => { b.classList.toggle('on', cfg[k] && !off); b.setAttribute('aria-pressed', !!cfg[k] && !off); };
+    b.className = 'tog'; b.disabled = !!off; b.dataset.k = k;
+    b.innerHTML = `<span><b>${tr(label)}</b>${sub ? `<i>${tr(sub)}</i>` : ''}</span><em></em>`;
+    b.onclick = () => {
+      cfg[k] = !cfg[k]; show();
+      if (k === 'people') { clearTimeout(noticeTimer); $('notice').hidden = true; cfg.seenMotion = false; }
+      save(); applyCfg();
+      if (k === 'vibrate') haptics.touchdown(400, performance.now()); // feel what was just switched on
+      if (k === 'calm') { const f = document.activeElement?.dataset?.k; buildMenu(); document.querySelector(`#mMain [data-k=${f}]`)?.focus(); }
+    };
+    show(); el.append(b);
   }
 }
 // ---------- career: the job list
@@ -839,18 +862,18 @@ function buildJobs() {
     const b = document.createElement('button'), open = unlocked(career, i), n = career[j.id] || 0;
     b.className = 'chip' + (cfg.job === j.id ? ' sel' : ''); b.disabled = !open;
     b.setAttribute('aria-pressed', cfg.job === j.id);
-    b.innerHTML = `<b>${i + 1}. ${j.name}</b><i>${SPECS[j.plane].name}</i><em aria-label="${open ? n + ' of 3 stars' : 'locked'}">${open ? starRow(n) : 'Finish a job first'}</em>`;
+    b.innerHTML = `<b>${i + 1}. ${tr(j.name)}</b><i>${SPECS[j.plane].name}</i><em aria-label="${tr(open ? n + ' of 3 stars' : 'locked')}">${open ? starRow(n) : tr('Finish a job first')}</em>`;
     b.onclick = () => { cfg.job = j.id; save(); buildJobs(); };
     el.append(b);
   });
   const j = JOBS.find(j => j.id === cfg.job), w = j.env, kt = Math.abs(Math.round(w.wind * KT));
   const sky = { clear: 'clear', overcast: 'overcast', rain: 'rain', fog: 'fog' }[w.weather], time = ['day', 'dusk', 'night', 'golden hour'][w.tod];
-  $('mBrief').innerHTML = `${j.brief}<br><b>${SPECS[j.plane].name}</b> · ${time}, ${sky} · ${kt ? kt + ' kt ' + (w.wind < 0 ? 'headwind' : 'tailwind') : 'no wind'}`;
-  $('mStars').textContent = `${stars(career)} of ${JOBS.length * 3} stars`;
+  $('mBrief').innerHTML = `${tr(j.brief)}<br><b>${SPECS[j.plane].name}</b> · ${tr(time)}, ${tr(sky)} · ${tr(kt ? kt + ' kt ' + (w.wind < 0 ? 'headwind' : 'tailwind') : 'no wind')}`;
+  $('mStars').textContent = tr(`${stars(career)} of ${JOBS.length * 3} stars`);
 }
 function menuVis() {
   const job = cfg.mode === 'career';
-  $('mCareerBox').hidden = !job; $('mPlaneBox').hidden = job; $('mEnvNote').hidden = !job;
+  $('mCareerBox').hidden = !job; $('mPlaneBox').hidden = job; $('mEnvNote').hidden = !job && !(cfg.mode === 'school' && cfg.lesson === 'first');
   $('mLessonBox').hidden = cfg.mode !== 'school';
   $('mStartBox').hidden = cfg.mode !== 'free';
   $('mSandbox').hidden = cfg.start !== 'sandbox';
@@ -873,7 +896,7 @@ function drawBox() {
 }
 function openBox() {
   const g = box.grade();
-  $('bbGrade').textContent = g ? `Touchdown ${g.letter} (${g.score}) · ${g.fpm} fpm · ${g.g.toFixed(2)} g · ${g.bounces ? g.bounces + (g.bounces > 1 ? ' bounces' : ' bounce') + ', ' + g.height.toFixed(1) + ' m' : 'no bounce'}` : box.events.length ? box.events.map(e => e.label + ' ' + e.t.toFixed(1) + ' s').join(' · ') : 'No touchdown recorded';
+  $('bbGrade').textContent = tr(g ? `Touchdown ${g.letter} (${g.score}) · ${g.fpm} fpm · ${g.g.toFixed(2)} g · ${g.bounces ? g.bounces + (g.bounces > 1 ? ' bounces' : ' bounce') + ', ' + g.height.toFixed(1) + ' m' : 'no bounce'}` : box.events.length ? box.events.map(e => e.label + ' ' + e.t.toFixed(1) + ' s').join(' · ') : 'No touchdown recorded');
   if (!menu.open) { keys.clear(); input.stick = input.keyStick = 0; }
   paused = true; sound.mute(true);
   bbox.showModal(); bbCursor = null; drawBox();
@@ -898,6 +921,8 @@ function applyCfg() {
   fx.trim();sound.configure(cfg);
   world.wind.speed = env().wind; world.wind.gust = env().gust;
   if (ac) { ac.assist = cfg.assist; ac.unlimitedFuel = cfg.fuel; }
+  haptics.on = cfg.vibrate && canVibrate();
+  document.body.classList.toggle('calm',cfg.calm);
   document.body.classList.toggle('digital',cfg.digital);
   map.hidden = !cfg.digital;
   if (ac && cfg.digital && !map._w) layout();
@@ -910,9 +935,17 @@ function pageSelect(id){
   for(const el of document.querySelectorAll('#menu .page')) el.hidden=el.id!==id;
   for(const el of $('tabs').children) el.setAttribute('aria-pressed',el.dataset.page===id);
   $('menu').querySelector('.in').scrollTop=0;
+  setPeek(id==='world');
+}
+// The World page shows its changes on the real scene: the menu shrinks, the aircraft moves
+// into what is left, and rain and clouds keep moving while the flight itself stays paused.
+let peek=false, skyTime=0;
+const peekSide=()=>innerWidth>innerHeight;
+function setPeek(on){
+  peek=on; menu.classList.toggle('peek',on);
+  layout(true);
 }
 for(const tab of $('tabs').children) tab.onclick=()=>pageSelect(tab.dataset.page);
-const menu=$('menu');
 function openMenu(show) {
   if (show===menu.open) return;
   if (show) {
@@ -922,14 +955,15 @@ function openMenu(show) {
     touches.clear();
     input.stick=input.keyStick=0;
     buildMenu();
-    pageSelect('flight');
     menu.showModal();
+    pageSelect('fly');
   } else {
+    setPeek(false);
     menu.close();
     syncButtons();
     if(ac.dead || xray || camera.value==='cabin') warnPassengers();
   }
-  paused=show;
+  paused=show; haptics.stop();
   sound.mute(paused || !cfg.sound);
 }
 menu.addEventListener('cancel',e=>{e.preventDefault();openMenu(false)});
@@ -949,24 +983,33 @@ $('backDeck').onclick=()=>{
   resultShown=false;
 };
 function showResult() {
-  resultShown = true;
+  resultShown = true; report = showResult; onward = '';
   const st = ac.stats, lost = Math.round((1 - ac.mainMass / ac.totalMass) * 100);
   document.body.classList.add('report');
   $('trail').hidden = ac.ditched;
-  $('resTitle').textContent = ac.ditched ? (ac.waterEntry?.hard ? 'Water impact' : 'Water landing') : ac.exploded ? 'Destroyed' : 'What happened';
+  $('resTitle').textContent = tr(ac.ditched ? (ac.waterEntry?.hard ? 'Water impact' : 'Water landing') : ac.exploded ? 'Destroyed' : 'What happened');
   // the reason first, then the few numbers that matter; the black box has the rest
   const facts = ac.ditched && ac.waterEntry
-    ? [`${Math.round(ac.waterEntry.speed * KT)} kt at entry`, `<span id="distance">${Math.round(ac.waterEntry.travel || 0)}</span> m on the water`, `${st.breaks} parts broken`]
-    : [`${Math.round(st.impactIas * KT)} kt at impact`, `${Math.min(999, Math.round(st.maxG))} g`, `${st.breaks} parts broken`, `${lost}% torn off`];
+    ? [tr(`${Math.round(ac.waterEntry.speed * KT)} kt at entry`), `<span id="distance">${Math.round(ac.waterEntry.travel || 0)}</span> ${tr('m on the water')}`, tr(`${st.breaks} parts broken`)]
+    : [tr(`${Math.round(st.impactIas * KT)} kt at impact`), `${Math.min(999, Math.round(st.maxG))} g`, tr(`${st.breaks} parts broken`), tr(`${lost}% torn off`)];
   const worst = health(ac).filter(p => p.hp < 60).sort((a, b) => a.hp - b.hp).slice(0, 3);
-  const third = mode?.result?.summary && mode.kind !== 'career' ? mode.result.summary
-    : worst.length && lost < 40 ? 'Worst: ' + worst.map(p => `${p.name.toLowerCase()} ${p.hp}%`).join(', ') : '';
-  $('resBody').innerHTML = `<span class="why">${verdict(ac, box)}</span><span class="facts">${facts.join(' · ')}</span>` + (third ? `<span class="facts">${third}</span>` : '');
+  const third = mode?.result?.summary && mode.kind !== 'career' ? tr(mode.result.summary)
+    : worst.length && lost < 40 ? tr('Worst:') + ' ' + worst.map(p => `${tr(p.name.toLowerCase())} ${p.hp}%`).join(', ') : '';
+  $('resBody').innerHTML = `<span class="why">${tr(verdict(ac, box))}</span><span class="facts">${facts.join(' · ')}</span>` + (third ? `<span class="facts">${third}</span>` : '');
   const s = rewinder.pick(ac.t - ac.deadT), back = s && Math.round(ac.t - ac.deadT - s.t);
   $('rewind').hidden = !s || s.t < 1;
-  $('rewind').innerHTML = `Try again<i>${back >= 1 ? back + ' s before' : 'from the start'}</i>`;
-  $('again').textContent = 'Restart';
+  $('rewind').innerHTML = `${tr('Try again')}<i>${tr(back >= 1 ? back + ' s before' : 'from the start')}</i>`;
+  $('again').textContent = tr('Restart');
   $('result').className = 'show bad crash';
+}
+function landedResult() {
+  const g = box.grade(), n = g ? g.bounces : 0;
+  resultShown = true; report = landedResult; onward = '';
+  document.body.classList.add('report');
+  $('resTitle').textContent = tr('Landed' + (g ? ' · grade ' + g.letter : ''));
+  $('resBody').innerHTML = [[Math.round(ac.stats.touchdown * FPM), 'fpm touchdown'], [(g?.g ?? ac.stats.maxG).toFixed(1), 'G at touchdown'], [n, n === 1 ? 'bounce' : 'bounces'], [ac.stats.breaks, 'members failed']]
+    .map(([v, label]) => `<span><b>${v}</b> ${tr(label)}</span>`).join('');
+  $('result').className = 'show good';
 }
 // Drawing, not physics, is what runs slow on phones: when frames take too long for a
 // couple of seconds render fewer pixels; give them back once there is headroom.
@@ -990,6 +1033,8 @@ function frame(now) {
     R.nextFPS=now+250;
   }
   fx.density=R.quality??1;
+  if(peek && !cfg.calm) skyTime+=dt;
+  cam.ox=(cam.ox||0)+((peek && peekSide() ? (rail-menu.offsetWidth)/2 : 0)-(cam.ox||0))*(cfg.calm?1:-Math.expm1(-dt*8));
   if(replay){drawPlayback(dt);return}
   // input
   const ks = (keys.has('arrowdown') || keys.has('s') ? 1 : 0) - (keys.has('arrowup') || keys.has('w') ? 1 : 0);
@@ -1017,7 +1062,7 @@ function frame(now) {
     const wasDead=ac.dead;
     ac.update(tick);
     if (keeping) runOver(ac);
-    if(ac.dead && !wasDead) warnPassengers();
+    if(ac.dead && !wasDead) {warnPassengers();haptics.impact(ac.V*KT,now);}
     fx.update(tick, ac.wind);
     stepRigs(ac,tick);
     updateRescue(ac);
@@ -1029,13 +1074,16 @@ function frame(now) {
   }
   if (ticks) {
     for (const m of ac.msgs) toast(m.text, m.kind); ac.msgs.length = 0;
+    const snapped = ac.stats.breaks - felt; felt = ac.stats.breaks;
+    if (snapped > 0) haptics.knock(snapped, now);
+    if (ac.stall && ac.airborne && !ac.dead) haptics.stall(now);
     if (ac.stats.breaks - lastBreaks >= 3 && cineT <= 0 && ac.V > 12 && cfg.cine) cineT = 2.6;
     lastBreaks += (ac.stats.breaks - lastBreaks) * Math.min(1, sdt * 2);
     if (ac.dead && $('result').classList.contains('good')) {
       resultShown = false; $('result').classList.remove('show');
     }
 
-    if (ac.touched) { ac.touched = false; const f = Math.round(ac.stats.touchdown * FPM); if (!ac.dead && ac.stats.breaks < 3 && f > -1500) toast(`Touchdown ${f} fpm · ${f > -200 ? 'smooth' : f > -500 ? 'firm' : 'hard'}`, f > -500 ? 'good' : 'warn'); }
+    if (ac.touched) { ac.touched = false; const f = Math.round(ac.stats.touchdown * FPM); if (!ac.dead) haptics.touchdown(f, now); if (!ac.dead && ac.stats.breaks < 3 && f > -1500) toast(`Touchdown ${f} fpm · ${f > -200 ? 'smooth' : f > -500 ? 'firm' : 'hard'}`, f > -500 ? 'good' : 'warn'); }
     if (ac.airborne || Math.abs(ac.cvx)>1.5) {
       landedT=0;
       if ($('result').classList.contains('good')) {
@@ -1044,7 +1092,7 @@ function frame(now) {
     }
     if (!ac.dead && !ac.airborne && ac.stats.touchdown && Math.hypot(ac.cvx,ac.cvy) < 1.5 && !resultShown) {
       landedT += sdt;
-      if (landedT > 1.2 && !mode) { resultShown = true; document.body.classList.add('report'); const g = box.grade(); $('resTitle').textContent = 'Landed' + (g ? ' · grade ' + g.letter : ''); $('resBody').innerHTML = `<span><b>${Math.round(ac.stats.touchdown * FPM)}</b> fpm touchdown</span><span><b>${(g?.g ?? ac.stats.maxG).toFixed(1)}</b> G at touchdown</span><span><b>${g ? g.bounces : 0}</b> bounce${g?.bounces === 1 ? '' : 's'}</span><span><b>${ac.stats.breaks}</b> members failed</span>`; $('result').className = 'show good'; }
+      if (landedT > 1.2 && !mode) landedResult();
     }
   }
   if (cam.cyT) cam.cy += (cam.cyT - cam.cy) * Math.min(1, dt * 4);
@@ -1073,11 +1121,11 @@ function frame(now) {
     let best = null;
     for (const r of world.runways) { const d = ac.cx < r.x0 ? r.x0 - ac.cx : ac.cx > r.x1 ? ac.cx - r.x1 : 0; if (!best || d < best.d) best = { d, r, dir: ac.cx < r.x0 ? '→' : ac.cx > r.x1 ? '←' : '' }; }
     place = best.d ? best.r.name + ' ' + (best.d / 1000).toFixed(1) + ' KM ' + best.dir : (ac.airborne ? 'OVER ' : 'RUNWAY ') + best.r.name;
-    $('wind').textContent = 'WIND ' + (ac.wind.x < 0 ? '← ' : '→ ') + Math.abs(Math.round(ac.wind.x * KT)) + ' KT';
-    $('info').textContent = ac.dead && ac.strike && !ac.ditched ? Math.round(Math.abs(cam.x-ac.strike.x)) + ' M FROM IMPACT' : place + ' · FUEL ' + Math.round(100 * ac.fuel / ac.spec.mass.fuelMax) + '%';
+    $('wind').textContent = tr('WIND ' + (ac.wind.x < 0 ? '← ' : '→ ') + Math.abs(Math.round(ac.wind.x * KT)) + ' KT');
+    $('info').textContent = tr(ac.dead && ac.strike && !ac.ditched ? Math.round(Math.abs(cam.x-ac.strike.x)) + ' M FROM IMPACT' : place + ' · FUEL ' + Math.round(100 * ac.fuel / ac.spec.mass.fuelMax) + '%');
     if (ac.waterEntry) {
       if (resultShown && $("distance")) $("distance").textContent=Math.round(ac.waterEntry.travel || 0);
-      $('info').textContent = Math.round(Math.abs(ac.cvx)* KT)+' KT  ·  '+Math.round(ac.waterEntry.travel || 0)+' M ON WATER';
+      $('info').textContent = tr(Math.round(Math.abs(ac.cvx)* KT)+' KT · '+Math.round(ac.waterEntry.travel || 0)+' M ON WATER');
     }
     $('bSlow').classList.toggle('auto', cineT > 0 && !slow);
     // once everything has come to rest, say what happened, unless the player is busy looking
@@ -1091,9 +1139,9 @@ function frame(now) {
 applyCfg(); reset();
 if (saved.recovered) toast('Settings restored from backup', 'warn', 4500);
 requestAnimationFrame(t => { last = t; frame(t); });
-window.__game = { warning, aftermath, career, get alarm() { return alarm; }, get recorder() { return recorder; }, get replay() { return replay; }, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
+window.__game = { warning, haptics, missing, tr, aftermath, career, get alarm() { return alarm; }, get recorder() { return recorder; }, get replay() { return replay; }, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
 // Keep a copy of the game on the device, so it opens without a connection (see sw.js).
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol))
   addEventListener('load', () => setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 1500));
 // Background tab: no frames are drawn, so silence the engines and fire until it is back.
-document.addEventListener('visibilitychange', () => {last=performance.now();sound.hide(document.hidden)});
+document.addEventListener('visibilitychange', () => {last=performance.now();haptics.stop();sound.hide(document.hidden)});

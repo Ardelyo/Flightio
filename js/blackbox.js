@@ -1,5 +1,6 @@
 // Flight data recorder: a light 10 Hz log of what the aircraft did, the events
 // that mattered, a touchdown grade and per-component structural health.
+import { tr } from './i18n.js';
 import { clamp, KT, FT, FPM } from './util.js';
 
 const RATE = 0.1, MAX = 6000; // 10 minutes at 10 Hz, oldest dropped first
@@ -102,7 +103,7 @@ export function drawCharts(ctx, w, h, box, cursor = null) {
   const rows = box.rows;
   ctx.font = '600 11px system-ui, sans-serif';
   if (rows.length < 2) {
-    ctx.fillStyle = '#c9d1d9'; ctx.fillText('No flight data yet', 12, 20);
+    ctx.fillStyle = '#c9d1d9'; ctx.fillText(tr('No flight data yet'), 12, 20);
     return null;
   }
   const t0 = rows[0].t, t1 = rows[rows.length - 1].t, L = 8, Rt = w - 8;
@@ -133,7 +134,7 @@ export function drawCharts(ctx, w, h, box, cursor = null) {
     ctx.fillStyle = '#c9d1d9';
     const value = hit ? hit[R.key] : rows[rows.length - 1][R.key];
     const fmt = v => R.key === 'g' ? v.toFixed(2) : Math.round(v);
-    ctx.fillText(`${R.label}  ${fmt(value)} ${R.unit}` + (R.also ? `  ·  engine ${Math.round(hit ? hit[R.also] : rows[rows.length - 1][R.also])}%` : ''), L + 4, top + 11);
+    ctx.fillText(`${tr(R.label)}  ${fmt(value)} ${tr(R.unit)}` + (R.also ? `  ·  ${tr('engine')} ${Math.round(hit ? hit[R.also] : rows[rows.length - 1][R.also])}%` : ''), L + 4, top + 11);
     ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(201,209,217,.55)';
     ctx.fillText(`${fmt(lo)} – ${fmt(hi)}`, Rt - 4, top + 11); ctx.textAlign = 'left';
   });
@@ -144,7 +145,7 @@ export function drawCharts(ctx, w, h, box, cursor = null) {
     ctx.strokeStyle = COLORS[e.type] || '#fff'; ctx.globalAlpha = .7; ctx.setLineDash([3, 3]);
     ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x, h - 16); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     ctx.fillStyle = COLORS[e.type] || '#fff';
-    ctx.save(); ctx.translate(x + 3, h - 18); ctx.rotate(-Math.PI / 2); ctx.fillText(e.label, 0, 0); ctx.restore();
+    ctx.save(); ctx.translate(x + 3, h - 18); ctx.rotate(-Math.PI / 2); ctx.fillText(tr(e.label), 0, 0); ctx.restore();
   }
   // time axis
   ctx.fillStyle = 'rgba(201,209,217,.7)';

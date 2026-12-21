@@ -50,7 +50,6 @@ body.report{--deck:236px}
 /* the control the message is asking for */
 .ask{animation:ask 1.1s ease-in-out infinite alternate}
 @keyframes ask{from{box-shadow:0 0 0 1px var(--ask)}to{box-shadow:0 0 0 3px var(--ask),0 0 16px #8fd3ff99}}
-@media(prefers-reduced-motion:reduce){.ask{animation:none;box-shadow:0 0 0 3px var(--ask)!important}}
 
 /* levers */
 .ctl{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
