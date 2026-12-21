@@ -52,7 +52,7 @@ the menu, or appears only in the phase that needs it.
 
 ### Low
 
-14. 182 different colours and 14 corner-radius values, with no shared set.
+14. 182 different colours and 15 corner-radius values, with no shared set.
 15. The menu is called three things: the ☰ icon, Menu and Hangar.
 16. No vibration, and the system "reduce motion" setting is ignored.
 17. English only.
