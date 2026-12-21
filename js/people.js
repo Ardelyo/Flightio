@@ -61,6 +61,7 @@ function crew(role) {
   if (role === 'ff1' || role === 'ff2') return { ...base, skin: role === 'ff1' ? '#c98b62' : '#f0c6a2', top: 'turnout', topC: '#2f3236', top2: '#e8d24a', botC: '#2f3236', hair: 'helmet', capC: role === 'ff1' ? '#e2b21c' : '#c8231c', beard: role === 'ff2', h: 1.04 };
   if (role === 'medic') return { ...base, fem: true, skin: '#8a5536', hair: 'bun', hairC: '#1d1716', top: 'hiviz', topC: '#2f8a4e', top2: '#d7f04a', botC: '#24423a', h: .97, build: .95 };
   if (role === 'winch') return { ...base, skin: '#e6b38c', top: 'flight', topC: '#e8692a', top2: '#f2f2ea', botC: '#e8692a', hair: 'visor', capC: '#f4f4f0', shoe: '#1b1d22' };
+  if (role === 'hpilot' || role === 'hfo' || role === 'chief') return { ...base, skin: role === 'hfo' ? '#7a4a30' : role === 'chief' ? '#f0c6a2' : '#d9a37c', top: 'flight', topC: role === 'chief' ? '#e8692a' : '#2b3a4a', top2: '#c9d2d6', botC: role === 'chief' ? '#e8692a' : '#2b3a4a', hair: 'visor', capC: role === 'chief' ? '#f4f4f0' : '#d8dde0', shoe: '#1b1d22', h: role === 'hfo' ? .98 : 1.02 };
   if (role === 'pilot' || role === 'fo') return { ...base, skin: role === 'pilot' ? '#e6b38c' : '#643c27', top: 'pilot', topC: '#f4f6f8', top2: '#1d2a44', botC: '#1d2a44', hair: role === 'pilot' ? 'side' : 'buzz', hairC: role === 'pilot' ? '#b7b2aa' : '#1d1716', glasses: role === 'pilot', beard: false };
   return base;
 }
@@ -355,6 +356,28 @@ export function drawBody(c, L, P, o = {}) {
     c.moveTo(P.top[0] - .09, P.top[1] - .01); c.quadraticCurveTo(P.c[0] + .14, P.c[1] - .02, P.w[1][0] + .02, P.w[1][1]);
     c.lineTo(P.p[0] + .1, P.p[1] + .14); c.lineTo(P.p[0] - .16, P.p[1] + .16); c.quadraticCurveTo(P.c[0] - .2, P.c[1] + .1, P.top[0] - .09, P.top[1] - .01);
     c.fill();
+  }
+  if (o.wounds && o.wounds.length) drawWounds(c, P, o.wounds, detail);
+}
+
+// Wounds as blood soaking into skin and clothing: [point index, severity 0..1, seed].
+// Point order as rigPoints. Head wounds bleed down the face.
+export function drawWounds(c, P, list, detail = true) {
+  const pts = [P.p, P.c, P.hd, P.k[0], P.k[1], P.a[0], P.a[1], P.t[0], P.t[1], P.e[0], P.e[1], P.w[0], P.w[1]];
+  for (const [i, s, seed] of list) {
+    const q = pts[i]; if (!q) continue;
+    const r = (i === 0 || i === 1 ? .06 : .035) + .05 * s;
+    for (let k = 0, m = detail ? 5 : 1; k < m; k++) {
+      const a = hash(seed * 7 + k) * TAU, d = hash(seed * 3 + k * 5) * r * .7, rr = r * (.35 + .5 * hash(seed + k * 11));
+      c.fillStyle = k ? 'rgba(122,10,14,.55)' : 'rgba(150,14,18,.75)';
+      c.beginPath(); c.ellipse(q[0] + Math.cos(a) * d, q[1] + Math.sin(a) * d, rr, rr * .75, a, 0, TAU); c.fill();
+    }
+    c.fillStyle = 'rgba(70,4,8,.7)'; c.beginPath(); c.ellipse(q[0], q[1], r * .28, r * .2, 0, 0, TAU); c.fill();
+    if (i === 2 && s > .15) {
+      // a trickle down from the hairline, following gravity in the figure's frame
+      c.strokeStyle = 'rgba(140,10,16,.8)'; c.lineWidth = .014 + .01 * s; c.beginPath();
+      c.moveTo(q[0] + .03, q[1] - .03); c.quadraticCurveTo(q[0] + .06, q[1] + .04, q[0] + .045, q[1] + .04 + .08 * s); c.stroke();
+    }
   }
 }
 

@@ -44,4 +44,22 @@ assert.ok(a.dolls.some(d=>d.state==='walk'||d.state==='idle'));
 const view=rec.at(rec.duration,true);
 assert.equal(view.dolls.length,a.dolls.length);
 assert.deepEqual(view.dolls[0].pts.map(p=>p.map(v=>Math.fround(v))),a.dolls[0].pts.map(p=>p.map(v=>Math.fround(v))));
-console.log('Character model, gait contact, ragdoll ejection, recovery and replay passed');
+assert.ok(a.dolls.some(d=>d.wounds.length>0));
+assert.deepEqual(view.dolls[0].wounds,a.dolls[0].wounds);
+assert.ok(a.dolls.filter(d=>d.state==='walk'||d.state==='idle').every(d=>!d.dead));
+
+// A steep impact kills: casualties stay down and a pool forms where they lie.
+{
+  const world=new World(),sim=new Sim(world),fx=new FX(world);fx.sim=sim;
+  const a=new Aircraft(sim,world,fx,'meridian',{x:600,alt:300,speed:150,gamma:-.8,throttle:.5});
+  decorate(a);seatCabin(a);
+  for(let i=1;i<=3500;i++){
+    for(let j=0;j<6;j++){a.applyForces(1/600);sim.step(1/600)}
+    world.time+=.01;a.update(.01);fx.update(.01,a.wind);stepRigs(a,.01);updateRescue(a);
+  }
+  const dead=a.dolls.filter(d=>d.dead);
+  assert.ok(dead.length>0);
+  assert.ok(dead.every(d=>d.state==='rest'&&d.mood===2));
+  assert.ok(dead.some(d=>d.pool>.3));
+}
+console.log('Character model, gait contact, ragdoll ejection, recovery, injuries, casualties and replay passed');

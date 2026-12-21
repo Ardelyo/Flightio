@@ -174,6 +174,16 @@ function drawCell(ctx, V, c, people) {
     base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = c.innerCol; ctx.fill();
     tf(ctx, V, c); prims(ctx, c.inner);
     if (people && c.pilot) prims(ctx, c.pilot);
+    if (c.sub === 'cabin' && c.skin > 0) {
+      // oxygen masks dropped from the ceiling panel, swinging on their tubes
+      tf(ctx, V, c);
+      for (const [u, ph] of [[.22, c.lx], [.7, c.lx * 1.7 + 1]]) {
+        const sw = .05 * Math.sin(clock * 2.6 + ph), x1 = u + sw, y1 = .5;
+        ctx.strokeStyle = '#e8e2c6'; ctx.lineWidth = .012; ctx.beginPath(); ctx.moveTo(u, .69); ctx.quadraticCurveTo(u + sw * .3, .6, x1, y1); ctx.stroke();
+        ctx.fillStyle = '#f2c51c'; ctx.beginPath(); ctx.ellipse(x1, y1 - .015, .035, .03, 0, 0, 6.283); ctx.fill();
+        ctx.fillStyle = '#d9d2b8'; ctx.fillRect(x1 - .03, y1 - .07, .06, .03);
+      }
+    }
   }
   if (c.glass && !c.skin) { tf(ctx,V,c); prims(ctx,c.prims); ctx.restore(); return; }
   if (c.skin >= 2) {
@@ -325,7 +335,9 @@ function flapPoly(ctx, V, a, d, la, ld, ext, drop, col) {
   ctx.fillStyle = col; ctx.fill();
 }
 
+let clock = 0;
 export function drawAircraft(ctx, V, ac) {
+  clock = ac.t;
   const lay = ac.layers, S = ac.spec;
   // bare structure shows wherever the skin and cell are gone
   base(ctx, V);

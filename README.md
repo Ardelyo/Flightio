@@ -63,6 +63,12 @@ Select **Rescue** after impact. The helicopter approaches and the winchman rides
 
 When a cabin bay breaks open, its occupant becomes a ragdoll: 13 verlet points with bone lengths, soft joint limits, air drag, ground friction and buoyancy in water. After coming to rest they lie still for a few seconds, then kneel, stand and walk clear of the wreck. After a very violent ejection they stay down for the search. Nothing graphic is drawn. Replay records the ragdoll poses.
 
+The helicopter has two pilots in the cockpit and a hoist operator at the sliding door. It pitches nose down to fly in, flares to a hover, and its rotor wash flattens grass and throws dust or spray. After the pickup the door closes with the rescued person aboard, and it turns and leaves nose first.
+
+**Injuries and casualties.** Hard contacts leave wounds on the body part that hit, with blood spray and stains on the ground. A person who hits hard enough dies: they stay where they fell, a pool spreads under them, and later they are covered with a blanket. Survivors keep their wounds and limp. Seriously hurt evacuees are drawn with wounds too. Turn this off with **Injuries and blood** in Options.
+
+**Wreck detail.** Suitcases burst open and scatter clothing, shredded insulation drifts away from torn fuselage, cut wiring sparks for a few seconds, and oxygen masks hang swinging in torn cabin sections.
+
 ![Rescue crew, ragdoll recovery and seated passengers](docs/people-preview.png)
 
 Run `node tests/people.mjs` to check foot contact through every gait, ragdoll ejection and recovery, and replay. Open `tests/people.html` from the local server for a sheet of characters and poses.

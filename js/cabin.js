@@ -219,7 +219,7 @@ export function drawRescue(c,V,a) {
   if(t>2 && a.fx.enabled) {
     circle(Math.sin(a.t*9)>0?'#fd5e39':'#813e36',a.ditched?4:truckX,a.ditched?-.7:ground(truckX)-2.2,.11);
   }
-  drawHelicopter(c,a,h,pad);
+  drawHelicopter(c,a,h,pad,plan&&plan.info[0]&&plan.info[0].L);
   if(!plan) { c.restore(); return; }
   const SIZE=bodySize(a), {info,target,visits,n}=plan;
 
@@ -326,6 +326,7 @@ export function drawRescue(c,V,a) {
     const f=info[i], L=f.L;
     if(t<f.d) continue;
     const o={t:a.t,mood:f.hurry||f.need>.3?1:0,eyes:Math.sin(a.t*1.3+L.phase*3)>.985?0:1};
+    if(f.need>.6 && a.blood!==false) o.wounds=f.need>.8?[[2,.45,i*7],[9,.5,i*7+1],[3,.3,i*7+2]]:[[2,.3,i*7],[11,.35,i*7+1]];
     let R, x, y, face=1, rot=0;
     if(t<f.tSlide){
       const u=(t-f.d)/.55;

@@ -197,6 +197,12 @@ export class Renderer {
     ctx.lineCap = 'butt';
     for (const d of fx.decals) {
       if (d.x + d.w < xl || d.x - d.w > xr) continue;
+      if (d.kind === 'blood') {
+        if (ac && ac.blood === false) continue;
+        const gx = X(d.x), gy = Y(world.height(d.x));
+        ctx.fillStyle = `rgba(105,8,12,${d.a})`; ctx.beginPath(); ctx.ellipse(gx, gy + .03 * V.z, Math.max(1.5, d.w * .5 * V.z), Math.max(1, .05 * V.z), 0, 0, 6.2832); ctx.fill();
+        continue;
+      }
       const a = d.x - d.w / 2, b = d.x + d.w / 2;
       ctx.strokeStyle = d.kind === 'scorch' ? `rgba(14,11,9,${d.a})` : d.kind === 'gouge' ? `rgba(62,40,22,${d.a})` : `rgba(12,12,14,${d.a})`;
       ctx.lineWidth = Math.max(1.5, (d.kind === 'scorch' ? 0.6 : d.kind === 'gouge' ? 0.5 : 0.22) * V.z);
@@ -242,6 +248,20 @@ export class Renderer {
         ctx.fillStyle='#6383a0';ctx.fillRect(-.12,-.13,.5,.055);
         ctx.fillStyle='#d9e0e0';ctx.fillRect(-.22,.48,.16,.1);
         ctx.fillStyle='#a6b1ba';ctx.fillRect(-.14,.13,.38,.039);
+      } else if (d.kind === 4) {
+        // loose clothing: soft outline with a fold and a seam
+        const p = d.pts; ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
+        for (let i = 1; i <= p.length; i++) { const a = p[i - 1], b = p[i % p.length]; ctx.quadraticCurveTo(a[0] * 1.1, a[1] * 1.1, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); }
+        ctx.closePath(); ctx.fillStyle = d.col; ctx.fill();
+        ctx.strokeStyle = '#00000033'; ctx.lineWidth = .025; ctx.beginPath(); ctx.moveTo(p[0][0] * .6, p[0][1] * .2); ctx.lineTo(p[2][0] * .5, p[2][1] * .5); ctx.stroke();
+        ctx.strokeStyle = '#ffffff44'; ctx.beginPath(); ctx.moveTo(p[0][0] * .8, p[0][1] * .8); ctx.lineTo(p[1][0] * .8, p[1][1] * .8); ctx.stroke();
+      } else if (d.kind === 5) {
+        // burst suitcase: shell, lid hinged open, lining and spilled contents
+        ctx.fillStyle=d.col;ctx.fillRect(-.28,-.18,.56,.2);
+        ctx.fillStyle='#d7c7a6';ctx.fillRect(-.25,-.01,.5,.05);
+        ctx.fillStyle='#c94d3f';ctx.fillRect(-.2,.02,.16,.07);ctx.fillStyle='#3a62a8';ctx.fillRect(-.02,.02,.2,.06);
+        ctx.save();ctx.translate(-.28,.02);ctx.rotate(1.9);ctx.fillStyle=d.col;ctx.fillRect(0,-.05,.56,.07);ctx.fillStyle='#bba98a';ctx.fillRect(0,0,.56,.025);ctx.restore();
+        ctx.fillStyle='#151d2688';for(const x of [-.19,.14])ctx.fillRect(x,-.18,.047,.2);
       } else {
         ctx.fillStyle=d.col;ctx.fillRect(-.28,-.18,.56,.36);
         ctx.fillStyle='#151d2688';for(const x of [-.19,.14])ctx.fillRect(x,-.18,.047,.36);
@@ -290,6 +310,8 @@ export class Renderer {
       const t = q.life / q.max;
       if (k === 0) { ctx.globalAlpha = q.a * Math.min(1, t * 1.6) * Math.min(1, (1 - t) * 8 + 0.2); ctx.drawImage(spr.smoke[q.c < 0.25 ? 0 : q.c < 0.75 ? 1 : 2], x - r, y - r, r * 2, r * 2); }
       else if (k === 4) { ctx.globalAlpha = q.a * t; ctx.drawImage(spr.dust[q.c], x - r, y - r, r * 2, r * 2); }
+      else if (k === 7) { if (ac && ac.blood === false) continue; ctx.globalAlpha = 1; ctx.fillStyle = '#8e0c12'; const s = Math.max(1.2, r); ctx.beginPath(); ctx.ellipse(x, y, s * .7, s, Math.atan2(q.vx, q.vy), 0, 6.2832); ctx.fill(); }
+      else if (k === 6) { ctx.globalAlpha = Math.min(1, t * 3) * .9; ctx.fillStyle = q.c ? '#e7c24f' : '#efe9d8'; const s = Math.max(1, r); ctx.save(); ctx.translate(x, y); ctx.rotate(q.a + q.life * 2); ctx.fillRect(-s, -s * .45, s * 2, s * .9); ctx.restore(); }
       else if (k === 3) { ctx.globalAlpha = 1; ctx.fillStyle = DIRTC[q.c]; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s); }
       else { ctx.globalAlpha = .8*t; ctx.fillStyle = '#e0f5ff'; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s * 1.4); }
     }

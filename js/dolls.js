@@ -2,7 +2,8 @@
 // world metres (y up) with bone lengths and soft joint limits. Once a body
 // comes to rest it lies still for a while, then either gets up and walks
 // clear of the wreck or, after a severe landing, stays down for the search.
-// Non-graphic: no injuries are drawn.
+// Hard contacts leave wounds that bleed; a body that hit hard enough is dead:
+// it stays where it fell, a pool spreads under it, and later it is covered.
 import { look, rigPoints, seated, BONES, pointsToP, drawBody, stand, gait, styleFor, strideLen, fk, kneel, sitGround, smooth, hash, clamp, rig, plant } from './people.js';
 
 const G = 9.81, RAD = [.09, .1, .1, .05, .05, .045, .045, .035, .035, .045, .045, .04, .04];
@@ -26,9 +27,18 @@ export function eject(a, bay, id, pose) {
     const kx = vel[0] - spin * oy + (hash(id + px * 9) - .5) * 2, ky = vel[1] + spin * ox + (hash(id + py * 7) - .2) * 2;
     pts.push([x, y]); prev.push([x - kx * h, y - ky * h]);
   }
-  const d = { id, S, face: ux >= 0 ? 1 : -1, pts, prev, state: 'fall', t: 0, still: 0, peak: Math.hypot(vel[0], vel[1]) * .6, mood: 2, seed: hash(id * 3.1 + 7) };
+  const d = { id, S, face: ux >= 0 ? 1 : -1, pts, prev, state: 'fall', t: 0, still: 0, peak: Math.hypot(vel[0], vel[1]) * .6, mood: 2, seed: hash(id * 3.1 + 7), wounds: [], pool: 0, cover: 0, dead: false };
   (a.dolls ??= []).push(d);
   return d;
+}
+
+function wound(a, d, i, iv, p) {
+  const s = Math.min(1, (iv - 11) / 22);
+  const w = d.wounds.find(w => w[0] === i);
+  if (w) w[1] = Math.max(w[1], s);
+  else if (d.wounds.length < 6) d.wounds.push([i, s, d.id * 13 + i + d.wounds.length * .37]);
+  const fx = a.fx, n = 2 + Math.round(s * 7);
+  for (let k = 0; k < n; k++) fx.blood(p[0], p[1] + .05, (hash(d.id + k * 3.3 + iv) - .5) * (2 + 5 * s), 1 + 4 * s * hash(k + iv));
 }
 
 function physics(a, d, dt) {
@@ -63,7 +73,9 @@ function physics(a, d, dt) {
     for (let i = 0; i < n; i++) {
       const p = d.pts[i], q = d.prev[i], r = RAD[i] * S, gh = W.height(p[0]);
       if (gh < 0 || p[1] - r >= gh) continue;
-      d.peak = Math.max(d.peak, (q[1] - p[1]) / h);
+      const iv = (q[1] - p[1]) / h;
+      d.peak = Math.max(d.peak, iv);
+      if (iv > 11) wound(a, d, i, iv, p);
       // inelastic contact with sliding friction
       p[1] = gh + r; q[1] = p[1];
       q[0] = p[0] - (p[0] - q[0]) * .55;
@@ -91,14 +103,18 @@ export function stepDolls(a, dt) {
       d.still = v < .45 ? d.still + dt : 0;
       const wet = W.height(d.pts[0][0]) < 0 && d.pts[0][1] < .2;
       if (wet && d.t > 1.5 && v < 2.5) { d.state = 'float'; d.t = 0; d.x = d.pts[0][0]; d.mood = 1; }
-      else if (d.still > .9 || d.t > 14) { d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]); d.wait = 2.5 + 3 * d.seed + (d.peak > 38 ? 1e9 : 0); }
+      else if (d.still > .9 || d.t > 14) { d.state = 'rest'; d.t = 0; d.rest = d.pts.map(p => [...p]); d.dead = d.peak > 38; d.wait = 2.5 + 3 * d.seed + (d.dead ? 1e9 : 0); }
       continue;
     }
     if (d.state === 'rest') {
       // breathing
-      const b = Math.sin(d.t * 1.8) * .006 * d.S;
+      const b = d.dead ? 0 : Math.sin(d.t * 1.8) * .006 * d.S;
+      const hurt = d.wounds.reduce((m, w) => m + w[1], 0);
+      d.poolX = (d.rest[0][0] + d.rest[1][0]) / 2;
+      if (W.height(d.rest[0][0]) >= 0) d.pool = Math.max(d.pool, Math.min(d.dead ? 1 : Math.min(.35, hurt * .3), d.t / (d.dead ? 22 : 30)));
+      if (d.dead) { d.mood = 2; d.cover = Math.max(a.evacStart != null ? smooth((a.t - a.evacStart - 25) / 3) : 0, smooth((d.t - 40) / 3)); }
       d.pts = d.rest.map((p, i) => i === 1 || i === 2 ? [p[0], p[1] + b] : p);
-      d.mood = d.t < d.wait * .6 ? 2 : 1;
+      if (!d.dead) d.mood = d.t < d.wait * .6 ? 2 : 1;
       if (d.t > d.wait) {
         d.state = 'up'; d.t = 0; d.from = d.rest;
         const x = d.rest[0][0];
@@ -118,7 +134,8 @@ export function stepDolls(a, dt) {
       continue;
     }
     if (d.state === 'walk') {
-      const g = styleFor(L, { limp: d.seed > .5 ? .7 : 0 });
+      const hurt = d.wounds.reduce((m, w) => m + w[1], 0);
+      const g = styleFor(L, { limp: d.seed > .5 || hurt > .8 ? .7 : 0 });
       const speed = (L.old ? .65 : .95) * (d.seed > .5 ? .75 : 1) * Math.min(1, d.t / .8 + .2);
       const ahead = W.height(d.x + d.face * 1.5);
       if (ahead < -.1 || (d.goal - d.x) * d.face <= 0) { d.state = 'idle'; d.t = 0; }
@@ -157,9 +174,31 @@ export function drawDolls(c, V, a) {
     const x = (px - V.x) * z + V.cw, y = (V.y - py) * z + V.ch;
     if (x < -80 || x > V.cw * 2 + 80 || y < -80 || y > V.ch * 2 + 80) continue;
     const Q = d.pts.map(([wx, wy]) => [(wx - px) * d.face / d.S, -(wy - py) / d.S]);
+    const blood = a.blood !== false;
+    if (blood && d.pool > .01) {
+      // pool on the ground under the torso
+      const mx = d.poolX ?? (d.pts[0][0] + d.pts[1][0]) / 2, gy = a.world.height(mx);
+      const sx = (mx - V.x) * z + V.cw, sy = (V.y - gy) * z + V.ch, r = (.25 + .75 * d.pool) * d.S * z;
+      c.save(); c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
+      const g = c.createRadialGradient(sx, sy, 0, sx, sy, r);
+      g.addColorStop(0, 'rgba(92,6,10,.85)'); g.addColorStop(.75, 'rgba(110,8,12,.7)'); g.addColorStop(1, 'rgba(110,8,12,0)');
+      c.fillStyle = g; c.beginPath(); c.ellipse(sx, sy + .02 * z, r, Math.max(1.5, .07 * z * d.S), 0, 0, Math.PI * 2); c.fill();
+      c.restore();
+    }
     c.save(); c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
     c.translate(x, y); c.scale(z * d.S * d.face, z * d.S);
-    drawBody(c, L, pointsToP(Q), { mood: d.mood, px: z * d.S, t: a.t, eyes: d.mood === 2 ? 0 : 1 });
+    const P = pointsToP(Q);
+    drawBody(c, L, P, { mood: d.mood, px: z * d.S, t: a.t, eyes: d.mood === 2 ? 0 : 1, wounds: blood ? d.wounds : null });
+    if (d.cover > 0) {
+      // a blanket drawn over the body from head to feet
+      c.globalAlpha = d.cover; c.lineCap = 'round';
+      const foot = [(P.t[0][0] + P.t[1][0]) / 2, (P.t[0][1] + P.t[1][1]) / 2];
+      c.strokeStyle = '#aeb8bd'; c.lineWidth = .34; c.beginPath(); c.moveTo(P.hd[0], P.hd[1]); c.quadraticCurveTo(P.p[0], P.p[1] - .04, foot[0], foot[1]); c.stroke();
+      c.strokeStyle = '#d7dde0'; c.lineWidth = .26; c.stroke();
+      c.strokeStyle = '#9aa5ab'; c.lineWidth = .02;
+      for (const u of [.3, .55, .8]) { const x = P.hd[0] + (foot[0] - P.hd[0]) * u, y = P.hd[1] + (foot[1] - P.hd[1]) * u; c.beginPath(); c.moveTo(x - .03, y - .1); c.lineTo(x + .03, y + .1); c.stroke(); }
+      c.globalAlpha = 1;
+    }
     c.restore();
   }
 }

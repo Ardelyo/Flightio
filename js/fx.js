@@ -2,6 +2,8 @@
 const rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 export const K = { SMOKE: 0, FIRE: 1, SPARK: 2, DIRT: 3, DUST: 4, DROP: 5 };
 
+const CLOTH = ['#d8443a', '#2f62b8', '#f1d45a', '#ffffff', '#3c8b5a', '#e48ab0', '#2b2d33', '#9b6fd0', '#f0a24a'];
+
 export class FX {
   constructor(world) {
     this.world = world; this.sim = null; this.audio = null;
@@ -21,6 +23,8 @@ export class FX {
   fire(x, y, vx, vy, size, life) { this.add({ k: 1, x, y, vx, vy, size, life, max: life, grow: -size * 0.5, a: 1, c: 0 }); }
   spark(x, y, vx, vy, life) { this.add({ k: 2, x, y, vx, vy, size: 0.06, life, max: life, grow: 0, a: 1, c: 0 }); }
   dirt(x, y, vx, vy, size, c = 0) { this.add({ k: 3, x, y, vx, vy, size, life: 3, max: 3, grow: 0, a: 1, c }); }
+  blood(x, y, vx, vy) { this.add({ k: 7, x, y, vx, vy, size: rnd(.03, .07), life: 2, max: 2, grow: 0, a: 1, c: 0 }); }
+  fluff(x, y, vx, vy) { const l = rnd(4, 9); this.add({ k: 6, x, y, vx, vy, size: rnd(.05, .13), life: l, max: l, grow: 0, a: rnd(6.28), c: Math.random() < .7 ? 0 : 1 }); }
   dust(x, y, vx, vy, size, life, c = 0) { this.add({ k: 4, x, y, vx, vy, size, life, max: life, grow: size * 1.2, a: 0.45, c }); }
   wake(bow,stern,vx,radius) {
     if (!this.enabled) return;
@@ -83,6 +87,17 @@ export class FX {
     const seat = kind === 'seat';
     this.debris.push({ kind: seat ? 2 : 3, pts: null, x, y, vx: vx + rnd(-4, 4), vy: vy + rnd(0, 6), a: rnd(6.28), va: rnd(-8, 8), col: seat ? '#2f5fa8' : ['#7a4b2a', '#2d2f36', '#a33b3b', '#2e6b4f'][Math.random() * 4 | 0], r: seat ? .64 : .34, drag: 0.02, rest: 0, age: 0 });
     this.trim();
+  }
+  cloth(x, y, vx, vy, col) {
+    const w = rnd(.14, .3), h = rnd(.1, .22);
+    const pts = [[-w, -h], [w * rnd(.6, 1), -h * rnd(.7, 1.1)], [w, h * rnd(.6, 1)], [-w * rnd(.5, .9), h]];
+    this.debris.push({ kind: 4, pts, x, y, vx: vx + rnd(-3, 3), vy: vy + rnd(1, 5), a: rnd(6.28), va: rnd(-8, 8), col, r: w, drag: .9, rest: 0, age: 0 });
+  }
+  burst(d, sp) {
+    // a suitcase splits open on impact and throws out its contents
+    d.kind = 5;
+    const n = 3 + (sp > 14) * 2 + (Math.random() * 2 | 0);
+    for (let i = 0; i < n; i++) this.cloth(d.x, d.y + .25, d.vx * .5, Math.abs(d.vy) * .2 + 2, CLOTH[Math.random() * CLOTH.length | 0]);
   }
   trim() {
     const d = this.debris;
@@ -163,13 +178,14 @@ export class FX {
       const k = q.k;
       if (k === 0) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.2); q.vy += (3.8 + wind.y - q.vy) * Math.min(1, dt * 0.9); q.size += q.grow * dt; }
       else if (k === 1) { q.vx -= q.vx * Math.min(1, dt * 2.5); q.vy += (5 - q.vy) * Math.min(1, dt * 2.5); q.size = Math.max(0.1, q.size + q.grow * dt); }
+      else if (k === 6) { q.vx += (wind.x + 1.2 * Math.sin(q.life * 3 + q.a) - q.vx) * Math.min(1, dt * 2); q.vy += (-.7 + .5 * Math.cos(q.life * 2.3 + q.a) - q.vy) * Math.min(1, dt * 2); if (q.y < W.height(q.x) + .03) { q.vx = q.vy = 0; q.y = Math.max(W.height(q.x), 0) + .03; } }
       else if (k === 4) { q.vx += (wind.x - q.vx) * Math.min(1, dt * 1.5); q.vy -= q.vy * Math.min(1, dt * 1.5); q.size += q.grow * dt; }
       else {
         q.vy -= 9.81 * dt;
         if (k !== 2) { q.vx -= q.vx * dt * 0.6; }
         const gh = Math.max(W.height(q.x), k === 5 ? 0 : -1e9);
         if (q.y < gh) {
-          if (k === 2 && q.vy < -3) { q.y = gh; q.vy *= -0.35; q.vx *= 0.6; } else { q.life = 0; }
+          if (k === 2 && q.vy < -3) { q.y = gh; q.vy *= -0.35; q.vx *= 0.6; } else { if (k === 7 && gh >= 0) this.decal(q.x, .3, 'blood', .3); q.life = 0; }
         }
       }
       q.x += q.vx * dt; q.y += q.vy * dt;
@@ -185,7 +201,7 @@ export class FX {
       if (d.rest) { d.age += dt; continue; }
       const rx = d.vx - wind.x, ry = d.vy - wind.y, sp = Math.hypot(rx, ry);
       let ax = -d.drag * sp * rx, ay = -d.drag * sp * ry - 9.81;
-      if (d.kind === 0 && sp > 1) {
+      if ((d.kind === 0 || d.kind === 4) && sp > 1) {
         // flat panels flutter: lift swings with their angle to the airflow
         const l = d.drag * sp * sp * 0.8 * Math.sin(2 * (d.a - Math.atan2(ry, rx)));
         ax += -ry / sp * l; ay += rx / sp * l;
@@ -221,6 +237,7 @@ export class FX {
         if (Math.hypot(d.vx, d.vy) < 2.5) { d.rest = 1; d.a = Math.atan(sl) + (Math.cos(d.a) < 0 ? Math.PI : 0); d.y = gh + support(); d.vx = d.vy = d.va = 0; }
         else { const norm = Math.hypot(1,sl);
           const vn = (d.vy-sl*d.vx)/norm, vt = (d.vx+sl*d.vy)/norm;
+          if (d.kind === 3 && vn < -7 && this.enabled) this.burst(d, -vn);
           if(this.enabled && d.kind===0 && vn< -3 && plumeBudget-- > 0){
             const surface=W.surface(d.x).id;
             const energy=Math.min(1,(-vn+.22*Math.abs(vt))*d.r/18);

@@ -15,7 +15,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const H = 1 / 600;
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('flightio') || '{}'); } catch { return {}; } })();
-const cfg = Object.assign({ people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true }, saved);
+const cfg = Object.assign({ people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true, blood: true }, saved);
 const save = () => { try { localStorage.setItem('flightio', JSON.stringify(cfg)); } catch { /* private mode */ } };
 
 const world = new World(), fx = new FX(world), sound = new Sound();
@@ -154,7 +154,7 @@ function drawView(a,dt,sdt) {
   cam.x+=(x+panX-cam.x)*ease+(1-ease)*(rescue?0:a.cvx*sdt);
   cam.y+=(y+panY-cam.y)*ease+(1-ease)*(rescue||a.ditched?0:a.cvy*sdt);
   a.xray=xray || mode==='cabin';
-  a.people=cfg.people;
+  a.people=cfg.people; a.blood=cfg.blood;
   R.world=a.world; R.fx=a.fx;
   R.draw(a,cam,{tod:cfg.tod,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx});
   R.world=world; R.fx=fx;
@@ -360,7 +360,7 @@ function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
   chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
   chips('mTime', [[0, 'Day'], [1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => cfg.tod = v);
-  const tg = [['people','Show people','Passengers and rescue crew'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
+  const tg = [['people','Show people','Passengers and rescue crew'],['blood','Injuries and blood','wounds and casualties on people'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');

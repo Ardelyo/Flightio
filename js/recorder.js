@@ -43,7 +43,7 @@ export class Recorder {
       state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue},
       time:world.time, breaks:a.stats.breaks,
       pose:a.pose.slice(), mood:a.mood.slice(),
-      dolls:(a.dolls||[]).map(d=>({id:d.id,S:d.S,face:d.face,mood:d.mood,pts:Float32Array.from(d.pts.flat())})),
+      dolls:(a.dolls||[]).map(d=>({id:d.id,S:d.S,face:d.face,mood:d.mood,wounds:d.wounds.map(w=>[...w]),pool:d.pool,poolX:d.poolX,cover:d.cover,dead:d.dead,pts:Float32Array.from(d.pts.flat())})),
       positions:pack(a.nodes,['x','y','spin','stowed','comp']),
       cells:pack(a.cells,['skin','dead','crumple','soot']),
       beams:Uint8Array.from(a.sim.beams,b=>b.broken),
@@ -55,7 +55,7 @@ export class Recorder {
       ground:pack(fx.gfires,['x','size']),
       decals:fx.decals.slice(-32).map(d=>({...d})),
       pieces:fx.debris.map(d=>{
-        if (!this.templates.has(d)) this.templates.set(d,{kind:d.kind,r:d.r,pts:d.pts,col:d.col,win:d.win,mapping:d.mapping});
+        if (this.templates.get(d)?.kind !== d.kind) this.templates.set(d,{kind:d.kind,r:d.r,pts:d.pts,col:d.col,win:d.win,mapping:d.mapping});
         return this.templates.get(d);
       }),
       motion:pack(fx.debris,['x','y','a','rest'])

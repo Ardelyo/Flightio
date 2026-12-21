@@ -265,7 +265,7 @@ export class Aircraft {
     this.fires = []; this.spills = []; this.ditched = false; this.bellyTime = 0; this.settledTime = 0; this.dead = false; this.deadT = 0; this.airborne = false; this.airT = 0;
     this.stall = false; this.aeroOK = true; this.assist = true; this.unlimitedFuel = false;
     this.stats = { maxImpact: 0, maxG: 1, breaks: 0, touchdown: 0, impactIas: 0 };
-    this.msgs = []; this.spoil = 0; this.overG = 0; this.t = 0; this.shedBudget = 0; this.fireT = 0;
+    this.msgs = []; this.spoil = 0; this.overG = 0; this.t = 0; this.shedBudget = 0; this.arcing = new Set(); this.fireT = 0;
     this._pv = { x: 0, y: 0 };
     this.cx = 0; this.cy = 0; this.cvx = 0; this.cvy = 0;
 
@@ -740,6 +740,14 @@ export class Aircraft {
       // torn skin peels away in the slipstream
       if (c.skin === 1 && Math.hypot(c.n[0].vx - this.wind.x,c.n[0].vy - this.wind.y) > 50 && Math.random() < dt * 0.25) { this.shed(c, true); c.skin = 2; }
     }
+    for (const c of this.arcing) {
+      c.arc -= dt;
+      if (c.arc <= 0 || c.dead && c.arc > 1) { c.arc = Math.min(c.arc, 1); if (c.arc <= 0) this.arcing.delete(c); }
+      if (Math.random() < dt * 4) {
+        const n = c.n[Math.random() * c.n.length | 0];
+        for (let i = 0; i < 4; i++) fx.spark(n.x, n.y, n.vx + rnd(-3, 3), n.vy + rnd(-1, 4), rnd(.15, .5));
+      }
+    }
     for (const w of this.wings) if (w.leak === 1 && this.fuel > 0) {
       const n = w.nodes[2];
       if (w.leak === 1 && !this.unlimitedFuel) this.fuel = Math.max(0, this.fuel - dt * this.spec.mass.fuelMax * 0.004);
@@ -778,6 +786,12 @@ export class Aircraft {
       fx.panel([a,lo,...seam,hi,e],vx,vy,col,c.win,skin);
       fx.panel([lo,b,d,hi,...seam.reverse()],vx,vy,col,c.win,skin);
     } else fx.panel(points, vx, vy, col, c.win, skin);
+    if (c.kind === 'fus' && (c.sub === 'cabin' || c.sub === 'hold' || c.sub === 'aft')) {
+      // insulation blankets shred into drifting flakes; cut wiring arcs for a while
+      for (let i = 0; i < 6; i++) fx.fluff(cx + rnd(-.5, .5), cy + rnd(-.4, .4), vx * .3 + rnd(-2, 2), vy * .3 + rnd(0, 3));
+      c.arc = 2 + Math.random() * 5;
+      this.arcing.add(c);
+    }
     if (c.sub === 'cabin') { if (c.seat!=null && (ns.some(n=>n.comp!==ns[0].comp)||c.beams.filter(b=>b.broken).length>=c.beams.length-2)) fx.item('seat', cx + rnd(-0.4, 0.4), cy - 0.2, vx, vy); fx.frag(cx, cy, vx, vy, 3, '#e9d9a8', 6); }
     else if (c.sub === 'hold') { for (let i = 0; i < 2; i++) if (Math.random() < 0.55) fx.item('bag', cx + rnd(-0.4, 0.4), cy, vx, vy); }
     else if (c.kind === 'wing' || c.kind === 'fin' || c.kind === 'stab') fx.frag(cx, cy, vx, vy, 3, '#7d8792', 5);
