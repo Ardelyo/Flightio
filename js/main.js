@@ -1,3 +1,4 @@
+import { stepRigs } from './occupants.js';
 import { Recorder } from './recorder.js';
 import { seatCabin, updateRescue, evacuated } from './cabin.js';
 import { Sim } from './physics.js';
@@ -13,7 +14,7 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const H = 1 / 600;
 
 const saved = (() => { try { return JSON.parse(localStorage.getItem('flightio') || '{}'); } catch { return {}; } })();
-const cfg = Object.assign({ digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true }, saved);
+const cfg = Object.assign({ people: true, digital: false, vfx: true, plane: 'meridian', start: 'runway', tod: 0, wind: 3, gust: 0.3, assist: true, cine: true, shake: true, invert: false, fuel: false, sound: true }, saved);
 const save = () => { try { localStorage.setItem('flightio', JSON.stringify(cfg)); } catch { /* private mode */ } };
 
 const world = new World(), fx = new FX(world), sound = new Sound();
@@ -48,14 +49,43 @@ function toast(text, kind = 'info', ms = 3200) {
 
 let recorder, replay=null, fixed=null, xray=false, sample=0;
 const camera=$('camera');
+let noticeTimer;
+function warnPassengers(){
+  if(!cfg.people || cfg.seenMotion) return;
+  $('notice').hidden=false;
+  clearTimeout(noticeTimer);
+  noticeTimer=setTimeout(dismissWarning,6500);
+}
+function dismissWarning(){
+  $('notice').hidden=true;
+  clearTimeout(noticeTimer);
+  cfg.seenMotion=true;save();
+}
+$('dismiss').onclick=dismissWarning;
+$('hidePeople').onclick=()=>{cfg.people=false;dismissWarning();};
+function focusMode(on){
+  document.body.classList.toggle('focus',on);
+  $('focus').setAttribute('aria-pressed',on);
+  $('focus').title=on?'Show interface':'Hide interface';
+  $('focus').setAttribute('aria-label',$('focus').title);
+  input.stick=input.keyStick=0;
+  layout();
+}
+$('focus').onclick=()=>focusMode(!document.body.classList.contains('focus'));
+
 function selectCamera(id) {
   camera.value=id;
+  if(id==='cabin') warnPassengers();
+  $('xray').setAttribute('aria-pressed',xray || id==='cabin');
   fixed={x:cam.x,y:cam.y};
   panX=panY=0;
 }
 camera.onchange=()=>selectCamera(camera.value);
 $('xray').onclick=()=>{
-  xray=!xray;
+  if(camera.value==='cabin'){
+    xray=false; selectCamera('follow');
+  } else xray=!xray;
+  if(xray) warnPassengers();
   $('xray').setAttribute('aria-pressed',xray);
   if(!xray && !ac.dead) panX=panY=0;
 };
@@ -97,16 +127,22 @@ $('speed').onclick=()=>{
 };
 function drawView(a,dt,sdt) {
   const mode=camera.value;
-  const target=({nose:a.cockpit,wing:a.wings[0].nodes[2],tail:a.tailN})[mode];
+  const middle=a.seats[Math.floor(a.seats.length/2)];
+  const row=middle?.dead ? (a.seats.find(s=>!s.dead && s.n[0].comp===a.mainComp) || middle) : middle;
+  const target=({cabin:row?.n[0],nose:a.cockpit,wing:a.wings[0].nodes[2],tail:a.tailN})[mode];
   const rescue=mode==='rescue' && a.rescue;
   const lock=mode==='fixed'||mode==='free';
   const zoom=target?2.6:mode==='wide' ? .49 : rescue ? Math.min(1.6,(a.spec.Ln+a.spec.Lt)/19):a.dead ? .82 : 1;
-  const z=cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
+  const z=mode==='cabin' ? Math.min(R.W / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1);
   cam.z+=(z-cam.z)*(replay?1:Math.min(1,dt*7));
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
   let x=a.cx+clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
   let y=(a.ditched?Math.max(-viewH*.3,a.cy):a.cy)+viewH*(.3*(1-clamp(agl/(viewH*1.5),0,1))-.12);
   if(target){x=target.x;y=target.y}
+  if(mode==='cabin' && row){
+    const right=row.n[1];
+    if(!row.dead){x=(x+right.x)/2;y=(y+right.y)/2+.65;}
+  }
   if(rescue){
     const drift=a.ditched?a.cx-rescue.origin:0;
     x=rescue.exit+drift+rescue.dir*(a.ditched?7:(rescue.staging+12)/2);
@@ -116,7 +152,8 @@ function drawView(a,dt,sdt) {
   const ease=replay||target||lock?1:Math.min(1,dt*5);
   cam.x+=(x+panX-cam.x)*ease+(1-ease)*(rescue?0:a.cvx*sdt);
   cam.y+=(y+panY-cam.y)*ease+(1-ease)*(rescue||a.ditched?0:a.cvy*sdt);
-  a.xray=xray;
+  a.xray=xray || mode==='cabin';
+  a.people=cfg.people;
   R.world=a.world; R.fx=a.fx;
   R.draw(a,cam,{tod:cfg.tod,time:a.world.time,shake:!replay&&cfg.shake&&cfg.vfx});
   R.world=world; R.fx=fx;
@@ -162,6 +199,7 @@ function reset() {
   $('gear').disabled = !!S.gear.fixed;
   $('acName').textContent = S.name;
   layout(); cam.z = cam.z0 * userZoom; syncButtons(); setThrottleUI();
+  if(xray || ['impact','plunge','water'].includes(cfg.start)) warnPassengers();
   $('toasts').innerHTML = '';
   if (cfg.start === 'final') toast('On final for runway ALFA · follow the white/red lights', 'info', 5000);
 }
@@ -169,7 +207,7 @@ function reset() {
 function layout() {
   R.resize();
   const W = R.W;
-  const deck = $('deck').getBoundingClientRect();
+  const deck = document.body.classList.contains('focus') ? {top:R.H} : $('deck').getBoundingClientRect();
   cam.cy = deck.top * .49;
   R.viewHeight = deck.top;
   const L = ac ? ac.spec.Ln + ac.spec.Lt : 30;
@@ -259,7 +297,7 @@ $('resMenu').addEventListener('click', () => openMenu(true));
 const touches = new Map(); let pinch0 = 0, zoom0 = 1;
 $('c').addEventListener('pointerdown', e => { sound.start(); $('c').setPointerCapture(e.pointerId); touches.set(e.pointerId, e); if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); zoom0 = userZoom; } });
 $('c').addEventListener('pointermove', e => { if (!touches.has(e.pointerId)) return;
-  if ((ac.dead || replay || camera.value==='free' || xray) && touches.size===1) {
+  if ((ac.dead || replay || camera.value==='free' || camera.value==='cabin' || xray) && touches.size===1) {
     const prev = touches.get(e.pointerId);
     panX = clamp(panX+(prev.clientX-e.clientX)/cam.z,-1200,1200);
     panY = clamp(panY+(e.clientY-prev.clientY)/cam.z,-100,100);
@@ -270,6 +308,7 @@ $('c').addEventListener('wheel', e => { userZoom = clamp(userZoom * (e.deltaY < 
 
 const keys = new Set();
 window.addEventListener('keydown', e => {
+  if(e.key==='Escape' && document.body.classList.contains('focus')) {focusMode(false);return}
   if (replay) {
     if(e.key==='Escape') leaveReplay();
     else if(e.code==='Space'){e.preventDefault();$('playback').click()}
@@ -303,12 +342,12 @@ function buildMenu() {
   chips('mPlane', Object.values(SPECS).map(s => [s.id, s.name, s.sub]), () => cfg.plane, v => cfg.plane = v);
   chips('mStart', [['runway', 'Runway', 'take off from ALFA'], ['final', 'Final approach', '5.2 km out, gear down'], ['air', 'Airborne', '3,000 ft cruise'], ['impact', 'Impact test', 'Steep descent onto ALFA'], ['water','Ditching','Shallow water entry'], ['plunge','Water impact','Steep water entry'], ['high', 'High altitude', '12,500 ft over the hills']], () => cfg.start, v => cfg.start = v);
   chips('mTime', [[0, 'Day'], [1, 'Dusk'], [2, 'Night']], () => cfg.tod, v => cfg.tod = v);
-  const tg = [['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
+  const tg = [['people','Show people','Passengers and rescue crew'],['digital','Digital instruments and map'], ['assist', 'Flight assist', 'pitch damping + stall protection'], ['cine', 'Slow motion on impact'], ['shake', 'Camera shake'], ['invert', 'Invert stick'], ['fuel', 'Unlimited fuel'], ['sound', 'Sound']];
   const el = $('mToggles'); el.innerHTML = '';
   for (const [k, label, sub] of tg) {
     const b = document.createElement('button');
     b.className = 'tog' + (cfg[k] ? ' on' : ''); b.innerHTML = `<span><b>${label}</b>${sub ? `<i>${sub}</i>` : ''}</span><em></em>`;
-    b.addEventListener('click', () => { cfg[k] = !cfg[k]; b.classList.toggle('on', cfg[k]); save(); applyCfg(); });
+    b.addEventListener('click', () => { cfg[k] = !cfg[k]; if(k==='people'){clearTimeout(noticeTimer);$('notice').hidden=true;cfg.seenMotion=false;} b.classList.toggle('on', cfg[k]); save(); applyCfg(); });
     el.appendChild(b);
   }
   const w = $('mWind'), g = $('mGust');
@@ -335,7 +374,20 @@ function applyCfg() {
   if (!cfg.cine) cineT = 0;
   sound.mute(!cfg.sound);
 }
-function openMenu(show) { $('menu').classList.toggle('show', show); paused = show; if (show) buildMenu(); }
+function pageSelect(id){
+  for(const el of document.querySelectorAll('#menu .page')) el.hidden=el.id!==id;
+  for(const el of $('tabs').children) el.setAttribute('aria-pressed',el.dataset.page===id);
+  $('menu').scrollTop=0;
+}
+for(const tab of $('tabs').children) tab.onclick=()=>pageSelect(tab.dataset.page);
+function openMenu(show) {
+  if(show) {
+    if(document.body.classList.contains('focus')) focusMode(false);
+    pageSelect('flight');
+  }
+ $('menu').classList.toggle('show', show); paused = show; if (show) buildMenu();
+ else if (ac.dead || xray || camera.value==='cabin') warnPassengers();
+}
 $('bMenu').addEventListener('click', () => { sound.start(); openMenu(true); });
 $('mClose').addEventListener('click', () => openMenu(false));
 $('mFly').addEventListener('click', () => { sound.start(); openMenu(false); reset(); });
@@ -383,8 +435,11 @@ function frame(now) {
   for (let i = 0; i < ticks; i++) {
     for (let j = 0; j < 6; j++) { ac.applyForces(H); sim.step(H); }
     world.time += tick;
+    const wasDead=ac.dead;
     ac.update(tick);
+    if(ac.dead && !wasDead) warnPassengers();
     fx.update(tick, ac.wind);
+    stepRigs(ac,tick);
     updateRescue(ac);
     if(++sample%5===0) recorder.capture(ac);
     if(sample===5) $('replay').disabled=false;

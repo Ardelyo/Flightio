@@ -42,6 +42,7 @@ export class Recorder {
     const frame={
       state:{...Object.fromEntries(channels.map(k=>[k,a[k]])),rescue:a.rescue},
       time:world.time, breaks:a.stats.breaks,
+      pose:a.pose.slice(),
       positions:pack(a.nodes,['x','y','spin','stowed','comp']),
       cells:pack(a.cells,['skin','dead','crumple','soot']),
       beams:Uint8Array.from(a.sim.beams,b=>b.broken),
@@ -66,6 +67,7 @@ export class Recorder {
     const cursor=Math.max(0,Math.min(this.frames.length-1,seconds*20));
     const index=Math.floor(cursor+1e-7);
     const f=this.frames[index];
+    a.pose.set(f.pose);
     Object.assign(a,f.state); a.stats.breaks=f.breaks;
     a.world.time=f.time;
     unpack(a.nodes,['x','y','spin','stowed','comp'],f.positions);
@@ -75,6 +77,7 @@ export class Recorder {
     if (next && next.breaks===f.breaks && next.state.mainComp===a.mainComp) {
       const alpha=Math.max(0,cursor-index);
       for(const key of ['cx','cy','t']) a[key]+=(next.state[key]-a[key])*alpha;
+      for(let j=0;j<a.pose.length;j++) a.pose[j]+=(next.pose[j]-a.pose[j])*alpha;
       for(let i=0;i<a.nodes.length;i++){
         const n=a.nodes[i];
         n.x+=(next.positions[i*5]-n.x)*alpha;

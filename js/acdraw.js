@@ -82,7 +82,8 @@ export function decorate(ac) {
           const seatAt = id === 'finch' ? [-0.2] : [0.9, 2.3];
           for (const sxp of seatAt) if (Math.abs(xm - sxp) < S.ds * 0.5) {
             const v0 = vOf(a, d, sill - 0.25), vh = vOf(a, d, sill + 0.22);
-            I.push(['r', 0.2, v0, 0.14, vh - v0 + 0.02, '#4a3b2a'], ['c', 0.52, vh + 0.06, 0.2, 0.075, '#e8e2d2'], ['r', 0.36, v0, 0.3, vh - v0, '#3d5a45'], ['r', 0.42, vh + 0.02, 0.24, 0.035, '#20242a']);
+            I.push(['r', 0.2, v0, 0.14, vh - v0 + 0.02, '#4a3b2a']);
+            c.pilot = [['c', 0.52, vh + 0.06, 0.2, 0.075, '#e8e2d2'], ['r', 0.36, v0, 0.3, vh - v0, '#3d5a45'], ['r', 0.42, vh + 0.02, 0.24, 0.035, '#20242a']];
           }
         }
       }
@@ -151,7 +152,7 @@ function prims(ctx, list) {
   }
 }
 
-function drawCell(ctx, V, c) {
+function drawCell(ctx, V, c, people) {
   if (c.dead) return;
   const ns = c.n;
   ctx.save();
@@ -160,6 +161,7 @@ function drawCell(ctx, V, c) {
   if (c.skin > 0 || c.glass) {
     base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = c.innerCol; ctx.fill();
     tf(ctx, V, c); prims(ctx, c.inner);
+    if (people && c.pilot) prims(ctx, c.pilot);
   }
   if (c.glass && !c.skin) { tf(ctx,V,c); prims(ctx,c.prims); ctx.restore(); return; }
   if (c.skin >= 2) {
@@ -357,7 +359,7 @@ export function drawAircraft(ctx, V, ac) {
   for (const e of ac.engines) if (e.type === 'pod' && e.side < 0) drawPod(ctx, V, e, ac);
   drawGear(ctx, V, ac);
   for (const c of lay.fin) drawCell(ctx, V, c);
-  for (const c of lay.fus) drawCell(ctx, V, c);
+  for (const c of lay.fus) drawCell(ctx, V, c, ac.people && !ac.rescue);
   if(S.id==='meridian'){
     // Paint the registration and titles one bay at a time so they tear with the hull.
     for(const c of lay.fus){

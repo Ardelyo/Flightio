@@ -197,3 +197,75 @@ body.replaying #result.show{display:none}
 #seek{background:linear-gradient(90deg,transparent calc(var(--cue) - 1px),#ffa838 var(--cue),transparent calc(var(--cue) + 2px))}
 #transport{background:repeating-linear-gradient(0deg,#ffffff03 0 1px,transparent 1px 4px),linear-gradient(#1e2528,#111517)}
 @media(max-height:550px){#response{max-width:43vw;text-align:center;white-space:normal}}
+
+/* A single viewing rail, with a persistent way back to the instruments. */
+#focus{position:fixed;right:calc(var(--sr) + 3vw);top:calc(var(--st) + 2.7vh);width:44px;height:44px;display:grid;place-items:center;background:#101921bf;border-radius:3px;z-index:3}
+#focus svg{stroke:white;stroke-width:1.8;fill:none;width:22px}
+header{padding-right:calc(var(--sr) + 3vw + 50px)}
+body.focus :is(header,#strip,#deck,#result,#transport,#response,#map,#toasts,#views){display:none!important}
+.focus #focus{opacity:.55;background:#1019218c}
+.focus #focus svg{transform:scale(.78)}
+#notice{position:fixed;top:calc(var(--st) + 80px);left:50%;transform:translateX(-50%);display:flex;align-items:center;width:min(94vw,430px);background:#14222bf5;border-left:3px solid #ffc35c;color:#e9f0f2;padding:7px 6px 7px 12px;gap:6px;font:14px/1.25 Panel;box-shadow:0 2px 6px #0003;z-index:4}
+#notice[hidden]{display:none}
+#notice strong{display:block;color:#ffca6d;text-transform:uppercase;letter-spacing:.09em}
+#notice button{height:42px;flex-shrink:0}
+#hidePeople{margin-left:auto;border:1px solid #ffffff55;padding:0 8px;border-radius:3px}
+#dismiss{width:36px;font:22px sans-serif}
+body:has(#notice:not([hidden])) :is(#toasts,#response){visibility:hidden}
+#views{gap:0}
+#views label,#views button{border-radius:0;border-left:1px solid #ffffff1f;background:linear-gradient(#26343d,#162027);box-shadow:inset 0 1px #ffffff14}
+#views label{border-radius:5px 0 0 5px}
+#views #replay,.replaying #views #xray{border-radius:0 5px 5px 0}
+#views label:after{border-top-color:#a5b7c1}
+#views #xray[aria-pressed=true]{border:1px solid #499a98;background:#144245}
+#strip button{background:#131d24cf}
+#strip button:active,#focus:active{background:#111}
+#menu{inset:auto 0 0;height:min(62dvh,490px);border-top:1px solid #66747d;background:#171d21;box-shadow:0 -6px 18px #0003;backdrop-filter:none;overscroll-behavior:contain}
+#menu .in{padding-top:0;padding-bottom:calc(var(--sb) + 92px)}
+#tabs{display:flex;justify-content:center;position:sticky;top:0;background:#20282e;z-index:2;box-shadow:0 1px #080e12;padding-inline:var(--sl) var(--sr)}
+#tabs button{font:15px Panel;flex:1;max-width:110px;text-transform:uppercase;color:#b9c6cd;height:46px;border-bottom:2px solid transparent}
+#tabs button[aria-pressed=true]{color:#ffcb69;border-color:currentColor}
+#menu .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#menu .three,#menu #mPlane{grid-template-columns:repeat(3,minmax(0,1fr))}
+#menu h2{margin:14px 0 7px;color:#a2b3bb;font-size:12px}
+#menu :is(.chip,.tog,.sl){border-color:#3b484f;background:#222c32;padding:8px 10px}
+#menu .chip.sel{border-color:#c99649;background:#342f25}
+#menu .chip.sel b{color:#ffcd74}
+#menu #mPlane i{font-size:10px}
+#menu .chip i{line-height:1.15}
+#menu .chip b{font-size:15px}
+#menu .fail b{color:#ff9d8c}
+#bar{padding-block:8px calc(var(--sb) + 10px);background:#14191d;border-top:1px solid #39434a}
+#bar .btn{height:42px}
+#bar .btn.ghost{background:#222c32}
+#menu.show~#bar{display:block}
+@media(max-width:520px){
+#brand{font-size:16px}
+#brand svg{width:23px}
+#views{left:calc(var(--sl) + 3vw);bottom:calc(var(--deck) + var(--sb) + 14px);z-index:1}
+#strip{bottom:calc(var(--deck) + var(--sb) + 58px);pointer-events:none}
+#strip button{position:fixed;bottom:calc(var(--deck) + var(--sb) + 14px);min-width:38px;height:40px;pointer-events:auto}
+#bZin{right:calc(var(--sr) + 3vw)}
+#bZout{right:calc(var(--sr) + 3vw + 40px)}
+#strip #center{position:static;height:30px;font-size:11px}
+#strip #wind{margin:0}
+#strip #info,#strip #wind{line-height:24px}
+#views button{padding:0 10px}
+}
+@media(max-width:365px){
+#views label select{padding-left:8px}
+#views svg{display:none}
+#views button{padding:0 8px}
+#tabs button{font-size:13px}
+#menu #mPlane i{display:none}
+#menu :is(.chip,.tog,.sl){padding:6px}
+}
+@media(max-height:550px){
+#focus{top:calc(var(--st) + 4px);height:36px}
+#menu{height:82dvh}
+#notice{top:calc(var(--st) + 4px);width:60vw;font-size:12px;padding:3px 5px}
+#tabs button{height:37px}
+#menu .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+#bar{padding-block:4px calc(var(--sb) + 4px)}
+#bar .btn{height:36px}
+}

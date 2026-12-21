@@ -73,10 +73,12 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 <button id="bReset" aria-label="Restart flight"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5"/></svg></button>
 </header>
 <canvas id="map" hidden></canvas>
+<button id="focus" aria-label="Hide interface" title="Hide interface" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
+<aside id="notice" hidden role="status"><span><strong>Impact warning</strong>Passengers move suddenly in a crash.</span><button id="hidePeople">Hide people</button><button id="dismiss" aria-label="Dismiss warning">×</button></aside>
 <div id="response" hidden role="status"></div>
 <nav id="views" aria-label="View controls">
 <label><svg viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4z"/></svg>
-<select id="camera" aria-label="Camera"><option value="follow">Follow</option><option value="wide">Wide</option><option value="nose">Cockpit</option><option value="wing">Wing</option><option value="tail">Tail</option><option value="fixed">Fixed</option><option value="free">Free</option><option value="rescue">Rescue</option></select></label>
+<select id="camera" aria-label="Camera"><option value="follow">Follow</option><option value="wide">Wide</option><option value="cabin">Cabin</option><option value="nose">Cockpit</option><option value="wing">Wing</option><option value="tail">Tail</option><option value="fixed">Fixed</option><option value="free">Free</option><option value="rescue">Rescue</option></select></label>
 <button id="xray" aria-pressed="false">X-RAY</button>
 <button id="replay" disabled>↶ REPLAY</button>
 </nav>
@@ -116,20 +118,31 @@ input[type=range]{width:100%;accent-color:var(--amber);touch-action:pan-x;height
 </div>
 </section></div>
 <div id="menu">
+  <div id="tabs" aria-label="Settings sections">
+    <button data-page="flight">Flight</button><button data-page="weather">Weather</button>
+    <button data-page="options">Options</button><button data-page="failures">Failures</button><button data-page="guide">Guide</button>
+  </div>
   <div class="in">
-    <h1>FLIGHT<em>IO</em></h1>
+    <div id="flight" class="page">
     <h2>Aircraft</h2><div class="grid" id="mPlane"></div>
     <h2>Start</h2><div class="grid" id="mStart"></div>
+    </div><div class="page" hidden id="weather">
     <h2>Time of day</h2><div class="grid three" id="mTime"></div>
     <h2>Weather</h2>
     <label class="sl">Wind<input type="range" id="mWind" min="-15" max="15" step="1"><output id="mWindV"></output></label>
     <label class="sl">Turbulence<input type="range" id="mGust" min="0" max="1" step="0.05"><output id="mGustV"></output></label>
+    </div><div class="page" hidden id="options">
     <h2>Options</h2><div id="mToggles"></div>
+    </div><div class="page" hidden id="failures">
     <h2>Failures</h2><div class="grid" id="mFail"></div>
+    </div><div class="page" hidden id="guide">
+    <h2>Inside the cabin</h2>
+    <p class="help">Select <b>Cabin</b> in the camera selector. Drag along the seats and pinch to zoom. Passenger motion can be sudden during impacts. Turn off <b>Show people</b> in Options to hide the figures. Use the corner icon to clear the screen, then tap it again to restore controls.</p>
     <h2>Replay and rescue</h2>
     <p class="help">Choose <b>Impact test</b> or <b>Ditching</b> to try a crash. Tap <b>Replay</b> to pause the flight, then drag the timeline or jump to first contact. Restarting clears the recording. Switch cameras and toggle <b>X-ray</b> during flight or replay. Use <b>Rescue</b> to follow the evacuation after the aircraft slows. SOS is simulated.</p>
     <h2>How to fly</h2>
     <p class="help">Release <b>BRK</b> and move the right lever to full throttle. At the indicated rotation speed, drag the left stick <b>down</b> to pull the nose up; holding it also re-trims. <b>BRK</b> holds the wheels and raises spoilers; on the airliner it adds reverse thrust at idle above 16 kt. Pinch or use +/− to zoom.<br>Keyboard: <b>↑ ↓</b> pitch · <b>Shift / Ctrl</b> thrust · <b>G</b> gear · <b>F / V</b> flaps · <b>B</b> brake · <b>E</b> engines · <b>T</b> slow motion · <b>R</b> restart · <b>M</b> menu.</p>
+    </div>
   </div>
 </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>

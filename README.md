@@ -39,6 +39,10 @@ See [the realism audit](AUDIT.md) for the scenarios, changes and model limitatio
 
 The view selector works in live flight and replay. Follow and Wide track the main section. Cockpit, Wing and Tail follow their respective structural nodes, even after separation. Fixed holds a world position. Free lets you pan. Rescue tracks the exit once evacuation starts. Turn on **X-ray** to see the side cutaway, passenger seats and cargo.
 
+Choose **Cabin** for a close-up cutaway. Drag to pan and pinch to zoom. The corner icon at the top right hides or restores the controls. Flight continues while the controls are hidden. Use **Hide people** on the impact warning or **Menu → Options → Show people** to control visibility in live flight and replay.
+
+Each visible passenger has ten spring-driven joints responding to local acceleration and rotation. The hips stay anchored to the seat. This is a non-graphic side view with joint limits and no individual limb collision solver.
+
 SOS is a simulated event and does not contact emergency services. Once the wreck slows, the game stages a response vehicle or raft. The count represents one visible row of seats. Only intact bays connected to the main wreck contribute to the exit sequence. Remaining seats are marked for search. This is a visual simulation with no injury prediction.
 
-Run `node tests/recorder.mjs` to check that replay preserves the live simulation, structural damage, debris and emergency response.
+Run `node tests/recorder.mjs` to check that replay preserves the live simulation, passenger poses, structural damage, debris and emergency response.

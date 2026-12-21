@@ -1,3 +1,4 @@
+import { initializeRigs, drawOccupant } from './occupants.js';
 // One visible longitudinal seat row in the side projection.
 const colors=['#39b8b4','#ee9154','#d6e0ea','#698ede','#e9bc55','#bc81b1'];
 export function seatCabin(a) {
@@ -6,6 +7,7 @@ export function seatCabin(a) {
     (a.spec.id==='finch'?[-.2]:[.9,2.3]).map(x=>a.layers.fus.find(c=>c.x0<=x&&c.x1>x));
   a.seats=seats.filter(Boolean);
   a.seats.forEach((c,i)=>c.seat=i);
+  initializeRigs(a);
   a.evacStart=null;
 }
 
@@ -86,10 +88,13 @@ export function drawCabin(c,V,a) {
       c.fillStyle='#182636';c.fillRect(width*.12,-size*.84,.14,size*.84);
       c.fillRect(width*.15,-size*.32,width*.54,.16);
       c.fillStyle='#9aaab1';c.fillRect(width*.13,-size*.85,.14,.1);
-      if(!a.rescue?.order.slice(0,departed).includes(bay.seat)) person(c,width*.4,-.05,size,bay.seat,'sit');
+      c.fillStyle='#6383a0';c.fillRect(width*.16,-size*.34,width*.5,.06);
+      c.fillStyle='#d9e0e0';c.fillRect(width*.13,-size*.86,.15,.095);
+      c.fillStyle='#9eaeb4';c.fillRect(width*.18,-size*.53,width*.28,.036);
+      if(a.people && !a.rescue?.order.slice(0,departed).includes(bay.seat)) drawOccupant(c,a,bay.seat,width,size);
     }
     if(bay.sub==='cockpit' && a.spec.id==='meridian' && bay.lx>13 && bay.lx<14.5){
-      person(c,width*.4,-.05,1.17,2,'sit');
+      if(a.people) person(c,width*.4,-.05,1.17,2,'sit');
       c.fillStyle='#6ce1c3';c.fillRect(width*.75,-.74,width*.2,.085);
     }
     c.restore();
@@ -124,7 +129,7 @@ export function drawRescue(c,V,a) {
     for(let i=0;i<3;i++)rect('#acb6b6',x+2.16+i*1.1,y-1.99,.96,.63);
     for(const k of [.95,4.6]){circle('#202428',x+k,y-.48,.5);circle('#909ca4',x+k,y-.48,.22)}
     rect(a.fx.enabled && Math.sin(t*12)>0?'#fef8d1':'#cd3431',x+.4,y-2.9,.8,.24);
-    if(t>3){
+    if(t>3 && a.people){
       person(c,x-1,y,1.72,4,'stand');
       rect('#e4fa8f',x-1.25,y-1,.43,.085);
       rect('#ffcb43',x-1.34,y-1.78,.55,.12);
@@ -137,6 +142,7 @@ export function drawRescue(c,V,a) {
   if(t>2 && a.fx.enabled) {
     circle(Math.sin(t*9)>0?'#fd5e39':'#813e36',a.ditched?4:staging+10+offset,a.ditched?-.7:ground(staging+10+offset)-2.2,.11);
   }
+  if(!a.people) { c.restore(); return; }
   for(let i=0;i<evacuated(a);i++){
     const age=t-.6-i*.55, target=a.ditched?5+i*.5:staging+i*.44;
     const x=Math.min(target,age*(a.ditched?3:2.3));
