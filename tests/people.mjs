@@ -77,4 +77,19 @@ assert.ok(a.dolls.filter(d=>d.state==='walk'||d.state==='idle').every(d=>!d.dead
   assert.ok(fatal.every(i=>a.mood[i]===6));
   if(a.rescue) assert.ok(fatal.every(i=>!a.rescue.order.includes(i)));
 }
-console.log('Character model, gait contact, ragdoll ejection, recovery, injuries, casualties and replay passed');
+// Calm cruise: passengers keep to their own activities. A hull breach at altitude
+// pulls the passengers by the hole out into the slipstream, and the fall kills them.
+{
+  const world=new World(),sim=new Sim(world),fx=new FX(world);fx.sim=sim;
+  const a=new Aircraft(sim,world,fx,'meridian',{x:600,alt:3000,speed:180,gamma:0,throttle:.7});
+  decorate(a);seatCabin(a);
+  const run=n=>{for(let i=0;i<n;i++){for(let j=0;j<6;j++){a.applyForces(1/600);sim.step(1/600)}world.time+=.01;a.update(.01);fx.update(.01,a.wind);stepRigs(a,.01);updateRescue(a);}};
+  run(500);
+  assert.ok(Array.from(a.mood).every(m=>m>=10));
+  a.fail('breach');
+  run(4000);
+  const out=a.rigs.filter(r=>r.out);
+  assert.ok(out.length>=1 && out.length<a.seats.length/2);
+  assert.ok(a.dolls.length===out.length && a.dolls.every(d=>d.dead));
+}
+console.log('Character model, gait contact, ragdoll ejection, recovery, injuries, casualties, activities, decompression and replay passed');

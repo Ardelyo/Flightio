@@ -477,6 +477,16 @@ export class Aircraft {
       for (const m of this.nodes) { const d = Math.hypot(m.x - n.x, m.y - n.y); if (d < 7) this.addFire(m, rnd(10, 30), 1); }
       for (const cl of this.cells) if (Math.hypot(cl.n[0].x - n.x, cl.n[0].y - n.y) < this.spec.R * 2.2) for (const bm of cl.beams) if (Math.random() < 0.7) this.sim.breakBeam(bm, 40);
       void c;
+    } else if (kind === 'breach') {
+      // a window-belt panel lets go: two members of one cabin bay fail and the skin tears open
+      const cab = this.seats?.length ? this.seats : this.cells.filter(c => c.sub === 'cabin');
+      const c = cab[Math.floor(cab.length * (0.3 + 0.4 * Math.random()))];
+      if (c) {
+        const n = c.n[0];
+        this.fx.snap(n.x, n.y, 1); this.fx.flash(0.08);
+        for (const bm of c.beams.filter(b => b.role === 'str' || b.role === 'frame').slice(0, 2)) this.sim.breakBeam(bm, 25);
+        this.shed(c, true); c.skin = 2;
+      }
     } else if (kind === 'fuel') { this.fuel = 0; this.say('FUEL EXHAUSTED', 'warn'); }
   }
 

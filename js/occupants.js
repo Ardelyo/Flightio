@@ -48,7 +48,7 @@ function perceive(a,dt){
     r.smoke+=(Math.min(1,smoke)-r.smoke)*dt*(smoke>r.smoke?1.6:.35);
     r.phase+=dt*(2.7+r.fear*4);
     r.shock=Math.max(0,r.shock-dt*.6);
-    const danger=Math.max(r.shock,imminent?1:0,a.dead ? .5 : 0,a.stall ? .45 : 0,r.smoke);
+    const danger=Math.max(r.shock,a.breachT!=null&&a.airborne?.9:0,imminent?1:0,a.dead ? .5 : 0,a.stall ? .45 : 0,r.smoke);
     // awareness short of fear: a jolt, a lurch, an alarm or flames out of the window
     const jolt=Math.min(1,Math.max(0,Math.abs((a.gN??1)-1)-.3)*1.8), seen=a.airborne&&a.fires.length?.7:0, alarm=a.stall||a.overspeed?.6:0;
     const notice=Math.max(jolt,seen,alarm,r.shock,danger);
@@ -60,6 +60,7 @@ function perceive(a,dt){
   }
 }
 function gesture(a,i,r){
+  if(r.out){a.mood[i]=7;return;}
   if(r.fatal){
     // slumped forward in the belt, head down, no breathing
     a.mood[i]=6; const g=r.goal; g.set(r.rest); g[0]=.78; g[1]=.65; return;
@@ -115,7 +116,45 @@ function activity(a,i,r,g){
   }
 }
 
+// A breach in a pressurised cabin in flight: the escaping air drags the nearest
+// passengers out through the hole. Pull grows with cabin pressure (altitude) and
+// airspeed, and fades as the pressure equalises over a few seconds.
+function decompress(a,dt){
+  if(!a.airborne || a.agl<8) return;
+  let hole=-1, size=0;
+  for(let j=0;j<a.seats.length;j++){
+    const b=a.seats[j], open=b.dead?1.3:b.skin>=2?1:b.skin>=1?.45:0;
+    if(open>size){size=open;hole=j;}
+  }
+  if(hole<0) return;
+  if(a.breachT==null){
+    a.breachT=a.t;
+    const b=a.seats[hole], n=b.n[0];
+    for(let k=0;k<28;k++) a.fx.dust(n.x+(Math.random()-.5)*2,n.y+Math.random()*1.6,n.vx*.9+(Math.random()-.5)*8,n.vy+(Math.random()-.5)*6,.3+Math.random()*.4,1.2+Math.random(),1);
+    for(const r of a.rigs) r.shock=1;
+    a.say?.('DECOMPRESSION','bad');
+  }
+  const age=a.t-a.breachT, dp=Math.min(1,a.alt/2400)*Math.exp(-age/5), wind=Math.min(1,a.V/140);
+  const pull=size*(dp*1.6+wind*.5), surge=size*dp*1.6;
+  if(pull<.08) return;
+  const hb=a.seats[hole], hx=(hb.n[0].x+hb.n[1].x)/2;
+  for(let i=0;i<a.seats.length;i++){
+    const rig=a.rigs[i], bay=a.seats[i];
+    if(rig.out || bay.dead) continue;
+    const d=Math.abs(i-hole), rate=d===0?pull*4:surge*(d===1?.7:d===2?.12:0);
+    if(Math.random()>=rate*dt) continue;
+    // sucked out: at height and speed there is no surviving the fall or the slipstream
+    rig.out=true; rig.fatal=rig.fatal||a.agl>40||a.V>90;
+    const doll=eject(a,bay,i,a.pose), [l,r]=bay.n;
+    // out through the hole and straight into the slipstream, which sweeps them aft
+    const cx=(l.x+r.x)/2, fx=a.fwd??1, fy=a.fwdY??0, toward=clamp((hx-cx)*.8,-4,4), kick=3+5*pull;
+    const kx=toward-fx*kick, ky=-fy*kick-1.5-pull;
+    for(const q of doll.prev){q[0]-=kx*.005;q[1]-=ky*.005;}
+  }
+}
+
 export function stepRigs(a,dt){
+  decompress(a,dt);
   perceive(a,dt);
   for(let i=0;i<a.seats.length;i++){
     const bay=a.seats[i], rig=a.rigs[i];
@@ -170,6 +209,7 @@ export function stepRigs(a,dt){
 // The same character model (people.js) is used in the seat, on the slide
 // and outside, so a passenger keeps their look through the whole sequence.
 export function drawOccupant(c,a,id,w,size){
+  if(a.mood[id]===7) return;
   const L=look(id);
   c.save(); c.translate(w*.38,-.06-.36*size);
   const m=a.mood[id], gone=m===6, act=m>=10?m-10:-1, blink=Math.sin(a.t*1.3+L.phase*3)>.985?0:1;
@@ -180,6 +220,18 @@ export function drawOccupant(c,a,id,w,size){
     : {mood:act>=0?0:m,t:a.t,eyes:blink};
   const P=figure(c,L,seated(a.pose,id*joints.length),size,1,o);
   if(act>=0){c.save();c.scale(size*L.h,size*L.h);prop(c,L,P,act,a.t,id);c.restore();}
+  if(a.breachT!=null) mask(c,a,P,size*L.h,id);
+  c.restore();
+}
+// oxygen mask dropped from the ceiling panel: swinging until it is pulled to the face
+function mask(c,a,P,k,id){
+  const age=a.t-a.breachT, on=age>2.5+hsh(id*5.3)*3 && a.mood[id]!==6;
+  const top=-.95/k, sw=Math.sin(a.t*3+id)*Math.max(0,1-age/6)*.05;
+  c.save();c.scale(k,k);
+  const fx=on?P.hd[0]+.06:.32+sw, fy=on?P.hd[1]+.04:Math.min(-.2,top+Math.min(1,age*2)*.55);
+  c.strokeStyle='#d8dde0';c.lineWidth=.012;c.beginPath();c.moveTo(.3,top);c.quadraticCurveTo(.3+sw,(top+fy)/2,fx,fy-.03);c.stroke();
+  c.fillStyle='#f2c230';c.beginPath();c.ellipse(fx,fy,.035,.045,0,0,7);c.fill();
+  c.strokeStyle='#e9e2c9';c.lineWidth=.008;c.beginPath();c.ellipse(fx,fy+.06,.03,.02,0,0,7);c.stroke();
   c.restore();
 }
 export const REST=joints.map(j=>j[0]);

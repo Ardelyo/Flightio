@@ -378,7 +378,7 @@ function buildMenu() {
   g.oninput = () => { cfg.gust = +g.value; lab(); save(); applyCfg(); };
   lab();
   const f = $('mFail'); f.innerHTML = '';
-  for (const [k, label] of [['engfire', 'Engine fire'], ['engout', 'Engine out'], ['wing', 'Wing failure'], ['tail', 'Tail break-up'], ['gear', 'Gear jam'], ['bomb', 'Cargo blast'], ['fuel', 'Empty tanks']]) {
+  for (const [k, label] of [['engfire', 'Engine fire'], ['engout', 'Engine out'], ['wing', 'Wing failure'], ['tail', 'Tail break-up'], ['gear', 'Gear jam'], ['bomb', 'Cargo blast'], ['breach', 'Hull breach'], ['fuel', 'Empty tanks']]) {
     const b = document.createElement('button'); b.className = 'chip fail'; b.innerHTML = `<b>${label}</b>`;
     b.addEventListener('click', () => { openMenu(false); ac.fail(k); syncButtons(); });
     f.appendChild(b);

@@ -204,7 +204,7 @@ export function panelPaint(ctx,mapping){
 const hsh = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 // What is left of a skin panel once its bay has been torn apart: ragged strips
 // still riveted along whichever edges kept their frame or stringer.
-function drawRemnant(ctx, V, c) {
+function drawRemnant(ctx, V, c, reach = 1) {
   const ns = c.n, m = ns.length;
   if (!c.beams || c.skin >= 2 && !c.col) return;
   let cx = 0, cy = 0; for (const n of ns) { cx += n.lx / m; cy += n.ly / m; }
@@ -215,7 +215,7 @@ function drawRemnant(ctx, V, c) {
     // inward normal in rest space, turned with the edge
     const mx = (A.lx + B.lx) / 2, my = (A.ly + B.ly) / 2, ix = cx - mx, iy = cy - my, il = Math.hypot(ix, iy) || 1;
     const nx = (ix * Math.cos(rot) - iy * Math.sin(rot)) / il, ny = (ix * Math.sin(rot) + iy * Math.cos(rot)) / il;
-    const seed = A.id * 31 + B.id * 7, depth = il * (.25 + .3 * hsh(seed));
+    const seed = A.id * 31 + B.id * 7, depth = il * (.25 + .3 * hsh(seed)) * reach;
     const K = 7;
     ctx.beginPath(); ctx.moveTo(sx(V, A.x), sy(V, A.y)); ctx.lineTo(sx(V, B.x), sy(V, B.y));
     const jag = [];
@@ -270,7 +270,10 @@ function drawCell(ctx, V, c, people) {
     ctx.fillStyle='#b7c2c4';ctx.fillRect(.018,0,.043,1);
     ctx.fillStyle='#202932';
     for(let i=1;i<12;i++)ctx.fillRect(.029,i/12,.022,.015);
-    ctx.restore(); return;
+    ctx.restore();
+    // the sheet did not come away cleanly: ragged lips stay riveted round the hole
+    if (c.kind === 'fus') drawRemnant(ctx, V, c, .55);
+    return;
   }
   const torn = c.skin === 1;
   if (torn) {
