@@ -1,3 +1,4 @@
+import {trace,drawInterior} from './acdraw.js';
 import {escapeRoute,laneAt} from './routes.js';
 import {airlift,drawHelicopter,smooth,spacing} from './airlift.js';
 import { initializeRigs, drawOccupant } from './occupants.js';
@@ -104,54 +105,34 @@ export function drawCabin(c,V,a) {
   function within(draw){
     const open=a.layers.fus.filter(shown); if(!open.length) return;
     c.save();c.setTransform(V.dpr,0,0,V.dpr,0,0);c.beginPath();
-    for(const bay of open){bay.n.forEach((n,i)=>i?c.lineTo(X(n.x),Y(n.y)):c.moveTo(X(n.x),Y(n.y)));c.closePath();}
+    for(const bay of open) trace(c,V,bay);
     c.clip();draw();c.restore();
   }
   function drawBay(bay,back,front) {
-    const [l,r,tr,tl]=bay.n;
+    const [l,r]=bay.n;
     const width=Math.hypot(r.x-l.x,r.y-l.y);
     if(width<.12) return;
+    const at=X((l.x+r.x)/2), reach=width*z*1.5+4*z; if(at<-reach || at>V.cw*2+reach) return;
     c.save();c.setTransform(V.dpr,0,0,V.dpr,0,0);
-    c.beginPath();for(const n of bay.n)c.lineTo(X(n.x),Y(n.y));c.closePath();c.clip();
+    c.beginPath();trace(c,V,bay);c.clip();
+    if(back && a.xray){drawInterior(c,V,bay,a,false);c.setTransform(V.dpr,0,0,V.dpr,0,0);}
     c.translate(X(l.x),Y(l.y)); c.rotate(Math.atan2(l.y-r.y,r.x-l.x));c.scale(z,z);
-    const height=(Math.hypot(tl.x-l.x,tl.y-l.y)+Math.hypot(tr.x-r.x,tr.y-r.y))/2;
-    if(back && a.xray){
-      const g=c.createLinearGradient(0,-height,0,0);
-      g.addColorStop(0,'#0a1d29');g.addColorStop(.6,'#264456');g.addColorStop(1,'#0c2231');
-      c.fillStyle=g;c.fillRect(-width,-2*height,width*3,height*3);
-      c.fillStyle='#7aafbd';c.fillRect(0,-height,.035,height);c.fillRect(0,-.05,width,.05);
-      c.fillStyle='#91dee1';c.fillRect(.08,-height*.88,width-.15,.035);
-      if(bay.sub==='cabin'){
-        // Recessed overhead lockers, individual latches and service strip.
-        const top=-height*.98;
-        c.fillStyle='#b6c6c9';c.fillRect(.02,top,width-.04,.12);
-        c.fillStyle='#4a6170';c.fillRect(.02,top+.105,width-.04,.04);
-        c.fillStyle='#162e3a';c.fillRect(width*.44,top+.054,width*.12,.028);
-        c.fillStyle=bay.soot>.2?'#f59338':'#ffe2a6';c.fillRect(width*.6,top+.15,.09,.024);
-        c.fillStyle='#afc7c8';c.fillRect(.04,-.045,width-.08,.016);
-      }
-      if(bay.sub==='hold'){
-        for(let i=0;i<2;i++){
-          c.fillStyle=i?'#a3724b':'#617ca2';c.fillRect(width*(.06+i*.47),-.7,width*.4,.63);
-          c.fillStyle='#152535';c.fillRect(width*(.24+i*.47),-.7,.05,.63);
-        }
-      }
-    }
-    if(front && bay.seat!=null){
+        if(front && bay.seat!=null){
       const size=bodySize(a), lift=seatLift(a);
       c.save();
+      const box=(col,x,y,w,h,r)=>{c.fillStyle=col;c.beginPath();c.roundRect(x,y,w,h,r);c.fill();};
       if(lift){c.fillStyle='#22313d';c.fillRect(width*.16,-lift-size*.2,width*.5,lift+size*.2);c.translate(0,-lift);}
-      c.fillStyle='#182636';c.fillRect(width*.12,-size*.84,.14,size*.84);
-      c.fillRect(width*.15,-size*.32,width*.54,.16);
-      c.fillStyle='#9aaab1';c.fillRect(width*.13,-size*.85,.14,.1);
-      c.fillStyle='#6383a0';c.fillRect(width*.16,-size*.34,width*.5,.06);
-      c.fillStyle='#d9e0e0';c.fillRect(width*.13,-size*.86,.15,.095);
-      c.fillStyle='#9eaeb4';c.fillRect(width*.18,-size*.53,width*.28,.036);
+      const burnt=bay.soot>.5, cloth=burnt?'#1d1a18':a.spec.id==='meridian'?'#234a5c':a.spec.id==='finch'?'#5a4636':'#2f3a33', lit=burnt?'#2b2623':a.spec.id==='meridian'?'#3b7385':a.spec.id==='finch'?'#8a6d52':'#54665a';
+      // legs and rail, life vest pouch, cushion, back, armrest, headrest cover and the pocket behind
+      c.strokeStyle='#8b979d';c.lineWidth=.035;c.beginPath();c.moveTo(width*.24,-size*.2);c.lineTo(width*.2,-.02);c.moveTo(width*.56,-size*.2);c.lineTo(width*.6,-.02);c.moveTo(width*.14,-.025);c.lineTo(width*.68,-.025);c.stroke();
+      box('#c9a23c',width*.34,-size*.2,width*.16,.05,.015);
+      box(cloth,width*.15,-size*.34,width*.55,.18,.06);box(lit,width*.17,-size*.345,width*.5,.06,.03);
+      box(cloth,width*.1,-size*.86,.17,size*.72,.06);box(lit,width*.1+.12,-size*.8,.045,size*.5,.02);
+      box('#142230',width*.1-.03,-size*.5,.05,size*.18,.015);box('#e8e3d2',width*.1-.02,-size*.54,.03,.07,.005);
+      box(burnt?'#4b4540':'#e4eaea',width*.1-.005,-size*.88,.18,.15,.04);box('#ff6b4a',width*.1-.005,-size*.88+.125,.18,.018,0);
+      box('#9eaeb4',width*.2,-size*.54,width*.27,.045,.02);
       c.restore();
       if(a.people) drawOccupant(c,a,bay.seat,width,size);
-    }
-    if(front && bay.sub==='cockpit' && a.spec.id==='meridian' && bay.lx>14 && bay.lx<14.5){
-      c.fillStyle='#6ce1c3';c.fillRect(width*.75,-.74,width*.2,.085);
     }
     c.restore();
   }

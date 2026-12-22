@@ -83,7 +83,8 @@ export class FX {
     this.trim();
   }
   item(kind, x, y, vx, vy) {
-    const seat = kind === 'seat';
+    const seat = kind === 'seat', part = { bin: 6, cart: 7, duct: 8 }[kind]; // locker door, galley cart, air duct
+    if (part) { this.debris.push({ kind: part, pts: null, x, y, vx: vx + rnd(-4, 4), vy: vy + rnd(0, 6), a: rnd(6.28), va: rnd(-8, 8), col: '#c4cdd1', r: part === 7 ? .5 : .42, drag: .03, rest: 0, age: 0 }); this.trim(); return; }
     this.debris.push({ kind: seat ? 2 : 3, pts: null, x, y, vx: vx + rnd(-4, 4), vy: vy + rnd(0, 6), a: rnd(6.28), va: rnd(-8, 8), col: seat ? '#2f5fa8' : ['#7a4b2a', '#2d2f36', '#a33b3b', '#2e6b4f'][Math.random() * 4 | 0], r: seat ? .64 : .34, drag: 0.02, rest: 0, age: 0 });
     this.trim();
   }
@@ -248,7 +249,7 @@ export class FX {
         const cs = Math.cos(d.a), sn = Math.sin(d.a);
         if (!d.pts) {
           const extent=(x,y)=>W.height(d.x+cs*x-sn*y)-gh-sn*x-cs*y;
-          const corners=d.kind===2?[[-.22,-.49],[-.22,.58],[-.06,.58],[.38,-.08],[.38,-.24]]:[[-.28,-.18],[-.28,.18],[.28,-.18],[.28,.18]];
+          const corners=d.kind===2?[[-.22,-.49],[-.22,.58],[-.06,.58],[.38,-.08],[.38,-.24]]:d.kind===7?[[-.2,-.42],[-.2,.42],[.2,-.42],[.2,.42]]:d.kind===6?[[-.42,-.07],[-.42,.07],[.42,-.07],[.42,.07]]:[[-.28,-.18],[-.28,.18],[.28,-.18],[.28,.18]];
           return Math.max(...corners.map(([x,y])=>extent(x,y)));
         }
         let bottom = -Infinity;

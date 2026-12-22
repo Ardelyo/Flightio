@@ -940,7 +940,8 @@ export class Aircraft {
       this.arcing.add(c);
     }
     if(c.win) emit(this,'shatter',ns[0],12,'glass');
-    if (c.sub === 'cabin') { if (c.seat!=null && (ns.some(n=>n.comp!==ns[0].comp)||c.beams.filter(b=>b.broken).length>=c.beams.length-2)) fx.item('seat', cx + rnd(-0.4, 0.4), cy - 0.2, vx, vy); fx.frag(cx, cy, vx, vy, 3, '#e9d9a8', 6); }
+    if (c.sub === 'cabin') { if (c.seat!=null && (ns.some(n=>n.comp!==ns[0].comp)||c.beams.filter(b=>b.broken).length>=c.beams.length-2)) fx.item('seat', cx + rnd(-0.4, 0.4), cy - 0.2, vx, vy); fx.frag(cx, cy, vx, vy, 3, '#e9d9a8', 6); if (Math.random() < .5) fx.item('bin', cx, cy + .5, vx, vy); if (Math.random() < .35) fx.item('duct', cx, cy + .6, vx, vy); }
+    else if (c.sub === 'aft' && c.row === 1 && Math.random() < .6) fx.item('cart', cx, cy, vx, vy);
     else if (c.sub === 'hold') { for (let i = 0; i < 2; i++) if (Math.random() < 0.55) fx.item('bag', cx + rnd(-0.4, 0.4), cy, vx, vy); }
     else if (c.kind === 'wing' || c.kind === 'fin' || c.kind === 'stab') fx.frag(cx, cy, vx, vy, 3, '#7d8792', 5);
   }
@@ -986,6 +987,8 @@ export class Aircraft {
     if (list.length) for (const c of this.cells) {
       if (c.soot >= 1) continue;
       for (const n of c.n) if (n.fire) { c.soot = Math.min(1, c.soot + dt * 0.12); break; }
+      // a pool fire beside the wreck blackens the side of it as well
+      for (const g of fx.gfires) if (Math.abs(g.x - c.n[0].x) < 2 + g.size * 2.5 && c.n[0].y - W.height(g.x) < 5) { c.soot = Math.min(1, c.soot + dt * .05); break; }
     }
     fx.fireLevel = list.length;
   }
