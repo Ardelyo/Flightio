@@ -1,10 +1,16 @@
 /* Shared type, colour and the menu. The cockpit itself is in deck.css. */
-@font-face{font-family:Panel;src:url(fonts/panel.ttf)}
+/* One family: Barlow Condensed for labels and numbers, Barlow for sentences. The weights are declared as
+   ranges so the browser never fakes a bold or a slant. Marks holds the arrows and stars Barlow lacks. */
+@font-face{font-family:Panel;src:url(fonts/panel.ttf);font-weight:100 900}
+@font-face{font-family:Text;src:url(fonts/text.woff2);font-weight:100 900}
+@font-face{font-family:Panel;src:url(fonts/marks.woff2);font-weight:100 900;unicode-range:U+2190-2193,U+2197,U+25B2,U+25B6,U+25BC,U+25C0,U+25CF,U+2605-2606,U+2715}
+@font-face{font-family:Text;src:url(fonts/marks.woff2);font-weight:100 900;unicode-range:U+2190-2193,U+2197,U+25B2,U+25B6,U+25BC,U+25C0,U+25CF,U+2605-2606,U+2715}
+html{font-synthesis:none}
 :root{--mono:Panel,sans-serif;--dim:#c2c6cb;--pick:#f0f2ed;--panel:#222c32;--line:#505052}
 
 /* the name shows with the menu; in flight the sky stays empty */
 #brand{display:none;position:fixed;top:calc(var(--st) + 14px);left:calc(var(--sl) + 14px);align-items:center;gap:6px;color:#fff;
-  font:italic 20px Panel,sans-serif;letter-spacing:.045em;pointer-events:none}
+  font:21px Panel,sans-serif;letter-spacing:.03em;pointer-events:none}
 #brand svg{width:28px}
 body:has(#menu[open]) #brand{display:flex}
 @media(orientation:landscape){#brand{left:calc(var(--sl) + var(--rail) + 14px)}}
@@ -24,22 +30,22 @@ body.focus :is(#deck,#result,#transport,#views){display:none!important}
 #notice{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 8px);z-index:5;width:min(94vw,520px);
   display:flex;align-items:center;gap:6px;padding:7px 6px 7px 12px;border-radius:8px;background:#14222b;color:#e9f0f2;font:14px/1.25 Panel,sans-serif;box-shadow:0 2px 6px #0006}
 #notice[hidden]{display:none}
-#notice strong{display:block;letter-spacing:.06em}
+#notice strong{display:block}
 #notice button{height:44px;flex-shrink:0}
 #hidePeople{margin-left:auto;border:1px solid #ffffff55;padding:0 8px;border-radius:6px}
-#dismiss{width:44px;font:22px sans-serif}
+#dismiss{width:44px;font:22px Panel,sans-serif}
 
-#frames{position:fixed;top:calc(8px + var(--st,0px));left:calc(var(--sl) + var(--rail) + 8px);pointer-events:none;background:#0b141dcc;color:#fff;padding:4px 8px;font:14px Panel,monospace;border-radius:4px;z-index:3}
+#frames{position:fixed;top:calc(8px + var(--st,0px));left:calc(var(--sl) + var(--rail) + 8px);pointer-events:none;background:#0b141dcc;color:#fff;padding:4px 8px;font:14px Panel,sans-serif;border-radius:4px;z-index:3}
 
 /* menu */
 #menu{inset:auto 0 0;height:min(78vh,500px);height:min(78dvh,calc(500px + var(--sb)));border-top:1px solid #66747d;background:#171d21;box-shadow:0 -6px 18px #0003;backdrop-filter:none;overscroll-behavior:contain}
 
 #tabs{display:flex;justify-content:center;background:#20282e;z-index:2;box-shadow:0 1px #080e12;padding-inline:var(--sl) var(--sr)}
-#tabs button{font:15px Panel;flex:1;max-width:180px;text-transform:uppercase;color:#b9c6cd;height:46px;letter-spacing:.02em;border-bottom:2px solid transparent}
+#tabs button{font:17px Panel;flex:1;max-width:180px;color:#b9c6cd;height:46px;letter-spacing:.02em;border-bottom:2px solid transparent}
 #tabs button[aria-pressed=true]{color:var(--pick);border-color:currentColor}
 #menu .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
 #menu .three,#menu #mPlane{grid-template-columns:repeat(3,minmax(0,1fr))}
-#menu h2{margin:14px 0 7px;color:#a2b3bb;font-size:12px}
+#menu h2{margin:14px 0 7px;color:#a2b3bb;font:15px/1 Panel,sans-serif;letter-spacing:0;text-transform:none}
 #menu :is(.chip,.tog,.sl){border-color:#3b484f;background:#222c32;padding:8px 10px}
 #menu .chip.sel{border-color:var(--pick);background:#3a454c}
 #menu .chip.sel b{color:var(--pick)}
@@ -64,7 +70,8 @@ body.focus :is(#deck,#result,#transport,#views){display:none!important}
 #bar .btn{height:44px}
 }
 #menu input{touch-action:pan-y;min-width:0}
-#menu .help{font-size:14px}
+#menu .help{font-size:15px}
+#menu .help a{color:#8fd0f5}
 #menu :is(.chip i,.tog i,output){color:#becbd1;font-size:12px}
 :is(button,select,.ctl):focus-visible{outline:2px solid var(--pick);outline-offset:2px}
 #menu button:focus-visible{outline-offset:-3px}
@@ -107,8 +114,8 @@ body.focus :is(#deck,#result,#transport,#views){display:none!important}
 #bbox{width:min(760px,96vw);height:min(620px,88vh);padding:0;border:1px solid #2d383e;background:#11171a;color:#e8eef1;border-radius:4px}
 #bbox[open]{display:flex;flex-direction:column}
 #bbox::backdrop{background:#000a}
-.bbhead{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #263035;font:13px/1.3 system-ui,sans-serif}
-.bbhead b{font:13px/1 Panel,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#8fd0f5}
+.bbhead{display:flex;align-items:center;gap:10px;padding:8px 10px;border-bottom:1px solid #263035;font:13px/1.3 Text,sans-serif}
+.bbhead b{font:17px/1 Panel,sans-serif;color:#8fd0f5}
 #bbGrade{flex:1;color:#c9d1d9}
 #bbClose{width:44px;height:44px;background:#222c32;border:1px solid #3b484f;color:#fff;border-radius:3px;font-size:16px}
 #bbChart{flex:1;width:100%;min-height:0;touch-action:none}

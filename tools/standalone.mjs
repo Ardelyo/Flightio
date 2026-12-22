@@ -13,7 +13,9 @@ for(const file of readdirSync(join(root,'js')).filter(f=>f.endsWith('.js'))){
   imports['flightio/'+file]=uri('text/javascript',source);
 }
 const font=uri('font/ttf',readFileSync(join(root,'fonts/panel.ttf')));
-const css=read('cockpit.css').replace('fonts/panel.ttf',font)+'\n'+read('deck.css');
+const woff=name=>uri('font/woff2',readFileSync(join(root,'fonts/'+name+'.woff2')));
+const css=read('cockpit.css').replace('fonts/panel.ttf',font)
+  .replace('fonts/text.woff2',woff('text')).replaceAll('fonts/marks.woff2',woff('marks'))+'\n'+read('deck.css');
 const html=read('index.html')
   .replace(/<link rel="manifest".*?>/,'')
   .replace('href="icon.svg"','href="'+uri('image/svg+xml',read('icon.svg'))+'"')

@@ -1,0 +1,53 @@
+plugins { id 'com.android.application' }
+
+// The game itself is copied from the repository root, so the app and the website never differ.
+def game = layout.buildDirectory.dir('game')
+def copyGame = tasks.register('copyGame', Sync) {
+    from(rootProject.file('..')) {
+        include 'index.html', 'cockpit.css', 'deck.css', 'icon.svg', 'manifest.webmanifest', 'js/**', 'fonts/**'
+    }
+    into game
+}
+
+// Signing keys stay out of the repository. See docs/play-store.md.
+def key = System.getenv('FLIGHTIO_KEYSTORE')
+
+android {
+    namespace = 'io.github.ardelyo.flightio'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'io.github.ardelyo.flightio'
+        minSdk = 26
+        targetSdk = 36
+        // every upload to Play needs a higher number
+        versionCode = (System.getenv('FLIGHTIO_VERSION_CODE') ?: '1') as int
+        versionName = '1.0.0'
+    }
+    sourceSets.main.assets.srcDir game
+    signingConfigs {
+        if (key) upload {
+            storeFile = file(key)
+            storePassword = System.getenv('FLIGHTIO_KEYSTORE_PASSWORD')
+            keyAlias = System.getenv('FLIGHTIO_KEY_ALIAS') ?: 'upload'
+            keyPassword = System.getenv('FLIGHTIO_KEY_PASSWORD') ?: System.getenv('FLIGHTIO_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (key) signingConfig = signingConfigs.upload
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+tasks.named('preBuild') { dependsOn copyGame }
+
+dependencies {
+    implementation 'androidx.activity:activity:1.10.1'
+    implementation 'androidx.webkit:webkit:1.14.0'
+}

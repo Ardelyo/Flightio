@@ -240,7 +240,7 @@ export function drawHelicopter(c,a,h,baseY,rescued){
   }
   // ---- markings, lights and antennas
   rect(white,1.96,-.43,.53,.53);rect(navy,2.15,-.38,.15,.43);rect(navy,2.01,-.24,.43,.15);
-  c.save();c.translate(-2.2,.5);c.scale(1,1);c.fillStyle='#fff';c.font='bold .24px sans-serif';
+  c.save();c.translate(-2.2,.5);c.scale(1,1);c.fillStyle='#fff';c.font='.24px Panel';
   if(Math.abs(facing)>.5){c.scale(Math.sign(facing)*h.dir,1);c.textAlign='center';c.fillText('RESCUE',0,0);}
   c.restore();
   line('#2a3a44',.03,-.6,S,-.75,1.15);                       // belly antenna

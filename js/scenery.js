@@ -12,17 +12,90 @@ export function cirrus(c,V,W,H,env,world) {
     g.addColorStop(0,night?'#10182c':'#485666');g.addColorStop(1,night?'#465066':'#c6d1d7');
     c.globalAlpha=.88;c.fillStyle=g;c.fillRect(0,0,W,H);c.globalAlpha=1;
   }
-  for(let j=0;j<(V.dpr<.82?14:38);j++){
-    const y=hash(j*7.74)*H*.51;
+  // high ice cloud: a few thin streaks in clear weather, a low broken ceiling otherwise
+  for(let j=0;j<(over?V.dpr<.82?14:34:7);j++){
+    const y=hash(j*7.74)*H*(over?.51:.3);
     const x=((hash(j)*W*2+env.time*world.wind.speed*.28-V.x*.035)%(W*2)+W*2)%(W*2)-.5*W;
     const w=W*(.09+hash(j+91)*.34);
-    c.save();c.translate(x,y);c.scale(w,3+hash(j+67)*(over?55:16));
+    c.save();c.translate(x,y);c.scale(w,over?3+hash(j+67)*55:1.5+hash(j+67)*5);
     const g=c.createRadialGradient(0,0,0,0,0,1);
     g.addColorStop(0,'rgba('+col+','+(night?.06:dusk?.19:.14)+')');
     g.addColorStop(1,'rgba('+col+',0)');
     c.fillStyle=g;c.fillRect(-1,-1,2,2);c.restore();
   }
+  if(!over) cumulus(c,V,W,H,env,world);
   c.restore();
+}
+
+// Fair-weather clouds with a flat base, a lit crown and a shaded underside. Each shape is drawn
+// once and kept; far ones are smaller, lower and move less.
+const CLOUD=[['#b9cfe0','#eaf2f8','#ffffff'],['#94607c','#d68a86','#ffcfa6'],['#0d1628','#182339','#24324e'],['#cf9c8c','#ffd9b0','#fff1d6']];
+const clouds=new Map();
+function cloud(tod,k){
+  const key=tod*10+k;
+  if(clouds.has(key)) return clouds.get(key);
+  const s=document.createElement('canvas');s.width=560;s.height=220;
+  const b=s.getContext('2d'),base=176,lumps=[];
+  const peak=.3+.4*hash(k*5.1),n=13;
+  for(let i=0;i<n;i++){
+    const u=(i+.5)/n, rise=Math.max(0,1-Math.abs(u-peak)/(u<peak?peak:1-peak));
+    const r=20+30*rise+16*hash(k*31+i);
+    lumps.push([50+u*460,base-r*.5,r]);
+    if(rise>.35) lumps.push([50+u*460+20*(hash(k+i*3)-.5),base-r*(.8+.75*rise),r*(.62+.3*hash(i*9+k))]);
+  }
+  const blob=(dx,dy,m,col)=>{b.fillStyle=col;b.beginPath();for(const [x,y,r] of lumps){b.moveTo(x+dx+r*m,y+dy);b.arc(x+dx,y+dy,r*m,0,6.2832);}b.fill();};
+  b.beginPath();b.rect(0,0,560,base);b.clip();
+  const [shade,body,lit]=CLOUD[tod];
+  blob(0,0,1,shade);
+  b.globalCompositeOperation='source-atop';
+  blob(4,-11,.95,body);
+  blob(9,-22,.74,lit);
+  // the base dissolves instead of ending in a ruled line
+  b.globalCompositeOperation='destination-out';
+  const g=b.createLinearGradient(0,base-34,0,base);
+  g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.92)');
+  b.fillStyle=g;b.fillRect(0,base-34,560,34);
+  clouds.set(key,s);
+  return s;
+}
+function cumulus(c,V,W,H,env,world){
+  const span=W+420, scale=Math.min(1.15,Math.max(.62,Math.min(W,H*1.5)/640));
+  for(let j=0;j<8;j++){
+    const near=j/7, par=.012+.03*near, w=(120+190*near*(.7+.5*hash(j*3.7)))*scale;
+    const x=(((hash(j*2.9)+j)*span*.37-V.x*V.z*par+env.time*world.wind.speed*(.2+near)*.4)%span+span)%span-300*scale;
+    const y=H*(.4-.31*near+.07*hash(j*8.3))+V.y*V.z*par*.12;
+    if(y>H+90) continue;
+    // the moon is painted over the night tint, so clouds thin out before they reach it
+    const clear=env.tod===2?clamp((Math.abs(x+w/2-W*.69)-w/2-25)/60,0,1):1;
+    c.globalAlpha=.96*clear;
+    c.drawImage(cloud(env.tod,j%5),x,y-w*.2,w,w*.393);
+  }
+  c.globalAlpha=1;
+}
+
+// The cut-away earth: bands that follow the surface, and stones that stay where they are.
+export function strata(c,V,X,Y,H,world,xs,xr,step,night){
+  const bands=night?['#1c1a18','#171615','#121213']:['#574d42','#453f39','#353332'];
+  const wave=(x,k)=>.35*Math.sin(x*.05+k*2)+.22*Math.sin(x*.137+k);
+  [1.2,4.6,12].forEach((d,k)=>{
+    c.beginPath();c.moveTo(X(xs),H+2);
+    for(let x=xs;x<=xr+step;x+=step) c.lineTo(X(x),Y(world.height(x)-d-wave(x,k)*(k+1)*.6));
+    c.lineTo(X(xr+step),H+2);c.closePath();c.fillStyle=bands[k];c.fill();
+  });
+  if(V.z<2.2) return;
+  const cell=2.6, bottom=V.y-(H-V.ch)/V.z;
+  for(let i=Math.floor(xs/cell);i<=xr/cell;i++){
+    const top=world.height(i*cell);
+    for(let j=0;j<14;j++){
+      const q=hash(i*12.7+j*78.3), d=1.9+j*1.7+q*1.3;
+      if(top-d<bottom) break;
+      if(q>.4) continue;
+      const r=(.1+q*.75)*V.z*(1+j*.08);
+      if(r<.7) continue;
+      c.fillStyle=night?'#26282a':q<.14?'#7a7064':'#5d564d';
+      c.beginPath();c.ellipse(X((i+hash(i*3.3+j))*cell),Y(top-d),r,r*.62,hash(i+j*5)*3,0,6.2832);c.fill();
+    }
+  }
 }
 
 export function verge(c,V,X,Y,world,xl,xr,night){
@@ -70,7 +143,7 @@ export function apron(c,r,V,X,Y,xl,xr,night,wet){
     if(z>3){
       c.fillStyle='#23262a';c.fillRect(x-1.2*z,y-z,2.4*z,.79*z);
       c.fillStyle='#ffcf46';c.fillRect(x,y-z,1.2*z,.79*z);
-      c.font='bold '+.55*z+'px monospace';c.textAlign='center';
+      c.font=.55*z+'px Panel';c.textAlign='center';
       c.fillText((regional?'B':'A')+(i+1),x-.61*z,y-.4*z);
       c.fillStyle='#252833';c.fillText('↗',x+.6*z,y-.4*z);
     }

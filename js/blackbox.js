@@ -101,7 +101,7 @@ const COLORS = { touchdown: '#9be7a0', impact: '#ff6b6b', stall: '#ffd27a', fail
 export function drawCharts(ctx, w, h, box, cursor = null) {
   ctx.clearRect(0, 0, w, h);
   const rows = box.rows;
-  ctx.font = '600 11px system-ui, sans-serif';
+  ctx.font = '12px Text,sans-serif';
   if (rows.length < 2) {
     ctx.fillStyle = '#c9d1d9'; ctx.fillText(tr('No flight data yet'), 12, 20);
     return null;
