@@ -7,33 +7,33 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="description" content="Flightio — a 2D flight sandbox with soft-body structural crash physics. Fly, land, or break it apart.">
-<title>Flightio — soft-body flight sandbox</title>
+<meta name="description" content="Fly three aircraft in 2D, learn to land, and see how each one breaks.">
+<title>Flightio</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
-:root{--bg:#0d1117;--panel:#141a22;--panel2:#1b232e;--line:#2a3545;--text:#e8edf2;--dim:#8794a4;--amber:#ffc533;--good:#46d39a;--bad:#ff5a4d;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+:root{--bg:#0d1117;--panel:#141a22;--panel2:#1b232e;--line:#2a3545;--text:#e8edf2;--dim:#8794a4;--amber:#ffc533;--good:#46d39a;--bad:#ff5a4d;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font:14px/1.4 Text,sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;touch-action:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;touch-action:manipulation}
 canvas{display:block}
 #c{position:fixed;inset:0;touch-action:none}
-#result{position:fixed;left:50%;top:calc(var(--st) + 100px);transform:translate(-50%,-12px);width:min(320px,calc(100vw - 120px));padding:12px 14px;border-radius:14px;background:rgba(13,17,23,.92);border:1px solid var(--line);backdrop-filter:blur(8px);opacity:0;pointer-events:none;transition:opacity .35s,transform .35s}
+#result{position:fixed;left:50%;top:calc(var(--st) + 100px);transform:translate(-50%,-12px);width:min(320px,calc(100vw - 120px));padding:12px 14px;border-radius:14px;background:rgba(13,17,23,.92);border:1px solid var(--line);opacity:0;pointer-events:none;transition:opacity .35s,transform .35s}
 #result.show{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
 #result.bad{border-color:var(--bad)}#result.good{border-color:var(--good)}
-#resTitle{font:800 13px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase}
+#resTitle{font:800 13px/1 var(--mono);}
 #result.bad #resTitle{color:var(--bad)}#result.good #resTitle{color:var(--good)}
 #resBody{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;margin:9px 0 11px;font:500 11px/1.3 var(--mono);color:var(--dim)}
 #resBody b{color:var(--text);font-size:14px}
 #result .row{display:flex;gap:8px}
-.btn{flex:1;height:44px;border-radius:8px;background:#f0f2ed;color:#14181e;font:800 12px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.btn{flex:1;height:44px;border-radius:8px;background:#f0f2ed;color:#14181e;font:800 12px/1 var(--mono)}
 .btn.ghost{background:none;border:1px solid var(--line);color:var(--text)}
 #menu{position:fixed;inset:auto 0 0;width:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;color:inherit}
 #menu[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
 #menu::backdrop{background:#040a124d}
 #menu .in{overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain;padding:0 calc(var(--sr) + 14px) 14px calc(var(--sl) + 14px)}
 .page{max-width:560px;margin:auto}
-#menu h2{margin:20px 0 8px;font:700 10px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+#menu h2{margin:20px 0 8px;font:700 10px/1 var(--mono);color:var(--dim)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .grid.three{grid-template-columns:repeat(3,1fr)}
 .chip{padding:10px 12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);text-align:left;display:flex;flex-direction:column;gap:3px;min-height:44px;justify-content:center}
@@ -54,20 +54,20 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 #bar .row{max-width:560px;margin:0 auto;display:flex;gap:8px}
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
-<link rel="stylesheet" href="cockpit.css?v=2470d7e8">
-<link rel="stylesheet" href="deck.css?v=5645adc8">
+<link rel="stylesheet" href="cockpit.css?v=e1c85b26">
+<link rel="stylesheet" href="deck.css?v=7911a128">
 <script type="importmap" id="versions">
 {
  "imports": {
   "./js/acdraw.js": "./js/acdraw.js?v=83ef78fe",
   "./js/aftermath.js": "./js/aftermath.js?v=52bef662",
-  "./js/aircraft.js": "./js/aircraft.js?v=31d07158",
-  "./js/airlift.js": "./js/airlift.js?v=528ab58f",
+  "./js/aircraft.js": "./js/aircraft.js?v=fa6b3cc9",
+  "./js/airlift.js": "./js/airlift.js?v=a295e00a",
   "./js/airport.js": "./js/airport.js?v=b9dc3cef",
   "./js/aisle.js": "./js/aisle.js?v=7d26a33f",
   "./js/alarms.js": "./js/alarms.js?v=3b40c920",
   "./js/audio.js": "./js/audio.js?v=b167ff0c",
-  "./js/blackbox.js": "./js/blackbox.js?v=e3ea66f2",
+  "./js/blackbox.js": "./js/blackbox.js?v=64385353",
   "./js/cabin.js": "./js/cabin.js?v=772beda6",
   "./js/career.js": "./js/career.js?v=2089d4de",
   "./js/dolls.js": "./js/dolls.js?v=f9ff8f55",
@@ -79,20 +79,20 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   "./js/fx.js": "./js/fx.js?v=c7416ab0",
   "./js/haptics.js": "./js/haptics.js?v=31796da9",
   "./js/i18n.js": "./js/i18n.js?v=4b6ff309",
-  "./js/id.js": "./js/id.js?v=dc44b79d",
+  "./js/id.js": "./js/id.js?v=2ae6ebc4",
   "./js/interior.js": "./js/interior.js?v=4b85c610",
-  "./js/main.js": "./js/main.js?v=66e237eb",
+  "./js/main.js": "./js/main.js?v=0a7acd8e",
   "./js/modes.js": "./js/modes.js?v=565b6fe2",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=8633b444",
   "./js/people.js": "./js/people.js?v=ed544c9e",
   "./js/physics.js": "./js/physics.js?v=99957a7c",
   "./js/recorder.js": "./js/recorder.js?v=a2e27afd",
-  "./js/render.js": "./js/render.js?v=4b31e11e",
+  "./js/render.js": "./js/render.js?v=d125a5e7",
   "./js/rewind.js": "./js/rewind.js?v=01a8eeda",
   "./js/routes.js": "./js/routes.js?v=a8c9a3c7",
   "./js/save.js": "./js/save.js?v=68f38537",
-  "./js/scenery.js": "./js/scenery.js?v=6a734b52",
+  "./js/scenery.js": "./js/scenery.js?v=c6e7370e",
   "./js/structures.js": "./js/structures.js?v=ed236aec",
   "./js/util.js": "./js/util.js?v=4d777d61",
   "./js/verdict.js": "./js/verdict.js?v=525b3a0c",
@@ -195,11 +195,12 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 <details class="fold"><summary>A world that remembers</summary><p class="help" data-help="world">In Free flight, broken buildings, scorch marks, loose pieces and wrecks stay for your next flight. Wrecks off the runway are solid. Crews tow the hull clear of a runway, but loose pieces can burst a tyre. Tap <b>Repair the world</b> to clear it all, or turn <b>Keep damage</b> off.</p></details>
 <details class="fold"><summary>Inside the cabin</summary><p class="help" data-help="cabin">Choose the <b>Cabin</b> camera. Drag along the seats and pinch to zoom. In the airliner, watch the crew serve and passengers get up; a hard jolt knocks standing people over. Passengers can move suddenly during impacts, and can be injured or killed. Turn off <b>Injuries and blood</b> to hide wounds, or <b>Show people</b> to hide everyone. The eye button, then <b>Hide all</b>, clears the screen; the corner icon brings the controls back.</p></details>
 <details class="fold"><summary>Warning sounds</summary><p class="help" data-help="sounds">A steady horn is a stall. Two rising whoops mean pull up. A fast clacker is overspeed, a bell is fire, and a slow low horn means the gear is still up. Anything else is one soft chime. Set the level under Sound levels.</p></details>
+<details class="fold"><summary>Privacy</summary><p class="help" data-help="privacy">Flightio has no accounts, ads or tracking. Settings and scores are saved on this device only. <a href="https://ardelyo.github.io/Flightio/privacy.html" target="_blank" rel="noopener">Read the privacy policy</a></p></details>
 <details class="fold"><summary>Without internet</summary><p class="help" data-help="offline">After one visit online, the game opens without a connection. Add it to your home screen to use it like an app.</p></details>
     </div>
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=66e237eb"></script>
+<script type="module" src="js/main.js?v=0a7acd8e"></script>
 </body>
 </html>

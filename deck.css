@@ -118,7 +118,7 @@ body.replaying[data-phase] #views{grid-template-columns:repeat(2,1fr)}
 #result.show{top:auto;bottom:calc(8px + var(--sb));height:calc(var(--deck) - 16px);width:min(544px,calc(100vw - 16px));
   padding:12px;border:0;border-radius:12px;background:#15181a;backdrop-filter:none;
   display:flex;flex-direction:column;justify-content:space-between;font:16px/1.2 Panel,sans-serif}
-#resTitle{font:18px/1 Panel,sans-serif;letter-spacing:.06em}
+#resTitle{font:20px/1 Panel,sans-serif}
 #result.bad #resTitle{color:var(--red)}
 #result.good #resTitle{color:var(--ink)}
 #inspect{position:absolute;right:12px;top:14px;color:var(--dim);font-size:14px}
@@ -136,6 +136,8 @@ body.replaying #result.show{display:none}
 #transport{position:fixed;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(var(--sb) + 58px);height:130px;
   width:min(560px,100vw);padding:6px 10px;display:flex;flex-direction:column;justify-content:space-between;
   font:14px/1 Panel,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:var(--ink)}
+.btn{font:17px/1 Panel,sans-serif}
+#result .row .btn:not(#backDeck){font-size:16px}
 #transport[hidden]{display:none}
 .tape,.controls{display:flex;align-items:center;gap:8px}
 #recordInfo{margin-left:auto;color:var(--dim)}

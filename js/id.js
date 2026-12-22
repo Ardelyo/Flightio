@@ -136,7 +136,7 @@ export const ID = {
   'Career': 'Karier', 'ten jobs, harder each time': 'sepuluh tugas, makin sulit', 'Precision landing': 'Mendarat presisi', 'hit the aim point softly': 'tepat di tanda, halus',
   'Emergency landing': 'Mendarat darurat', 'a random failure on approach': 'kerusakan acak saat mendekat',
   'First flight': 'Terbang pertama', 'Land with help': 'Mendarat dengan panduan', 'Lesson 1': 'Pelajaran 1', 'Takeoff': 'Lepas landas', 'Landing': 'Mendarat',
-  'Light trainer': 'Pesawat latih ringan', 'piston single': 'satu mesin piston', 'Jet trainer': 'Jet latih', 'single turbofan': 'satu turbofan', 'Airliner': 'Pesawat penumpang', 'twin turbofan': 'dua turbofan',
+  'Single-propeller trainer': 'Pesawat latih satu baling-baling', 'Single-engine jet trainer': 'Jet latih satu mesin', 'Twin-engine airliner': 'Pesawat penumpang dua mesin',
   'take off from ALFA': 'lepas landas dari ALFA', 'Final approach': 'Pendekatan akhir', '5.2 km out, gear down': '5.2 km lagi, roda turun', 'Airborne': 'Di udara', '3,000 ft cruise': 'jelajah 3,000 ft',
   'High altitude': 'Ketinggian', '12,500 ft over the hills': '12,500 ft di atas bukit', 'Custom': 'Atur sendiri', 'set altitude, speed, load': 'ketinggian, kecepatan, muatan',
   'Crash tests': 'Uji tabrak', 'Impact test': 'Uji benturan', 'Steep descent onto ALFA': 'Menukik ke ALFA', 'Ditching': 'Mendarat di air', 'Shallow water entry': 'Masuk air landai', 'Steep water entry': 'Masuk air curam',
@@ -163,7 +163,7 @@ export const ID = {
   'More': 'Lainnya', 'Unlimited fuel': 'Bahan bakar tak terbatas', 'Visual effects': 'Efek visual', 'smoke, fire, sparks, debris': 'asap, api, percikan, puing',
   'Digital instruments and map': 'Instrumen digital dan peta', 'instruments in portrait only': 'instrumen hanya saat layar tegak', 'Frame rate': 'Laju gambar',
   'Help': 'Bantuan', 'How to fly': 'Cara terbang', 'Modes': 'Mode', 'After a crash': 'Setelah jatuh', 'Replay and rescue': 'Putar ulang dan evakuasi', 'Black box and damage': 'Kotak hitam dan kerusakan',
-  'A world that remembers': 'Dunia yang mengingat', 'Inside the cabin': 'Di dalam kabin', 'Warning sounds': 'Suara peringatan', 'Without internet': 'Tanpa internet',
+  'A world that remembers': 'Dunia yang mengingat', 'Inside the cabin': 'Di dalam kabin', 'Warning sounds': 'Suara peringatan', 'Without internet': 'Tanpa internet', 'Privacy': 'Privasi',
   // ---- career
   'First hop': 'Lompatan pertama', 'Evening mail': 'Pos sore', 'Morning shuttle': 'Angkutan pagi', 'Jet transfer': 'Antar jet', 'Night arrival': 'Tiba malam hari', 'Heavy freight': 'Kargo berat',
   'Storm approach': 'Mendekat dalam badai', 'Fire on board': 'Api di pesawat', 'Dead stick': 'Tanpa mesin',
@@ -209,5 +209,6 @@ export const ID_HELP = {
   world: 'Di Terbang bebas, gedung rusak, bekas hangus, puing, dan bangkai tetap ada di penerbangan berikutnya. Bangkai di luar landasan bersifat padat. Petugas menarik bangkai dari landasan, tapi puing kecil bisa memecahkan ban. <b>Perbaiki dunia</b> membersihkan semuanya; atau matikan <b>Simpan kerusakan</b>.',
   cabin: 'Pilih kamera <b>Kabin</b>. Geser sepanjang kursi dan cubit untuk zoom. Di pesawat penumpang, lihat awak kabin melayani dan penumpang berjalan; guncangan keras menjatuhkan orang yang berdiri. Penumpang bisa bergerak tiba-tiba saat benturan, dan bisa luka atau tewas. Matikan <b>Luka dan darah</b> untuk menyembunyikan luka, atau <b>Tampilkan orang</b> untuk menyembunyikan semua orang. Tombol mata, lalu <b>Sembunyi</b>, mengosongkan layar; ikon di sudut mengembalikan kontrol.',
   sounds: 'Bunyi panjang berarti stall. Dua nada naik berarti tarik naik. Ketukan cepat berarti terlalu cepat, lonceng berarti api, dan bunyi rendah pelan berarti roda masih naik. Selain itu hanya satu nada lembut. Atur volumenya di Volume suara.',
+  privacy: 'Flightio tidak punya akun, iklan, atau pelacak. Pengaturan dan skor hanya disimpan di perangkat ini. <a href="https://ardelyo.github.io/Flightio/privacy.html#id" target="_blank" rel="noopener">Baca kebijakan privasi</a>',
   offline: 'Setelah sekali dibuka saat online, game bisa dibuka tanpa koneksi. Tambahkan ke layar utama agar terasa seperti aplikasi.',
 };

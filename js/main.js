@@ -354,7 +354,7 @@ function overlay(a,dt){
   if(mode?.kind==='precision'){
     const rw=a.world.runways[0], x=rw.x0+AIM, y=rw.y;
     ctx.fillStyle='#ffd23f'; ctx.fillRect(X(x-15),Y(y)-2,Math.max(3,30*V.z),4);
-    ctx.font='600 12px system-ui,sans-serif'; ctx.textAlign='center'; ctx.fillText(tr('AIM'),X(x),Y(y)-8);
+    ctx.font='14px Panel,sans-serif'; ctx.textAlign='center'; ctx.fillText(tr('AIM'),X(x),Y(y)-8);
   }
   if(showParts && !replay) damageTint(a,ctx,X,Y,V);
   if(cfg.pathLine && a.airborne && !a.dead && !replay){
@@ -1016,7 +1016,7 @@ function showResult() {
   const worst = !st.breaks ? [] : health(ac).filter(p => p.hp < 60).sort((a, b) => a.hp - b.hp).slice(0, 3);
   const third = mode?.result?.summary && mode.kind !== 'career' ? tr(mode.result.summary)
     : worst.length && lost < 40 ? tr('Worst:') + ' ' + worst.map(p => `${tr(p.name.toLowerCase())} ${tr(p.hp > 0 ? p.hp + '% intact' : 'destroyed')}`).join(', ') : '';
-  $('resBody').innerHTML = `<span class="why">${tr(verdict(ac, box))}</span><span class="facts">${facts.join(' · ')}</span>` + (third ? `<span class="facts">${third}</span>` : '');
+  $('resBody').innerHTML = `<span class="why">${tr(verdict(ac, box))}</span><span class="facts">${facts.join(', ')}</span>` + (third ? `<span class="facts">${third}</span>` : '');
   const s = rewinder.pick(ac.t - ac.deadT), back = s && Math.round(ac.t - ac.deadT - s.t);
   $('rewind').hidden = !s || s.t < 1;
   $('rewind').innerHTML = `${tr('Try again')}<i>${tr(back >= 1 ? back + ' s before' : 'from the start')}</i>`;
@@ -1168,9 +1168,23 @@ function frame(now) {
 applyCfg(); reset();
 if (saved.recovered) toast('Settings restored from backup', 'warn', 4500);
 requestAnimationFrame(t => { last = t; frame(t); });
-window.__game = { warning, haptics, missing, tr, aftermath, career, get alarm() { return alarm; }, get recorder() { return recorder; }, get replay() { return replay; }, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
+window.__game = { R, warning, haptics, missing, tr, aftermath, career, get alarm() { return alarm; }, get recorder() { return recorder; }, get replay() { return replay; }, get viewHeight() { return R.viewHeight; }, get box() { return box; }, get mode() { return mode; }, health: () => health(ac), input, spawn: o => { custom = o; cfg.start = 'custom'; reset(); }, get ac() { return ac; }, get sim() { return sim; }, cfg, reset, cam, fx, world, openMenu, setZoom: v => { userZoom = v; }, pan: (x, y) => { panX = x; panY = y; } };
 // Keep a copy of the game on the device, so it opens without a connection (see sw.js).
-if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol))
+// The Android app serves the game from inside the package: no worker, no "visit online first".
+const inApp = location.hostname === 'appassets.androidplatform.net';
+if (inApp) document.querySelector('[data-help=offline]').closest('details').remove();
+// Android's back key: close what is open, then pause into the menu. False means leave the game.
+window.__back = () => {
+  if (document.body.classList.contains('focus')) focusMode(false);
+  else if (bbox.open) closeBox();
+  else if (menu.open) return false;
+  else if (replay) leaveReplay();
+  else openMenu(true);
+  return true;
+};
+// Sent to the background mid-flight: wait in the menu.
+window.__pause = () => { if (!paused && !replay && !ac.dead) openMenu(true); };
+if (!inApp && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol))
   addEventListener('load', () => setTimeout(() => navigator.serviceWorker.register('sw.js').catch(() => {}), 1500));
 // Background tab: no frames are drawn, so silence the engines and fire until it is back.
 document.addEventListener('visibilitychange', () => {last=performance.now();haptics.stop();sound.hide(document.hidden)});

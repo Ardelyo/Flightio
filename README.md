@@ -111,6 +111,10 @@ The helicopter has two pilots in the cockpit and a hoist operator at the sliding
 
 Run `node tests/people.mjs` to check foot contact through every gait, ragdoll ejection and recovery, and replay. Open `tests/people.html` from the local server for a sheet of characters and poses.
 
+## Android
+
+The Google Play app is in `android/`; it packs this same game. The release plan, store text and pictures are described in [docs/play-store.md](docs/play-store.md) (Indonesian).
+
 ## Portable build
 
 Run `node tools/standalone.mjs Flightio.html` to embed the code, styles, icons, font and font license in a single HTML file. Open it in a current browser supporting ES modules and import maps. Sound starts after a user gesture.

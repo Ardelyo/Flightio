@@ -1,5 +1,5 @@
 import {drawBays} from './structures.js';
-import {gates,cirrus,verge,apron,atmosphere,combustion,mist} from './scenery.js';
+import {gates,cirrus,verge,apron,atmosphere,combustion,mist,strata} from './scenery.js';
 import {TOWER} from './world.js';
 import { drawCabin, drawRescue } from "./cabin.js";
 import { drawDolls } from "./dolls.js";
@@ -9,8 +9,8 @@ import { drawAircraft, drawLights, panelPaint } from './acdraw.js';
 import { clamp, hash, KT, FT, FPM, heightFt } from './util.js';
 
 const SKY = [
-  { top: '#2263a2', mid: '#519bd5', low: '#cfe6f6', amb: null, sun: '#fff7d6', cloud: 'day', haze: '#b9d5ea' },
-  { top: '#403a68', mid: '#ee9275', low: '#ffe8b1', amb: 'rgba(70,30,60,0.12)', sun: '#ffb070', cloud: 'dusk', haze: '#d99a86' },
+  { top: '#2263a2', mid: '#519bd5', low: '#cfe6f6', amb: null, sun: '#fffdf2', cloud: 'day', haze: '#b9d5ea' },
+  { top: '#403a68', mid: '#ee9275', low: '#ffe8b1', amb: 'rgba(70,30,60,0.12)', sun: '#fff0cf', cloud: 'dusk', haze: '#d99a86' },
   { top: '#02040b', mid: '#081226', low: '#14233f', amb: 'rgba(3,7,22,0.66)', sun: '#dfe8ff', cloud: 'night', haze: '#1a2a44' },
   {top:'#486187',mid:'#ffc891',low:'#ffe0ae',amb:'rgba(245,150,54,.075)',sun:'#ffedbd',cloud:'dusk',haze:'#f5c5ab'},
 ];
@@ -146,13 +146,13 @@ export class Renderer {
       sky.width=Math.ceil(W);sky.height=Math.ceil(H);
       const ctx=sky.getContext('2d',{alpha:false});
       const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, sk.top); g.addColorStop(hz * 0.72, sk.mid); g.addColorStop(hz, sk.low); g.addColorStop(1, sk.low);
+      g.addColorStop(0, sk.top); g.addColorStop(hz * 0.72, sk.mid); g.addColorStop(hz, sk.low); g.addColorStop(1, env.tod === 1 ? '#e2a98a' : sk.low);
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       if (env.tod === 2 && clear) { ctx.fillStyle = '#fff'; for (const s of this.stars) { ctx.globalAlpha = 0.7 + 0.3 * hash(s[0] * 90 + Math.floor(env.time * 2 + s[2] * 7)); const d = .7 + s[2] * 1.1; ctx.beginPath(); ctx.arc(s[0] * W, s[1] * H, d / 2 + .25, 0, 6.2832); ctx.fill(); } ctx.globalAlpha = 1; }
       const sunX = W * .69, sunY = H * .245;
       // rain, fog and overcast hide the sun and the moon
       if (clear) { const sy2 = env.tod === 1 ? H*.255 : sunY, r = env.tod === 2 ? 15 : 24;
-        const sg = ctx.createRadialGradient(sunX, sy2, 0, sunX, sy2, r * 6); sg.addColorStop(0, sk.sun); sg.addColorStop(0.16, sk.sun); sg.addColorStop(0.17, env.tod === 2 ? 'rgba(200,215,255,0.12)' : 'rgba(255,230,170,0.4)'); sg.addColorStop(1, 'rgba(255,220,160,0)');
+        const sg = ctx.createRadialGradient(sunX, sy2, 0, sunX, sy2, r * 6); const halo = ['255,251,236', '255,214,160', '200,215,255', '255,240,205'][env.tod], k = [.5, .55, .14, .6][env.tod]; sg.addColorStop(0, sk.sun); sg.addColorStop(0.15, sk.sun); sg.addColorStop(0.172, `rgba(${halo},${k})`); sg.addColorStop(.4, `rgba(${halo},${k * .3})`); sg.addColorStop(.7, `rgba(${halo},${k * .07})`); sg.addColorStop(1, `rgba(${halo},0)`);
         ctx.fillStyle = sg; ctx.fillRect(sunX - r * 6, sy2 - r * 6, r * 12, r * 12); }
       this.skyKey=key;
     }
@@ -166,7 +166,7 @@ export class Renderer {
       ctx.beginPath(); ctx.moveTo(0, H);
       for (let px = 0; px <= W + 12; px += 4) {
         const wx = V.x * par + (px - W / 2) * (0.9 + l * 0.5) + l * 977;
-        const hh = (Math.sin(wx * 0.004) * 0.5 + Math.sin(wx * 0.0093 + 1.7) * 0.3 + Math.sin(wx * 0.023 + 0.4) * 0.12 + .036*Math.sin(wx*.084)+.019*Math.sin(wx*.153)+.011*Math.cos(wx*.31)+.66) * amp;
+        const hh = (Math.sin(wx * 0.004) * 0.5 + Math.sin(wx * 0.0093 + 1.7) * 0.3 + Math.sin(wx * 0.023 + 0.4) * 0.12 + .036*Math.sin(wx*.084)+.019*Math.sin(wx*.153)+.011*Math.cos(wx*.31)+.66) * amp - Math.abs(Math.sin(wx * .021 + l * 2)) * amp * [.34, .26, .16][l] + amp * .12;
         ctx.lineTo(px, base - hh);
         skyline[px >> 2] = Math.min(skyline[px >> 2] ?? H, base - hh);
       }
@@ -259,6 +259,7 @@ export class Renderer {
       const gy = Y(world.height(V.x)), sg = ctx.createLinearGradient(0, gy, 0, gy + Math.max(120, 10 * V.z));
       sg.addColorStop(0, dkk ? '#2a221b' : '#485353'); sg.addColorStop(1, dkk ? '#120e0b' : '#20282d');
       ctx.fillStyle = sg; ctx.fill();
+      strata(ctx,V,X,Y,H,world,xs,xr,step,dkk);
       const th = Math.max(3, 1.3 * V.z);
       let run = -1, pts = [];
       const flush = () => {
@@ -292,7 +293,7 @@ export class Renderer {
       for (const [a, b] of [[r.x0, r.x0 + 45], [r.x1 - 45, r.x1]]) ctx.fillRect(X(a), y - 0.5, (b - a) * V.z, mh * 1.6);
       ctx.fillStyle = '#f2c230';
       for (const m of [300, r.x1 - r.x0 - 300]) ctx.fillRect(X(r.x0 + m), y - 0.5, 22 * V.z, mh * 1.4);
-      if (V.z > 2.5) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = `600 ${Math.max(8, 1.5 * V.z)}px ui-monospace,Menlo,monospace`; ctx.textAlign = 'center'; ctx.fillText(r.name, X(r.x0 - 30), y + th + Math.max(10, 2 * V.z)); }
+      if (V.z > 2.5) { ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = `600 ${Math.max(8, 1.5 * V.z)}px Panel,sans-serif`; ctx.textAlign = 'center'; ctx.fillText(r.name, X(r.x0 - 30), y + th + Math.max(10, 2 * V.z)); }
     }
     verge(ctx,V,X,Y,world,xl,xr,night);
     for(const r of world.runways) if(xr>=r.x0 && xl<=r.x1)
@@ -463,7 +464,14 @@ export class Renderer {
         const t=Math.max(0,q.life/q.max);
         haze.globalAlpha=Math.min(1,q.a*(skip?2.6:thin?1.6:1))*(q.k===4?t:Math.min(1,t*1.6)*Math.min(1,(1-t)*8+.2));
         const sprite=q.k===4?spr.dust[q.c]:spr.smoke[q.c<.25?0:q.c<.75?1:2][(q.max*97|0)%3];
-        haze.drawImage(sprite,x-r,y-r,r*2,r*2);
+        if(q.k===4) haze.drawImage(sprite,x-r,y-r,r*2,r*2);
+        else {
+          // turned and stretched, so neighbours merge into one column instead of a row of balls
+          const a=(q.max*211)%6.283, u=scale*r*1.45;
+          haze.setTransform(Math.cos(a)*u,Math.sin(a)*u*.8,-Math.sin(a)*u,Math.cos(a)*u*.8,x*scale,y*scale);
+          haze.drawImage(sprite,-1,-1,2,2);
+          haze.setTransform(scale,0,0,scale,0,0);
+        }
       }
       ctx.save();ctx.clip(air);ctx.drawImage(layer,0,0,W,H);ctx.restore();
     }
@@ -483,7 +491,10 @@ export class Renderer {
       }
       else if (k === 6) { ctx.globalAlpha = Math.min(1, t * 3) * .7; ctx.fillStyle = q.c ? '#d4b04a' : '#cfc8b4'; const s = Math.max(.8, r * .8), ro = q.a + q.life * 2; ctx.beginPath(); ctx.ellipse(x, y, s, s * .6, ro, 0, 6.2832); ctx.ellipse(x + Math.cos(ro) * s * .7, y + Math.sin(ro) * s * .7, s * .55, s * .45, -ro, 0, 6.2832); ctx.fill(); }
       else if (k === 3) { ctx.globalAlpha = 1; ctx.fillStyle = DIRTC[q.c]; const s = Math.max(1.2, r); ctx.beginPath();ctx.ellipse(x,y,s*.56,s*.31,q.life*7+q.vx,0,6.29);ctx.fill(); }
-      else { ctx.globalAlpha = .8*t; ctx.fillStyle = '#e0f5ff'; const s = Math.max(1.2, r); ctx.fillRect(x - s / 2, y - s / 2, s, s * 1.4); }
+      else { ctx.globalAlpha = .8*t; ctx.fillStyle = '#e0f5ff';
+        // spray: round drops drawn out along their path, a few large and most of them fine
+        const s = Math.max(.7, r * (.22 + .5 * ((q.max * 613) % 1) ** 2)), st = 1 + Math.min(1.6, Math.hypot(q.vx, q.vy) * .07);
+        ctx.beginPath(); ctx.ellipse(x, y, s * st, s * .8, Math.atan2(-q.vy, q.vx), 0, 6.2832); ctx.fill(); }
     }
     ctx.globalAlpha = 1;
     cloudPass(true);
@@ -506,7 +517,8 @@ export class Renderer {
         // soft burning gas first; only young, hot gas has a flame shape, so nothing hangs in the air as a loose teardrop
         ctx.globalAlpha = Math.min(1, t * 2.2) * .5;
         ctx.drawImage(spr.fire[t > .7 ? 2 : t > .35 ? 1 : 0], x - r * .85, y - r * 1.15, r * 1.7, r * 1.9);
-        if (t < .5) continue;
+        // a tongue needs something under it; higher up only the soft gas is left
+        if (t < .5 || q.y - Math.max(0, world.height(q.x)) > q.size * 1.3) continue;
         ctx.globalAlpha = Math.min(1, (t - .5) * 5) * (0.35 + 0.5 * t);
         ctx.drawImage(spr.flame[t > 0.62 ? 0 : t > 0.3 ? 1 : 2][lean], x - w / 2, y - h * 0.8, w, h);
       } else if (q.k === 2) {
@@ -768,7 +780,7 @@ export class Renderer {
   // primary flight display
   digital(c, w, h, ac, t) {
     c.clearRect(0, 0, w, h);
-    const mono = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+    const mono = 'Panel,sans-serif';
     const tw = Math.min(62, w * 0.24), cx = w / 2, ah = h - 24, cy = ah / 2;
     // attitude
     c.save(); c.beginPath(); c.rect(tw, 0, w - tw * 2, ah); c.clip();

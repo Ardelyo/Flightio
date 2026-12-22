@@ -1,0 +1,5 @@
+<resources>
+    <string name="old_webview">Flightio memerlukan Android System WebView yang lebih baru. Perbarui lewat Play Store, lalu buka lagi gamenya.</string>
+    <string name="update">Perbarui</string>
+    <string name="close">Tutup</string>
+</resources>

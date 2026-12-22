@@ -29,8 +29,8 @@ export function worker(html = stamped()) {
   const map = JSON.parse(html.match(/id="versions">\n([\s\S]*?)\n<\/script>/)[1]).imports;
   const files = ['./', ...Object.values(map).filter(f => !f.includes('/main.js')),
     ...[...html.matchAll(/(?:src|href)="((?:js\/main\.js|cockpit\.css|deck\.css)[^"]*)"/g)].map(m => './' + m[1]),
-    './fonts/panel.ttf', './icon.svg', './manifest.webmanifest'];
-  const id = createHash('sha1').update(html + tag('fonts/panel.ttf') + tag('icon.svg') + tag('manifest.webmanifest')).digest('hex').slice(0, 10);
+    './fonts/panel.ttf', './fonts/text.woff2', './fonts/marks.woff2', './icon.svg', './manifest.webmanifest'];
+  const id = createHash('sha1').update(html + tag('fonts/panel.ttf') + tag('fonts/text.woff2') + tag('fonts/marks.woff2') + tag('icon.svg') + tag('manifest.webmanifest')).digest('hex').slice(0, 10);
   return readFileSync(join(root, 'tools/sw.template.js'), 'utf8').replace("'__ID__'", `'flightio-${id}'`).replace('[/*FILES*/]', JSON.stringify(files, null, 1));
 }
 

@@ -7,7 +7,7 @@ import { clamp, rnd, smooth } from './util.js';
 
 export const SPECS = {
   finch: {
-    id: 'finch', name: 'Finch T1', sub: 'Light trainer · piston single', Ln: 2.7, Lt: 4.9, R: 0.6, rows: 2, ds: 0.56, nr: 0.11, str: 0.6,
+    id: 'finch', name: 'Finch T1', sub: 'Single-propeller trainer', Ln: 2.7, Lt: 4.9, R: 0.6, rows: 2, ds: 0.56, nr: 0.11, str: 0.6,
     noseLen: 1.5, noseTop: 0.32, noseBot: -0.42, noseCap: 0.5, tailLen: 3.9, tailTop: 0.42, tailBot: 0.16, tailCap: 0.45,
     canopy: [-1.5, 0.95, 0.52], floorY: 0,
     mass: { fus: 300, wing: 85, tail: 28, gear: 42, payload: 170, fuelMax: 120, fuel: 90 },
@@ -20,7 +20,7 @@ export const SPECS = {
     vne: 88, gLimit: 4.4, vr: 30, vapp: 36,
   },
   arrow: {
-    id: 'arrow', name: 'Arrow J2', sub: 'Jet trainer · single turbofan', Ln: 5.4, Lt: 6.6, R: 0.78, rows: 2, ds: 0.75, nr: 0.15, str: 0.55,
+    id: 'arrow', name: 'Arrow J2', sub: 'Single-engine jet trainer', Ln: 5.4, Lt: 6.6, R: 0.78, rows: 2, ds: 0.75, nr: 0.15, str: 0.55,
     noseLen: 3.4, noseTop: -0.12, noseBot: -0.34, noseCap: 0.8, tailLen: 3.6, tailTop: 0.5, tailBot: 0.0, tailCap: 0.5,
     canopy: [0.3, 3.5, 0.62], floorY: 0,
     mass: { fus: 1500, wing: 340, tail: 120, gear: 190, payload: 200, fuelMax: 1300, fuel: 900 },
@@ -33,7 +33,7 @@ export const SPECS = {
     vne: 265, gLimit: 7, vr: 62, vapp: 72,
   },
   meridian: {
-    id: 'meridian', name: 'Meridian 220', sub: 'Airliner · twin turbofan', Ln: 17.2, Lt: 20.4, R: 2.0, rows: 3, ds: 1.25, nr: 0.28, str: 0.4,
+    id: 'meridian', name: 'Meridian 220', sub: 'Twin-engine airliner', Ln: 17.2, Lt: 20.4, R: 2.0, rows: 3, ds: 1.25, nr: 0.28, str: 0.4,
     noseLen: 5.6, noseTop: -0.25, noseBot: -1.05, noseCap: 1.0, tailLen: 11.5, tailTop: 1.7, tailBot: 0.85, tailCap: 1.1, floorY: -0.55,
     mass: { fus: 19000, wing: 4200, tail: 1500, gear: 2200, payload: 9000, fuelMax: 18000, fuel: 9000 },
     wing: { x0: 1.5, y: -1.35, cr: 6.4, ct: 1.7, span: 17, sweep: 7.6, drop: 1.25, rise: 0.95, S: 122, cla: 5.2, a0: -0.035, as: 0.25, cd0: 0.017, k: 0.042, acAhead: 0.55 },
