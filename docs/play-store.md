@@ -29,6 +29,7 @@ Gambar toko dibuat ulang dengan `node tools/store.mjs`. Jalankan lagi setiap kal
 - Gabungkan perubahan ini ke `main`, lalu jalankan Actions > android > Run workflow.
 - Unduh hasilnya dan pasang file `.apk` di HP.
 - Periksa: suara, getaran, tombol kembali, putar layar, pindah aplikasi di tengah terbang, main tanpa internet, dan kelancaran saat tabrakan.
+- Ini wajib dilakukan. Isi APK sudah diuji di Chromium, tetapi aplikasinya sendiri belum pernah dimainkan di HP atau emulator.
 - Coba juga di satu HP murah. Kelancaran di HP belum pernah diukur.
 
 ### 2. Buat akun Play Console (beberapa hari)
