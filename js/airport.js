@@ -17,11 +17,11 @@ export function drawAirport(c, V, X, Y, world, env, ac, quality = 1) {
     const dead = !!ac?.dead, since = dead ? ac.deadT || 0 : 0, ax = ac?.alarmX ?? ac?.cx ?? 1e9, people = !ac || ac.people !== false;
     const S = { c, z, night, wet, people, ac, dead, since, ax, quality, wind: world.wind.speed, y: r.y, t: world.time, seen: (a, b) => b > xl && a < xr };
     // work stops where the crash can be seen
-    S.clock = x => dead && Math.abs(x - ax) < 700 ? world.time - Math.max(0, since - .5) : world.time;
+    S.clock = x => dead && Math.abs(x - ax) < 1200 ? world.time - Math.max(0, since - .5) : world.time;
     c.save(); c.setTransform(V.dpr, 0, 0, V.dpr, 0, 0); c.translate(X(0), Y(r.y) - .75 * z); c.scale(z, z); c.lineCap = 'round'; c.lineJoin = 'round';
     // the apron lies beyond the runway: a paler strip with a grass verge in between
     const w0 = Math.max(xl, r.x0 + 215), w1 = Math.min(xr, r.x0 + 1500);
-    if (w1 > w0) { rect(c, night ? '#39434b' : '#8a969b', w0, -.06, w1 - w0, .5); rect(c, night ? '#525d65' : '#a9b3b6', w0, -.06, w1 - w0, .07); rect(c, night ? '#1f3128' : '#5f7d3f', w0, .42, w1 - w0, .42); }
+    if (w1 > w0) { rect(c, night ? '#39434b' : '#8a969b', w0, -.06, w1 - w0, .5); rect(c, night ? '#525d65' : '#a9b3b6', w0, -.06, w1 - w0, .07); rect(c, night ? '#1f3128' : '#5f7d3f', w0, .42, w1 - w0, .33); } // stops at the runway edge, .75 down
     if (r.name === 'ALFA') {
       sendOff(S, r.x0 + 281); gate(S, r.x0 + 318, 0); baggage(S, r.x0 + 370, r.x0 + 600); fence(S, r.x0 + 233); workshop(S, r.x0 + 640);
       gate(S, r.x0 + 1010, 1); fence(S, r.x0 + 940); sock(S, r.x0 + 291); sock(S, r.x0 + 1400);
@@ -38,7 +38,9 @@ function person(S, id, x, R, o = {}) {
   const { c, ac, t } = S, L = look(id), h = hash(x * 3.3 + 7), y = o.y || 0;
   let face = o.face ?? 1, mood = o.mood ?? 0;
   if (S.dead) {
-    const d = x - S.ax, far = Math.abs(d), s = S.since - .25 - .7 * h - far / 340;
+    // the danger is the wreck wherever it has slid to, not only the spot where it first hit
+    const at = clamp(x, Math.min(S.ax, ac.cx), Math.max(S.ax, ac.cx)), d = x - at || x - S.ax, far = Math.abs(x - at);
+    const s = S.since - .25 - .7 * h - far / 340 - Math.max(0, Math.abs(x - S.ax) - 260) / 45 * (far < 260);
     if (far < 260 && s > 0) {
       // duck, run, look back
       const away = Math.sign(d) || 1, goal = (45 + 50 * h) * (1 - far / 400), v = (L.old ? 2.4 : L.kid ? 3.2 : 3.9) * (.85 + .3 * h), g = styleFor(L, { hurry: 1 }), run = Math.max(0, s - .9), dist = Math.min(goal, Math.max(0, v * (run - .35 * (1 - Math.exp(-run / .35)))));

@@ -30,6 +30,18 @@ function release(world,b,broken){
   }
 }
 
+// A floor stays up on the bay below it, or reaches one bay sideways from a neighbour on the
+// same floor that is standing on its own support. Anything else falls, floor by floor.
+function collapse(world,o){
+  const cols=o.cols,up=i=>o.parts[i].state===0;
+  for(let i=cols;i<o.parts.length;i++){
+    if(!up(i) || up(i-cols)) continue;
+    const held=j=>Math.floor(j/cols)===Math.floor(i/cols) && up(j) && up(j-cols);
+    if(held(i-1) || held(i+1)) continue;
+    release(world,o.parts[i],false);
+  }
+}
+
 export function strike(sim,b,n,normalSpeed){
   if(b.state || normalSpeed<4) return false;
   const energy=.5*n.m*normalSpeed**2;
@@ -43,18 +55,7 @@ export function strike(sim,b,n,normalSpeed){
   const factor=Math.sqrt(Math.max(0,1-remaining/(.5*n.m*(n.vx*n.vx+n.vy*n.vy))));
   n.x=n.px+(n.x-n.px)*factor;n.y=n.py+(n.y-n.py)*factor;
   sim.events.push({type:'breach',n,part:b,sp:normalSpeed});
-  // A surviving column carries the floor directly above and one
-  // adjacent bay on each side. Cantilevers cannot extend indefinitely.
-  const cols=o.cols;
-  for(let i=cols;i<o.parts.length;i++){
-    const piece=o.parts[i];
-    if(piece.state) continue;
-    const below=i-cols;
-    if(!o.parts[below].state ||
-       (i%cols>0 && !o.parts[below-1].state) ||
-       (i%cols<cols-1 && !o.parts[below+1].state)) continue;
-    release(sim.world,piece,false);
-  }
+  collapse(sim.world,o);
   return true;
 }
 

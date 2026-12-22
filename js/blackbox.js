@@ -108,7 +108,7 @@ export function drawCharts(ctx, w, h, box, cursor = null) {
   }
   const t0 = rows[0].t, t1 = rows[rows.length - 1].t, L = 8, Rt = w - 8;
   const X = t => L + (t - t0) / Math.max(1e-6, t1 - t0) * (Rt - L);
-  const band = (h - 18) / ROWS.length;
+  const base = h - 18 - 26, band = base / ROWS.length; // event names have two lanes under the charts
   let hit = null;
   if (cursor != null) {
     const t = t0 + clamp((cursor - L) / (Rt - L), 0, 1) * (t1 - t0);
@@ -139,13 +139,17 @@ export function drawCharts(ctx, w, h, box, cursor = null) {
     ctx.fillText(`${fmt(lo)} – ${fmt(hi)}`, Rt - 4, top + 11); ctx.textAlign = 'left';
   });
   // events
+  const lanes = [-1e9, -1e9];
   for (const e of box.events) {
     if (e.t < t0 || e.t > t1) continue;
     const x = X(e.t);
     ctx.strokeStyle = COLORS[e.type] || '#fff'; ctx.globalAlpha = .7; ctx.setLineDash([3, 3]);
-    ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x, h - 16); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.moveTo(x, 2); ctx.lineTo(x, base); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
     ctx.fillStyle = COLORS[e.type] || '#fff';
-    ctx.save(); ctx.translate(x + 3, h - 18); ctx.rotate(-Math.PI / 2); ctx.fillText(tr(e.label), 0, 0); ctx.restore();
+    const name = tr(e.label), wide = ctx.measureText(name).width, lx = clamp(x - wide / 2, L, Rt - wide), lane = lanes.findIndex(end => lx > end + 8);
+    if (lane < 0) continue; // no room: the line still marks the moment
+    lanes[lane] = lx + wide;
+    ctx.fillText(name, lx, base + 10 + lane * 13);
   }
   // time axis
   ctx.fillStyle = 'rgba(201,209,217,.7)';

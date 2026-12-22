@@ -87,21 +87,45 @@ export function apron(c,r,V,X,Y,xl,xr,night,wet){
   c.restore();
 }
 
-export function atmosphere(c,V,W,H,world,env){
-  const fog=world.weather==='fog',rain=world.weather==='rain';
-  if(fog||rain){
-    c.fillStyle=env.tod===2?'#65728e':'#cfdae1';
-    c.globalAlpha=fog?.44:.09;c.fillRect(0,0,W,H);c.globalAlpha=1;
-  }
+// Fog is laid between the layers of the scene, thickest near the ground, so far things fade first.
+export function mist(c,W,H,ground,world,env,k){
+  const fog=world.weather==='fog';
+  if(!fog && world.weather!=='rain') return;
+  const col=env.tod===2?'101,114,142':'207,218,225', a=k*(fog?1:.35);
+  const y=Math.max(1,Math.min(H,ground)), g=c.createLinearGradient(0,0,0,y);
+  g.addColorStop(0,`rgba(${col},${a*.55})`);g.addColorStop(1,`rgba(${col},${Math.min(.95,a*1.5)})`);
+  c.fillStyle=g;c.fillRect(0,0,W,H);
+}
+
+// The last veil, in front of the aircraft, and the rain. The caller clips to the air.
+export function atmosphere(c,V,W,H,world,env,X,Y,xl,xr){
+  const rain=world.weather==='rain';
+  mist(c,W,H,Y(Math.max(0,world.height(V.x))),world,env,.15);
   if(!rain) return;
+  // seen from a moving aircraft the drops slant back
+  const lean=clamp(world.wind.speed*.12-(env.vx||0)*.16,-16,16);
   c.strokeStyle='#c9e5f462';c.lineWidth=.95;c.beginPath();
   for(let i=0;i<W*.44;i++){
     const speed=410+hash(i)*420;
     const x=((hash(i+547)*W-V.x*.7+world.wind.speed*env.time*7)%W+W)%W;
     const y=((hash(i+3)*H+env.time*speed+V.y*.7)%H+H)%H;
-    c.moveTo(x,y);c.lineTo(x+world.wind.speed*.12,y+speed*.019);
+    c.moveTo(x,y);c.lineTo(x+lean,y+speed*.019);
   }
   c.stroke();
+  if(V.z<4) return;
+  // splashes: each patch of ground is hit in turn, a flat ring and two droplets
+  c.strokeStyle='#dcf0fa';c.lineWidth=.8;
+  const step=Math.max(.5,(xr-xl)/160);
+  for(let i=Math.floor(xl/step);i<xr/step;i++){
+    const p=(env.time*2.6+hash(i)*9)%1, turn=Math.floor(env.time*2.6+hash(i)*9);
+    if(p>.45) continue;
+    const u=p/.45, wx=(i+hash(i*3.1+turn))*step, x=X(wx), y=Y(Math.max(0,world.height(wx))), r=1+u*.16*V.z;
+    c.globalAlpha=.55*(1-u);c.beginPath();
+    c.ellipse(x,y,r,Math.max(.4,r*.22),0,Math.PI,6.2832);
+    const h=Math.sin(u*Math.PI)*.16*V.z;
+    c.moveTo(x-r*.7,y-h);c.lineTo(x-r*.7,y-h-1.2);c.moveTo(x+r*.7,y-h*.8);c.lineTo(x+r*.7,y-h*.8-1.2);c.stroke();
+  }
+  c.globalAlpha=1;
 }
 
 const flames=new Map();

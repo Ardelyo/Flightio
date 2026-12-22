@@ -2,7 +2,7 @@ import {settleBays} from './structures.js';
 import {emit} from './events.js';
 // Aircraft: builds a soft-body airframe from a spec, then runs aerodynamics, engines, systems and damage.
 import { G, Sim } from './physics.js';
-import { clamp, rnd } from './util.js';
+import { clamp, rnd, smooth } from './util.js';
 
 
 export const SPECS = {
@@ -12,7 +12,7 @@ export const SPECS = {
     canopy: [-1.5, 0.95, 0.52], floorY: 0,
     mass: { fus: 300, wing: 85, tail: 28, gear: 42, payload: 170, fuelMax: 120, fuel: 90 },
     wing: { x0: 0.3, y: -0.42, cr: 1.65, ct: 1.15, span: 5.2, sweep: 0.12, drop: 0.5, rise: 0.42, S: 15.2, cla: 4.9, a0: -0.04, as: 0.27, cd0: 0.027, k: 0.058, acAhead: 0.12 },
-    flap: { da: 0.05, cd: 0.014 },
+    flap: { da: 0.05, cd: 0.014, trim: 0.02 },
     tail: { S: 3.3, x0: 0.35, cr: 1.05, ct: 0.7, sweep: 0.25, y: 0.28, drop: 0.26, rise: 0.22, a: 3.6, tau: 0.55, inc: -0.02, dmax: 0.45 },
     fin: { x0: 0.3, cr: 1.25, ct: 0.6, sweep: 0.75, h: 1.35 },
     gear: { len: 0.7, wr: 0.19, noseX: 1.75, aft: 0.3, defl: 0.07, fixed: true },
@@ -25,7 +25,7 @@ export const SPECS = {
     canopy: [0.3, 3.5, 0.62], floorY: 0,
     mass: { fus: 1500, wing: 340, tail: 120, gear: 190, payload: 200, fuelMax: 1300, fuel: 900 },
     wing: { x0: -0.3, y: -0.3, cr: 2.7, ct: 1.0, span: 4.7, sweep: 1.7, drop: 0.55, rise: 0.45, S: 17.5, cla: 4.4, a0: -0.02, as: 0.29, cd0: 0.017, k: 0.08, acAhead: 0.2 },
-    flap: { da: 0.05, cd: 0.014 },
+    flap: { da: 0.05, cd: 0.014, trim: 0.033 },
     tail: { S: 4.6, x0: 0.3, cr: 1.6, ct: 0.7, sweep: 1.0, y: 0.15, drop: 0.3, rise: 0.25, a: 3.6, tau: 0.6, inc: -0.02, dmax: 0.45 },
     fin: { x0: 0.5, cr: 2.3, ct: 0.9, sweep: 1.7, h: 2.1 },
     gear: { len: 1.0, wr: 0.27, noseX: 3.2, aft: 0.55, defl: 0.09 },
@@ -37,7 +37,7 @@ export const SPECS = {
     noseLen: 5.6, noseTop: -0.25, noseBot: -1.05, noseCap: 1.0, tailLen: 11.5, tailTop: 1.7, tailBot: 0.85, tailCap: 1.1, floorY: -0.55,
     mass: { fus: 19000, wing: 4200, tail: 1500, gear: 2200, payload: 9000, fuelMax: 18000, fuel: 9000 },
     wing: { x0: 1.5, y: -1.35, cr: 6.4, ct: 1.7, span: 17, sweep: 7.6, drop: 1.25, rise: 0.95, S: 122, cla: 5.2, a0: -0.035, as: 0.25, cd0: 0.017, k: 0.042, acAhead: 0.55 },
-    flap: { da: 0.09, cd: 0.02 },
+    flap: { da: 0.055, cd: 0.02, trim: -0.014 },
     tail: { S: 31, x0: 1.0, cr: 3.9, ct: 1.5, sweep: 3.0, y: 0.95, drop: 0.5, rise: 0.4, a: 4.0, tau: 0.5, inc: -0.035, dmax: 0.44 },
     fin: { x0: 1.3, cr: 5.6, ct: 2.0, sweep: 5.0, h: 6.0 },
     gear: { len: 2.9, wr: 0.58, noseX: 13.4, aft: 1.4, defl: 0.12 },
@@ -316,7 +316,7 @@ export class Aircraft {
     const alpha = Wt / (q * S.wing.S) / S.wing.cla + S.wing.a0 - S.flap.da * flaps;
     const xw = this.acx - this.cgx, xt = this.tcx - this.cgx, T = S.tail;
     const CLt = (-Wt * xw / xt) / (q * T.S);
-    return { alpha, e: (T.a * (alpha * 0.7 + T.inc) - CLt) / (T.a * T.tau * T.dmax) };
+    return { alpha, e: (T.a * (alpha * 0.7 + T.inc) - CLt) / (T.a * T.tau * T.dmax) + S.flap.trim * flaps }; // flap.trim: measured pitching effect of each notch
   }
 
   // An incident starts recording and rescue, independent of control continuity.
@@ -722,6 +722,8 @@ export class Aircraft {
     }
     this.alt = this.cy; this.agl = Math.max(0, this.cy - Math.max(0,W.height(this.cx)) - S.R);
     this.vs = this.cvy; this.ias = (this.dead ? Math.hypot(this.cvx-this.wind.x,this.cvy-this.wind.y) : this.V) * Math.sqrt((this.rho || 1.2) / 1.225);
+    // An airspeed tube reads nothing useful in a breeze: a parked aircraft shows zero, not the gusts.
+    if (onGround && !this.dead) this.ias *= smooth((this.ias - 4) / 9);
     // Compare the same mass elements across a split.
     let ax=0,ay=this.world.g ?? G;
     for(const n of this.nodes) {

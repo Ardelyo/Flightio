@@ -29,7 +29,7 @@ Keyboard: Up / Down (or W / S) pitch, Shift / Ctrl throttle, G gear, F / V flaps
 
 ## Predictive camera
 
-Follow mode moves the aircraft toward the back of the screen as speed rises, frames more of the runway on approach, and (with automatic zoom) widens at speed, for high ground ahead and with the engines gone. Options → Camera sets look-ahead, smoothing and shake strength, and can draw the projected flight path for the next 10 seconds with a mark where it meets the ground.
+Follow mode moves the aircraft toward the back of the screen as speed rises, frames more of the runway on approach, and (with automatic zoom) widens at speed, for high ground ahead and with the engines gone. Menu → Settings → Camera sets look-ahead, smoothing and shake strength, and can draw the projected flight path for the next 10 seconds with a mark where it meets the ground.
 
 ## Cinematic incidents
 
@@ -37,7 +37,7 @@ Choose **Meridian 220** in the flight menu, then **Dusk slide** for a gear-up ru
 
 Choose **Hangar** to start just west of the maintenance building at BRAVO. Switch to **Fixed** to watch the building settle or **Free** to inspect the wreck. Replay restores missing walls, falling floors, and settled rubble. The original city blocks, hangars and control towers are solid. Distant apron buildings remain scenery.
 
-The weather tab includes golden hour, overcast skies, rain and fog. Rain reduces braking traction and changes grass to mud. Options include Mobile, High and Ultra particle budgets, independent sound levels, reduced audio peaks, and separate switches for camera shake and flashes. The sound bank uses original synthesized samples generated in the browser. No external recordings or reference footage are bundled.
+The weather tab includes golden hour, overcast skies, rain and fog. Rain reduces braking traction and changes grass to mud. Settings include Mobile, High and Ultra particle budgets, independent sound levels, reduced audio peaks, and separate switches for camera shake and flashes. The sound bank uses original synthesized samples generated in the browser. No external recordings or reference footage are bundled.
 
 Run `node tests/realism.mjs` to compare both scenarios with visual effects enabled and disabled. Use `CHROMIUM_PATH=/usr/bin/chromium npm test` with system Chromium or `npm test` with Playwright Chromium installed.
 
@@ -45,7 +45,7 @@ Run `node tests/realism.mjs` to compare both scenarios with visual effects enabl
 
 [Play on GitHub Pages](https://ardelyo.github.io/Flightio/)
 
-Release BRK, move THR to full and pull the left pad down at the indicated rotation speed. The analog gauges show indicated airspeed, engine speed as a percentage and altitude. Select **Menu → Digital instruments and map** for the attitude display and terrain profile.
+Release BRK, move THR to full and pull the left pad down at the indicated rotation speed. The analog gauges show indicated airspeed, engine speed as a percentage and altitude. Select **Menu → Settings → More → Digital instruments** for the attitude display and terrain profile.
 
 Choose **Menu → Impact test → Start flight** for a steep descent onto ALFA. The VFX switch suppresses smoke, flame sprites, sparks, flash, camera shake and ground marks. Structural failure, detached panels, fire damage and audio continue. Automatic slow motion has a separate menu switch.
 
@@ -57,7 +57,7 @@ Run `node tests/flight.mjs` with Node 22.12+ to check takeoffs, touchdowns, stee
 
 Under **Menu → Start**, try **Ditching** for a shallow water entry or **Water impact** for a steep descent. Use **Start flight** to apply the selection. The water readout gives horizontal speed and distance travelled from first contact. For a lower-drag approach, keep retractable landing gear up. The Finch has fixed gear.
 
-After a ground crash, drag the scene or pinch to zoom. Tap the red message ending in **Report** to inspect damage, then **Cockpit** to return. Tap or drag the strip in the cockpit report to jump along the debris field. Amber marks initial contact, white marks the main wreck and the outlined area shows the camera view. **Center** returns to the largest section.
+After a ground crash, drag the scene or pinch to zoom. Tap the red message ending in **Report** to inspect damage, then **✕** to return. Tap or drag the strip in the cockpit report to jump along the debris field. Amber marks initial contact, white marks the main wreck and the outlined area shows the camera view. **Center** returns to the largest section.
 
 See [the realism audit](AUDIT.md) for the scenarios, changes and model limitations.
 
@@ -65,9 +65,9 @@ See [the realism audit](AUDIT.md) for the scenarios, changes and model limitatio
 
 **Replay** pauses the live simulation. Drag the recording timeline, jump to **Impact**, or cycle through ¼×, ½×, 1× and 2×. **Back to live** resumes where you left off. High and Ultra keep about 15 seconds before an incident and 60 seconds afterward. Mobile keeps about six seconds before and 30 seconds afterward. Restarting or reloading clears the recording. Replay uses timed sound events and sampled visual particles. Pausing or scrubbing stops transient sounds.
 
-The view selector works in live flight and replay. Follow and Wide track the main section. Cockpit, Wing and Tail follow their respective structural nodes, even after separation. Fixed holds a world position. Free lets you pan. Rescue tracks the exit once evacuation starts. Turn on **X-ray** to see the side cutaway, passenger seats and cargo.
+The view selector works in live flight and replay. Follow and Wide track the main section. Nose, Wing and Tail follow their respective structural nodes, even after separation. Fixed holds a world position. Free lets you pan. Rescue tracks the exit once evacuation starts. Turn on **X-ray** to see the side cutaway, passenger seats and cargo.
 
-Choose **Cabin** for a close-up cutaway. Drag to pan and pinch to zoom. The eye button opens the view tools; **Hide all** clears the screen and the corner icon restores the controls. Flight continues while the controls are hidden. Use **Hide people** on the impact warning or **Menu → Options → Show people** to control visibility in live flight and replay.
+Choose **Cabin** for a close-up cutaway. Drag to pan and pinch to zoom. The eye button opens the view tools; **Hide all** clears the screen and the corner icon restores the controls. Flight continues while the controls are hidden. Use **Hide people** on the impact warning or **Menu → Settings → Show people** to control visibility in live flight and replay.
 
 Each visible passenger has ten spring-driven joints responding to local acceleration and rotation. The hips stay anchored to the seat. This is a non-graphic side view with joint limits and no individual limb collision solver.
 
@@ -83,7 +83,7 @@ Use **Cabin** or **X-ray** to watch passengers brace, breathe, reach towards nei
 
 ## Instrument panel
 
-The panel shows only what you need to fly, ranked by how often you use it. Pitch grip on the left, throttle on the right, speed and altitude gauges in the middle with V/S and fuel under them, then flaps and brake. The top row has gear, one message window and the menu. The message window carries every warning: green for normal, amber for cautions such as ENGINES OFF or GEAR, flashing red for STALL, FIRE or IMPACT. Engines, flight assist and visual effects are in the Menu. In landscape the small controls stack to the right of the gauges.
+The panel shows only what you need to fly, ranked by how often you use it. Pitch grip on the left, throttle on the right, speed and altitude gauges in the middle with V/S and fuel under them, then flaps and brake. The top row has gear, one message window and the menu. The message window carries every warning: white for normal, blue for what to do next, amber for cautions such as ENGINES OFF or GEAR, red for STALL, FIRE or IMPACT. Engines, flight assist and visual effects are in the Menu. In landscape the small controls stack to the right of the gauges.
 
 ![Instrument panel](docs/panel-preview.png)
 
@@ -99,7 +99,7 @@ When a cabin bay breaks open, its occupant becomes a ragdoll: 13 verlet points w
 
 The helicopter has two pilots in the cockpit and a hoist operator at the sliding door. It pitches nose down to fly in, flares to a hover, and its rotor wash flattens grass and throws dust or spray. After the pickup the door closes with the rescued person aboard, and it turns and leaves nose first.
 
-**Injuries and casualties.** Hard contacts leave wounds on the body part that hit, with blood spray and stains on the ground. A person who hits hard enough dies: they stay where they fell, a pool spreads under them, and later they are covered with a blanket. Survivors keep their wounds and limp. Seriously hurt evacuees are drawn with wounds too. Turn this off with **Injuries and blood** in Options.
+**Injuries and casualties.** Hard contacts leave wounds on the body part that hit, with blood spray and stains on the ground. A person who hits hard enough dies: they stay where they fell, a pool spreads under them, and later they are covered with a blanket. Survivors keep their wounds and limp. Seriously hurt evacuees are drawn with wounds too. Turn this off with **Injuries and blood** in Settings.
 
 **Injuries.** Wounds have a kind: cut, graze, bruise, burn or broken bone, placed by where and how the body was hit or how long it lay near fire. Cuts soak clothing and dry darker; the medic's visit leaves a dressing. Bodies are never dismembered. All of it is behind **Injuries and blood**, off by default.
 
@@ -121,6 +121,6 @@ The side view models pitch and vertical and longitudinal motion. It cannot repre
 
 ## Frame pacing
 
-Enable **Options → Frame rate** to see the moving average. For a repeatable test, run `node tools/benchmark.mjs` with Playwright Chromium installed. Set `CHROMIUM_PATH` to use a system browser. Optional arguments select starts, for example `node tools/benchmark.mjs air slide`. Each run loads the portable game with networking disabled, uses a fresh page, disables automatic slow motion and samples 5.5 seconds. The table reports average FPS, 95th percentile frame time in milliseconds, simulation seconds per real second and beam breaks. The smaller viewport is a browser test, not a physical phone benchmark.
+Enable **Menu → Settings → More → Frame rate** to see the moving average. For a repeatable test, run `node tools/benchmark.mjs` with Playwright Chromium installed. Set `CHROMIUM_PATH` to use a system browser. Optional arguments select starts, for example `node tools/benchmark.mjs air slide`. Each run loads the portable game with networking disabled, uses a fresh page, disables automatic slow motion and samples 5.5 seconds. The table reports average FPS, 95th percentile frame time in milliseconds, simulation seconds per real second and beam breaks. The smaller viewport is a browser test, not a physical phone benchmark.
 
 Run `node tests/structures.mjs` for hangar collapse, support, replay and evacuation checks. Performance depends on hardware, screen resolution and effect density.

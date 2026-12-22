@@ -52,7 +52,7 @@ const STARTS = {
   custom: () => custom,
   runway: () => ({ x: 260 }),
   air: S => ({ x: -3000, alt: 900, speed: S.vapp * 1.7, throttle: 0.55 }),
-  final: S => ({ x: -5200, alt: 285, speed: S.vapp * 1.12, throttle: 0.42, gamma: -0.052, gearDown: true, flaps: 3 }),
+  final: S => ({ x: -5200, alt: 285, speed: S.vapp * 1.03, throttle: S.id === 'finch' ? 0.4 : 0.32, gamma: -0.052, gearDown: true, flaps: S.id === 'meridian' ? 3 : 2 }),
   water: S => ({ x: -5100, alt: S.R+3, speed: S.vapp*1.06, gamma: -.045, throttle: 0, flaps: 1 }),
   plunge: S => ({ x: -5100, alt: 26, speed: S.vapp*1.06, gamma: -.55, throttle: 0, flaps: 1 }),
   impact: S => ({ x: 310, alt: 28, speed: S.vapp * 1.48, gamma: -.48, gearDown: true, throttle: .2 }),
@@ -285,7 +285,7 @@ function drawView(a,dt) {
   a.people=cfg.people; a.blood=cfg.blood;
   R.world=a.world; R.fx=a.fx;
   // put the live world back even if drawing a replay frame throws
-  try { R.draw(a,cam,{tod:a.world.tod??cfg.tod,quality:cfg.quality,flash:cfg.flash&&!cfg.calm,time:a.world.time+skyTime,shake:!replay&&cfg.shake&&!cfg.calm&&cfg.vfx?cfg.shakeAmt:0}); overlay(a,dt); }
+  try { R.draw(a,cam,{tod:a.world.tod??cfg.tod,quality:cfg.quality,flash:cfg.flash&&!cfg.calm,vx:cam.stationary?0:a.cvx,time:a.world.time+skyTime,shake:!replay&&cfg.shake&&!cfg.calm&&cfg.vfx?cfg.shakeAmt:0}); overlay(a,dt); }
   finally { R.world=world; R.fx=fx; }
   if(a.dead){
     const count=evacuated(a);
@@ -298,7 +298,7 @@ function drawView(a,dt) {
     const hurt=D.filter(d=>!d.dead&&(d.state==='rest'||d.state==='crawl')).length, dead=seatDead+D.filter(d=>d.dead).length;
     const heads=safe+' SAFE'+(hurt?' · '+hurt+' HURT':'')+(dead?' · '+dead+' DEAD':'');
     const queued=a.rescue?a.rescue.order.length-count:0;
-    const message=a.rescue?.waiting?'ROUTE BLOCKED · '+heads:phase ? phase+' · '+heads : a.evacStart==null?'SOS · '+heads:
+    const message=a.rescue?.waiting?'ROUTE BLOCKED · '+heads:phase ? phase+' · '+heads : a.evacStart==null?(safe+hurt+dead?'SOS · '+heads:''):
       queued>0 ? (a.ditched?'LIFE RAFT':'EVACUATING')+' · '+heads :
       safe+hurt+dead<a.seats.length+(a.crewN||0) ? 'SEARCH · '+heads : 'ALL ACCOUNTED · '+heads;
     tally=message;
@@ -382,7 +382,7 @@ function overlay(a,dt){
 }
 function drawPlayback(dt){
   const previous=replay.position;
-  if(paused) return;
+  if(paused && dt && !R.blank) return;
   if(replay.playing) replay.position=Math.min(recorder.duration,replay.position+dt*replay.rate);
   if(replay.position>=recorder.duration) replay.playing=false;
   const a=recorder.at(replay.position,cfg.vfx);
@@ -392,6 +392,7 @@ function drawPlayback(dt){
   $('recordInfo').textContent=tr(a.stats.breaks+(a.stats.breaks===1?' BREAK':' BREAKS'));
   $('info').textContent=Math.round(Math.hypot(a.cvx,a.cvy)* KT)+' KT';
   drawView(a,dt);
+  if(paused || !dt) return;
   sound.mute(!cfg.sound||!replay.playing);
   if(replay.playing){
     sound.frame(a,a.fires.length+a.fx.gfires.length*3,a.t,cam,a.xray,a.stall&&!a.dead?'stall':'');
@@ -481,6 +482,7 @@ function reset(from = null) {
 // ---------- modes: save the score and show the result
 function coach() {
   if (!mode) return;
+  if (mode.kind === 'school' && mode.done && !mode.result && !mode.chimed) { mode.chimed = true; toast('LESSON COMPLETE', 'good', 4000); sound.ui('chime', 3); }
   if ((mode.done || mode.failed) && mode.result && !mode.saved) {
     mode.saved = true;
     if (mode.kind === 'career') {
@@ -512,7 +514,7 @@ function modeResult(record) {
   $('resBody').innerHTML = `<span class="say">${tr(mode.result?.summary ?? '')}</span>` + (b != null && mode.kind !== 'school' ? `<span>${tr(b + ' best' + (record ? ' · new record' : ''))}</span>` : '');
   if (mode.kind === 'career') {
     const total = stars(career), all = JOBS.length * 3;
-    $('resTitle').textContent = `${tr(mode.job.name)}  ${starRow(mode.result.stars)}`;
+    $('resTitle').innerHTML = `${tr(mode.job.name)}  <span class="stars">${[...starRow(mode.result.stars)].map((s, i) => `<i style="--i:${i}">${s}</i>`).join('')}</span>`;
     $('resBody').innerHTML = `<span class="say">${tr(mode.result.summary)}</span><span class="say">${tr(`${total} of ${all} stars${total === all ? ' · career complete' : ''}`)}</span>`;
   }
   if (mode.kind === 'first') $('resTitle').textContent = tr('You landed it');
@@ -521,6 +523,7 @@ function modeResult(record) {
   $('again').textContent = tr(next || 'Fly again');
   $('retry').hidden = !next; $('backDeck').hidden = !!next;
   $('result').className = 'show ' + (mode.done ? 'good' : 'bad');
+  if (mode.done && !mode.chimed) { mode.chimed = true; sound.ui('chime', mode.result?.stars ?? 3); }
 }
 // The world is only ever covered by the deck and, in landscape, the side rails. The camera
 // frames the aircraft in what is left.
@@ -551,7 +554,11 @@ window.addEventListener('resize', () => layout());
 let deckKey = '';
 new MutationObserver(() => {
   const b = document.body, key = b.dataset.phase + ['report', 'replaying', 'focus'].map(c => +b.classList.contains(c)).join('');
-  if (key !== deckKey && ac) { deckKey = key; layout(true); }
+  if (key === deckKey || !ac) return;
+  deckKey = key; layout(true);
+  // resizing wipes every canvas, and this can run after the frame was drawn: paint it again
+  if (replay) drawPlayback(0); else paint(0);
+  gauges();
 }).observe(document.body, { attributes: true, attributeFilter: ['class', 'data-phase'] });
 window.addEventListener('orientationchange', () => setTimeout(layout, 250));
 
@@ -565,8 +572,9 @@ function pad(el, onMove, onEnd) {
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 }
 const stickKnob = $('stick').querySelector('.knob');
-const setStickUI = v => { stickKnob.style.top = (50 + v * 38) + '%'; $('stick').setAttribute('aria-valuenow', Math.round(-v * 100)); };
-pad($('stick'), f => { let v = clamp((f - 0.5) * 2.3, -1, 1); if (Math.abs(v) < 0.06) v = 0; input.stick = cfg.invert ? -v : v; setStickUI(v); }, () => { input.stick = 0; setStickUI(0); });
+let stickAt = 0; // where the lever is drawn: it springs back to the middle instead of jumping
+const setStickUI = v => { stickAt = v; stickKnob.style.top = (50 + v * 38) + '%'; $('stick').setAttribute('aria-valuenow', Math.round(-v * 100)); };
+pad($('stick'), f => { let v = clamp((f - 0.5) * 2.3, -1, 1); if (Math.abs(v) < 0.06) v = 0; input.stick = cfg.invert ? -v : v; setStickUI(v); }, () => { input.stick = 0; });
 const thrKnob = $('thr').querySelector('.knob');
 function setThrottleUI() { const t = ac.ctl.throttle; thrKnob.style.top = (92 - t * 84) + '%'; $('thrVal').textContent = Math.round(t * 100); $('thr').setAttribute('aria-valuenow', Math.round(t * 100)); }
 pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) / 0.84, 0, 1); setThrottleUI(); });
@@ -576,7 +584,7 @@ pad($('thr').querySelector('.track'), f => { ac.ctl.throttle = clamp((0.92 - f) 
 let phase = '', phaseAt = 0, flown = false, urgentHold = null, place = '', alarm = '';
 function setPhase() {
   const now = performance.now();
-  if (ac.airborne) flown = true;
+  if (ac.airborne && ac.airT > .5) flown = true; // it is set down a centimetre above the runway, which is not a flight
   const want = ac.dead ? (Math.hypot(ac.cvx, ac.cvy) < 8 || ac.deadT > 6 ? 'crash' : phase || 'ground') : ac.airborne ? 'air' : 'ground';
   if (want === phase) { phaseAt = now; return; }
   if (phase === 'ground' && want === 'air' && now - phaseAt < 900) return;
@@ -620,6 +628,8 @@ function syncButtons() {
   $('gear').classList.toggle('bad', ac.gearJam || ac.gears.some(g=>g.broken));
   $('gearSt').textContent = tr(ac.gears.some(g=>g.broken) ? 'FAIL' : ac.spec.gear.fixed ? 'FIXED' : ac.gearJam ? 'JAM' : ac.gearPos > 0.98 ? 'DOWN' : ac.gearPos < 0.02 ? 'UP' : '· · ·');
   $('flapSt').textContent = c.flaps;
+  $('flapSt').classList.toggle('moving', !ac.dead && ac.linked && Math.abs(ac.flap - c.flaps) > .03);
+  $('flapUp').setAttribute('aria-disabled', c.flaps <= 0); $('flapDn').setAttribute('aria-disabled', c.flaps >= 3);
   for (const [id, on] of [['eng',c.engine],['brk',c.brake]]) {
     $(id).classList.toggle('on', !!on);
     $(id).setAttribute('aria-pressed', !!on);
@@ -643,13 +653,15 @@ function syncButtons() {
   let text, tone = '', ask = '';
   if (ac.dead) {
     const what = ac.ditched ? (ac.waterEntry?.hard ? 'WATER IMPACT' : 'DITCHED') : ac.linked ? 'IMPACT' : 'LINK LOST';
-    text = (tally && cfg.people ? tally : what) + ' · REPORT'; tone = 'red';
+    text = (tally && cfg.people ? tally : what) + ' · REPORT';
+    // everyone fine after a gentle landing on water is not an emergency
+    tone = ac.ditched && !ac.waterEntry?.hard && !/HURT|DEAD/.test(tally || '') && ac.stats.breaks < 12 ? 'alert' : 'red';
   }
   else if (alert?.[1] === 'red') [text, tone, ask = ''] = alert;
   else if (msg) { text = msg.text; tone = msg.kind === 'bad' || msg.kind === 'warn' ? 'alert' : ''; }
   else if (cmd && !(alert && mode && mode.kind !== 'school' && !(mode.kind === 'first' && ac.agl < 8))) { text = cmd; tone = 'cmd'; ask = ASKS.find(([re]) => re.test(cmd))?.[1] ?? ''; }
   else if (alert) [text, tone, ask = ''] = alert;
-  else text = !ac.airborne && c.brake > .5 ? 'BRAKE ON' : place || 'IN FLIGHT';
+  else text = place || 'IN FLIGHT'; // the brake has its own light
   text = tr(text); // everything above works in English
   for (const id of ['stick', 'thr', 'gear', 'brk']) $(id).classList.toggle('ask', id === ask);
   const w = $('warn');
@@ -658,7 +670,12 @@ function syncButtons() {
   w.classList.toggle('red', tone === 'red');
   w.classList.toggle('cmd', tone === 'cmd');
   w.classList.toggle('long', text.length > (window.innerWidth < 380 ? 18 : 22));
-  if (w.textContent !== text) w.textContent = text;
+  if (w.textContent !== text) {
+    // a new message fades in; a number counting inside the same message does not
+    const same = w.textContent.replace(/[\d.,−-]+/g, '#') === text.replace(/[\d.,−-]+/g, '#');
+    w.textContent = text;
+    if (!same && !cfg.calm) w.animate?.([{ opacity: .25 }, { opacity: 1 }], 180);
+  }
 }
 const act = {
   eng() { ac.ctl.engine = !ac.ctl.engine && ac.canPower; },
@@ -666,13 +683,16 @@ const act = {
   gear() {
     if (ac.spec.gear.fixed) return;
     // like a real squat switch: the gear cannot be raised with weight on the wheels
-    if (!ac.airborne && !ac.dead && ac.ctl.gear) { toast('WHEELS ON THE GROUND', 'info', 1800); return; }
+    if (!ac.airborne && !ac.dead && ac.ctl.gear) { toast('WHEELS ON THE GROUND', 'info', 1800); return false; }
     ac.ctl.gear = !ac.ctl.gear;
   },
-  flapUp() { ac.ctl.flaps = Math.max(0, ac.ctl.flaps - 1); },
-  flapDn() { ac.ctl.flaps = Math.min(3, ac.ctl.flaps + 1); },
+  // false: nothing moved, so no tick
+  flapUp() { if (ac.ctl.flaps <= 0) return false; ac.ctl.flaps = Math.max(0, ac.ctl.flaps - 1); },
+  flapDn() { if (ac.ctl.flaps >= 3) return false; ac.ctl.flaps = Math.min(3, ac.ctl.flaps + 1); },
 };
-for (const k in act) $(k).addEventListener('click', () => { sound.start(); act[k](); haptics.detent(performance.now()); syncButtons(); });
+for (const k in act) $(k).addEventListener('click', () => { sound.start(); if (act[k]() !== false) haptics.detent(performance.now()); syncButtons(); });
+// every button answers with a small click
+document.addEventListener('click', e => { if (e.target.closest?.('button,summary')) sound.ui('click'); }, true);
 $('bReset').addEventListener('click', () => { sound.start(); reset(); });
 $('bZin').addEventListener('click', () => { userZoom = clamp(userZoom * 1.35, 0.12, 4); });
 $('bZout').addEventListener('click', () => { userZoom = clamp(userZoom / 1.35, 0.12, 4); });
@@ -993,15 +1013,15 @@ function showResult() {
   const facts = ac.ditched && ac.waterEntry
     ? [tr(`${Math.round(ac.waterEntry.speed * KT)} kt at entry`), `<span id="distance">${Math.round(ac.waterEntry.travel || 0)}</span> ${tr('m on the water')}`, tr(`${st.breaks} parts broken`)]
     : [tr(`${Math.round(st.impactIas * KT)} kt at impact`), `${Math.min(999, Math.round(st.maxG))} g`, tr(`${st.breaks} parts broken`), tr(`${lost}% torn off`)];
-  const worst = health(ac).filter(p => p.hp < 60).sort((a, b) => a.hp - b.hp).slice(0, 3);
+  const worst = !st.breaks ? [] : health(ac).filter(p => p.hp < 60).sort((a, b) => a.hp - b.hp).slice(0, 3);
   const third = mode?.result?.summary && mode.kind !== 'career' ? tr(mode.result.summary)
-    : worst.length && lost < 40 ? tr('Worst:') + ' ' + worst.map(p => `${tr(p.name.toLowerCase())} ${p.hp}%`).join(', ') : '';
+    : worst.length && lost < 40 ? tr('Worst:') + ' ' + worst.map(p => `${tr(p.name.toLowerCase())} ${tr(p.hp > 0 ? p.hp + '% intact' : 'destroyed')}`).join(', ') : '';
   $('resBody').innerHTML = `<span class="why">${tr(verdict(ac, box))}</span><span class="facts">${facts.join(' · ')}</span>` + (third ? `<span class="facts">${third}</span>` : '');
   const s = rewinder.pick(ac.t - ac.deadT), back = s && Math.round(ac.t - ac.deadT - s.t);
   $('rewind').hidden = !s || s.t < 1;
   $('rewind').innerHTML = `${tr('Try again')}<i>${tr(back >= 1 ? back + ' s before' : 'from the start')}</i>`;
   $('again').textContent = tr('Restart');
-  $('result').className = 'show bad crash';
+  $('result').className = 'show bad crash' + (ac.ditched && !ac.waterEntry?.hard && st.breaks < 12 ? ' soft' : '');
 }
 function landedResult() {
   const g = box.grade(), n = g ? g.bounces : 0;
@@ -1011,6 +1031,7 @@ function landedResult() {
   $('resBody').innerHTML = [[Math.round(ac.stats.touchdown * FPM), 'fpm touchdown'], [(g?.g ?? ac.stats.maxG).toFixed(1), 'G at touchdown'], [n, n === 1 ? 'bounce' : 'bounces'], [ac.stats.breaks, 'members failed']]
     .map(([v, label]) => `<span><b>${v}</b> ${tr(label)}</span>`).join('');
   $('result').className = 'show good';
+  if (!ac.chimed && g && 'AB'.includes(g.letter)) { ac.chimed = true; sound.ui('chime', g.letter === 'A' ? 3 : 2); }
 }
 // Drawing, not physics, is what runs slow on phones: when frames take too long for a
 // couple of seconds render fewer pixels; give them back once there is headroom.
@@ -1023,6 +1044,17 @@ function adapt(raw) {
   const q = R.quality ?? 1;
   if (slowFor > .23 && q > 0.55) { R.quality = Math.max(.55,q-.15); R.resize(); slowFor = 0; }
   else if (fastFor > 6 && q < 1) { R.quality = Math.min(1, q + 0.15); R.resize(); fastFor = 0; }
+}
+const TICK = 6 * H;
+const paint = dt => motion.render(ac,acc/TICK,()=>drawView(ac,dt));
+function gauges(now = performance.now()) {
+  if (document.body.classList.contains('focus')) return;
+  // portrait: both gauges on one canvas; landscape: one at the foot of each rail
+  const split = pfd2._w > 20;
+  // (the digital horizon needs one wide screen, so it is only for portrait)
+  if (split) { R.pfd(pctx, pfd._w, pfd._h, ac, 'speed'); R.pfd(pctx2, pfd2._w, pfd2._h, ac, 'height'); }
+  else if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
+  else R.pfd(pctx, pfd._w, pfd._h, ac);
 }
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1043,7 +1075,10 @@ function frame(now) {
   const kt = (keys.has('shift') || keys.has('=') || keys.has('pageup') ? 1 : 0) - (keys.has('control') || keys.has('-') || keys.has('pagedown') ? 1 : 0);
   if (kt && !paused) { ac.ctl.throttle = clamp(ac.ctl.throttle + kt * dt * 0.6, 0, 1); setThrottleUI(); }
   ac.ctl.stick = clamp(input.stick + input.keyStick, -1, 1);
-  if (!input.stick) setStickUI(input.keyStick * (cfg.invert ? -1 : 1));
+  if (!input.stick) {
+    const to = input.keyStick * (cfg.invert ? -1 : 1), at = cfg.calm ? to : to + (stickAt - to) * Math.exp(-dt * 16);
+    setStickUI(Math.abs(at - to) < .004 ? to : at);
+  }
   // time
   if (!paused && cfg.cine && cineT > 0) cineT -= dt;
   const target = paused ? 0 : slow ? 0.25 : cineT > 0 ? 0.22 : 1;
@@ -1052,7 +1087,7 @@ function frame(now) {
   acc = Math.min(.2,acc + dt * timeScale);
   // Run controls, component updates and fire propagation on the same clock
   // across 30, 60 and 120 Hz screens. Six structural solves per 10 ms tick.
-  const tick = 6 * H;
+  const tick = TICK;
   const ticks = paused ? 0 : Math.min(12, Math.floor(acc / tick));
   const sdt = ticks * tick;
   acc -= sdt;
@@ -1097,16 +1132,9 @@ function frame(now) {
     }
   }
   if (cam.cyT) cam.cy += (cam.cyT - cam.cy) * Math.min(1, dt * 4);
-  motion.render(ac,acc/tick,()=>drawView(ac,dt));
-  if (!document.body.classList.contains('focus') && now>=(R.nextGauge??0)){
-    R.nextGauge=now+30;
-    // portrait: both gauges on one canvas; landscape: one at the foot of each rail
-    const split = pfd2._w > 20;
-    // (the digital horizon needs one wide screen, so it is only for portrait)
-    if (split) { R.pfd(pctx, pfd._w, pfd._h, ac, 'speed'); R.pfd(pctx2, pfd2._w, pfd2._h, ac, 'height'); }
-    else if (cfg.digital) R.digital(pctx, pfd._w, pfd._h, ac, now / 1000);
-    else R.pfd(pctx, pfd._w, pfd._h, ac);
-  }
+  if (paused) fx.shakeAmt = fx.flashAmt = 0; // a frozen moment holds still
+  paint(dt);
+  if (now>=(R.nextGauge??0)) { R.nextGauge=now+30; gauges(now); }
   if (ac.dead && resultShown && !ac.ditched) {
     const cv = $('trail');
     if (cv.width !== cv.clientWidth || cv.height !== cv.clientHeight) {
