@@ -1,6 +1,7 @@
 import { clamp, hash as hsh } from './util.js';
 import { drawOccupant } from './occupants.js';
 import { bodySize } from './dolls.js';
+import { drawBayInside } from './interior.js';
 // Aircraft painting: every structural cell carries its own skin panel, livery details and interior,
 // drawn through a transform taken from the cell's current (possibly crushed) shape.
 const sx = (V, x) => (x - V.x) * V.z + V.cw, sy = (V, y) => (V.y - y) * V.z + V.ch;
@@ -15,7 +16,113 @@ const LIV = {
 };
 const dark = (hex, k) => { const n = parseInt(hex.slice(1), 16); return `rgb(${(n >> 16) * k | 0},${((n >> 8) & 255) * k | 0},${(n & 255) * k | 0})`; };
 
+// ---- paint schemes, in the aircraft's own metres (x forward, y up), so that a stripe crosses
+// every panel joint without a step. paint() cuts a shape to one cell and stores it in cell space.
+const mixHex = (a, b, k) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - k) + parseInt(b.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
+const strip = (x0, x1, lo, hi, n = 40) => { const p = []; for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n; p.push([x, lo(x)]); } for (let i = n; i >= 0; i--) { const x = x0 + (x1 - x0) * i / n; p.push([x, hi(x)]); } return p; };
+const disc = (x, y, r) => Array.from({ length: 28 }, (_, i) => [x + r * Math.cos(i / 28 * 6.2832), y + r * Math.sin(i / 28 * 6.2832)]);
+const ramp = (x, from, to, p = 1.6) => Math.pow(clamp((x - from) / (to - from), 0, 1), p);
+function restFrame(ns) {
+  if (ns.length === 3) return [ns[0].lx, ns[0].ly, ns[1].lx - ns[0].lx, ns[1].ly - ns[0].ly, ns[2].lx - ns[0].lx, ns[2].ly - ns[0].ly, 0, 0];
+  const [a, b, c, d] = ns, ux = (b.lx - a.lx + c.lx - d.lx) / 2, uy = (b.ly - a.ly + c.ly - d.ly) / 2, vx = (d.lx - a.lx + c.lx - b.lx) / 2, vy = (d.ly - a.ly + c.ly - b.ly) / 2;
+  return [(a.lx + b.lx + c.lx + d.lx) / 4 - (ux + vx) / 2, (a.ly + b.ly + c.ly + d.ly) / 4 - (uy + vy) / 2, ux, uy, vx, vy, a.lx - b.lx + c.lx - d.lx, a.ly - b.ly + c.ly - d.ly];
+}
+function cellUV(f, x, y) {
+  const det = f[2] * f[5] - f[3] * f[4]; let u = .5, v = .5;
+  for (let i = 0; i < 6; i++) { // undo the taper of the cell
+    const k = (u - .5) * (v - .5), dx = x - f[0] - f[6] * k, dy = y - f[1] - f[7] * k;
+    u = (dx * f[5] - dy * f[4]) / det; v = (dy * f[2] - dx * f[3]) / det;
+  }
+  return [u, v];
+}
+export function paint(c, shape, color, list = c.prims) {
+  const ns = c.n, m = ns.length; let p = shape;
+  for (let e = 0; e < m && p.length; e++) {
+    let ax = ns[e].lx, ay = ns[e].ly, bx = ns[(e + 1) % m].lx, by = ns[(e + 1) % m].ly;
+    const l = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / l, ny = (bx - ax) / l, out = c.curve?.[e] ? .45 : .02; // room for the curved skin
+    const side = q => (q[0] - ax) * nx + (q[1] - ay) * ny + out, next = [];
+    for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length], da = side(a), db = side(b); if (da >= 0) next.push(a); if (da >= 0 !== db >= 0) { const k = da / (da - db); next.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]); } }
+    p = next;
+  }
+  if (p.length > 2) list.push(['p', p.map(q => cellUV(c.rest, q[0], q[1])), color]);
+}
+const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const SCHEME = {
+  meridian(S, L) {
+    const edge = x => -.42 + 2.75 * ramp(-x, 8.6, 19), t = x => .13 + .5 * ramp(-x, 8, 19), nose = x => -.12 * ramp(x, 12, 17.2);
+    const top = x => edge(x) + nose(x);
+    return { fus: [[strip(-21, 18, () => -4, top), L.belly[1], 1], [strip(-21, 18, x => top(x) + .07, x => top(x) + .07 + t(x)), L.accent]],
+      fin: [[[[-22, 1.6], [-12, 5.1], [-12, 6.5], [-22, 3.0]], L.accent], [[[-22, 3.25], [-12, 6.75], [-12, 7.1], [-22, 3.6]], '#ffffff'], [disc(-18.65, 6.5, .72), '#ffffff'], [disc(-18.65, 6.5, .4), L.accent]] };
+  },
+  finch(S, L) {
+    const e = x => -.2 + .62 * ramp(-x, 1.2, 4.2);
+    return { fus: [[strip(-5, 4, () => -2, e), L.accent], [strip(-5, 4, x => e(x) + .05, x => e(x) + .12), L.stripe]],
+      fin: [[[[-5, S.tailTop + .98], [0, S.tailTop + .98], [0, 4], [-5, 4]], L.accent], [[[-5, S.tailTop + .84], [0, S.tailTop + .84], [0, S.tailTop + .91], [-5, S.tailTop + .91]], L.stripe]] };
+  },
+  arrow(S, L) {
+    const e = x => .02 - .2 * ramp(x, 2.5, 5.4) + .2 * ramp(-x, 1.5, 6.5);
+    return { fus: [[strip(-7, 6, () => -2, x => e(x) - .3), '#20272f66'], [strip(-6.02, 6, e, x => e(x) + .05 + .13 * ramp(-x, -5, 6.5, 1)), L.accent], [strip(3.4, 5.6, x => .32 - .3 * ramp(x, 3.4, 5.4, 1), () => 2), '#14181d'],
+      [[[.15, -.1], [1.1, -.02], [1.34, -.08], [1.22, -.48], [.9, -.5], [.15, -.42]], '#0c1014'], [[[1.1, -.02], [1.34, -.08], [1.22, -.48], [1.16, -.48], [1.27, -.1], [1.1, -.05]], '#97a3ad']],
+      fin: [[rect(-9, 2.05, 0, 5), L.accent], [[[-9, .9], [-2, 1.9], [-2, 2.02], [-9, 1.02]], L.accent]] };
+  },
+};
+// words on the hull: text, x, y, height, colour, width
+const WORDS = {
+  meridian: [['M E R I D I A N', 3.9, .92, 1, '#104052', 1.18], ['F-M220', -11.5, .92, .58, '#104052', 1]],
+  finch: [['F-T101', -2.5, .16, .22, '#1d3557', 1]],
+  arrow: [['ARROW J2', -3.4, .24, .24, '#dfe6ea', 1]],
+};
+
+// Neighbours of every edge on the outline: the skin is drawn as a curve through the frames.
+function outline(ac) {
+  const g = ac.grid, R = ac.spec.rows, last = ac.ns - 1, lo = g[0], hi = g[R - 1], cap = [lo[last], hi[last]], cap0 = [lo[0], hi[0]];
+  const blunt = { finch: .3, arrow: .07, meridian: .34 }[ac.spec.id];
+  for (const c of ac.cells) {
+    const i = c.i; c.curve = null;
+    if (c.kind === 'fus') {
+      if (c.row === 0) (c.curve ??= {})[0] = { prev: lo[i - 1] || ac.tailN, next: lo[i + 2] || ac.nose };
+      if (c.row === R - 2) (c.curve ??= {})[2] = { prev: hi[i + 2] || ac.nose, next: hi[i - 1] || ac.tailN };
+    } else if (c.kind === 'nose') {
+      if (c.row === 0) (c.curve ??= {})[0] = { prev: lo[last - 1], tip: [cap, -blunt] };
+      if (c.row === R - 2) (c.curve ??= {})[1] = { next: hi[last - 1], tip: [cap, blunt] };
+    } else if (c.kind === 'tailcone') {
+      if (c.row === 0) (c.curve ??= {})[0] = { next: lo[1], tip: [cap0, -.2] };
+      if (c.row === R - 2) (c.curve ??= {})[2] = { prev: hi[1], tip: [cap0, .2] };
+    }
+    for (const bm of c.beams) { bm.hull ??= []; if (!bm.hull.includes(c)) bm.hull.push(c); }
+    c.bulge = 0;
+    for (const e in c.curve || {}) {
+      const p = c.n[e], q = c.n[(+e + 1) % c.n.length], k = c.curve[e]; if (k.tip) { c.bulge = 9; continue; }
+      const l = Math.hypot(q.lx - p.lx, q.ly - p.ly);
+      for (const z of [k.prev, k.next]) if (z) c.bulge = Math.max(c.bulge, Math.abs((z.lx - p.lx) * (q.ly - p.ly) - (z.ly - p.ly) * (q.lx - p.lx)) / l * .15);
+    }
+  }
+}
+const bend = (V, c, p, q, k) => { // control points of one outline edge, on screen
+  const dx = q.x - p.x, dy = q.y - p.y, l = Math.hypot(dx, dy) || 1, soft = clamp(1 - (c.crumple || 0) * 9, 0, 1);
+  const tan = z => { if (!z || z.comp !== p.comp) return [dx / 3, dy / 3]; const from = z === k.prev, tx = from ? q.x - z.x : z.x - p.x, ty = from ? q.y - z.y : z.y - p.y, m = Math.hypot(tx, ty) || 1; return [(tx / m * soft + dx / l * (1 - soft)) * l / 3, (ty / m * soft + dy / l * (1 - soft)) * l / 3]; };
+  let [ax, ay] = tan(k.prev), [bx, by] = tan(k.next);
+  if (k.tip) { const [[lo, hi], r] = k.tip, tx = (hi.x - lo.x) * r * soft, ty = (hi.y - lo.y) * r * soft; if (k.prev) { bx = -tx; by = -ty; ax *= 1.5; ay *= 1.5; } else { ax = tx; ay = ty; bx *= 1.5; by *= 1.5; } }
+  return [sx(V, p.x + ax), sy(V, p.y + ay), sx(V, q.x - bx), sy(V, q.y - by), sx(V, q.x), sy(V, q.y)];
+};
+// Outline of one cell on the current path; used by the cut-away view as well.
+export function trace(ctx, V, c) {
+  const ns = c.n, m = ns.length; ctx.moveTo(sx(V, ns[0].x), sy(V, ns[0].y));
+  for (let e = 0; e < m; e++) { const p = ns[e], q = ns[(e + 1) % m], k = c.curve?.[e]; if (k) ctx.bezierCurveTo(...bend(V, c, p, q, k)); else ctx.lineTo(sx(V, q.x), sy(V, q.y)); }
+  ctx.closePath();
+}
+const shape = (ctx, V, c) => { ctx.beginPath(); trace(ctx, V, c); };
+// From aircraft metres to the bay as it is now, y down.
+export function bayFrame(ctx, V, c) { tf(ctx, V, c); ctx.transform(...c.toCell); ctx.scale(1, -1); }
+export function drawInterior(ctx, V, c, ac, wreck) { bayFrame(ctx, V, c); drawBayInside(ctx, c, ac, V.z * V.dpr, wreck); }
+
 export function decorate(ac) {
+  outline(ac);
+  const scheme = SCHEME[ac.spec.id](ac.spec, LIV[ac.spec.id]);
+  for (const c of ac.cells) {
+    const f = c.rest = restFrame(c.n), det = f[2] * f[5] - f[3] * f[4], A = f[5] / det, B = -f[3] / det, C = -f[4] / det, D = f[2] / det;
+    c.toCell = [A, B, C, D, -(A * f[0] + C * f[1]), -(B * f[0] + D * f[1])];
+  }
   const S = ac.spec, id = S.id, L = LIV[id], R = seeded(S.Ln * 1000 | 0);
   const vOf = (n0, n1, y) => clamp((y - n0.ly) / (n1.ly - n0.ly), 0, 1);
   const band = (c, ya, yb, color, list = c.prims) => {
@@ -23,6 +130,8 @@ export function decorate(ac) {
     const q = ['q', 0, 1, vOf(a, d, ya), vOf(b, cc, ya), vOf(a, d, yb), vOf(b, cc, yb), color];
     if (q[5] - q[3] > 0.004 || q[6] - q[4] > 0.004) list.push(q);
   };
+  // light and shade run over the whole hull, not from panel to panel
+  const tone = (c, cols, y0, y1) => { const at = y => mixHex(cols[0], cols[1], clamp((y - y0) / (y1 - y0), 0, 1)), k = c.kind === 'tailcone' ? 1 : 0, b = c.kind === 'fus' ? (c.n[0].ly + c.n[1].ly) / 2 : c.n[k].ly, t = c.kind === 'fus' ? (c.n[2].ly + c.n[3].ly) / 2 : c.n[2].ly; c.col = at(b); c.colT = at(t); c.tone = [at(b), at(t), clamp((y0 - b) / (t - b), 0, 1), clamp((y1 - b) / (t - b), 0, 1), at(y0), at(y1)]; };
   const lay = ac.layers = { far: [], fin: [], fus: [], nearStab: [], nearWing: [] };
   for (const c of ac.cells) {
     const P = c.prims = [], I = c.inner = [];
@@ -46,7 +155,7 @@ export function decorate(ac) {
       if (id === 'meridian') {
         if (c.row === 1) {
           [c.col, c.colT] = L.body;
-          band(c, -0.55, -0.4, L.belly[1]); band(c, -0.36, -0.26, L.accent);
+          tone(c, L.body, S.floorY, S.R); for (const [q, col] of scheme.fus) paint(c, q, col);
           const cabin = xm > -13 && xm < 11.6, door = Math.abs(xm - 11.9) < 0.63 || Math.abs(xm + 13.4) < 0.63;
           const [a, b, cc, d] = c.n;
           if (door) {
@@ -57,34 +166,38 @@ export function decorate(ac) {
             P.push(['w', 0.14, v0, 0.22, v1 - v0], ['w', 0.64, v0, 0.22, v1 - v0]);
             c.win = true;
           }
-          if (xm > 13.3 && xm < 15.6) { band(c, 0.02, 0.62, '#16212c'); band(c, 0.5, 0.62, '#3b5368'); P.push(['r', 0.48, P[P.length - 2][3], 0.04, 0.3, L.body[0]]); }
+          if (xm > 12.9 && xm < 16.4) { // flight deck glass: three raked panes in one dark mask
+            const lo = x => .06 - .05 * (x - 13.5), hi = x => .74 - .2 * Math.pow(Math.max(0, x - 13.4) / 2.4, 1.6);
+            paint(c, strip(13.45, 15.95, lo, hi, 16), '#141d26');
+            for (const [p, q] of [[13.54, 14.22], [14.3, 15.0], [15.08, 15.84]]) { paint(c, strip(p, q, x => lo(x) + .06, x => hi(x) - .06, 6), '#2f4a5e'); paint(c, strip(p + .08, q - .04, x => hi(x) - .24, x => hi(x) - .1, 6), '#7fa3bb'); }
+          }
           c.sub = cabin ? 'cabin' : xm > 12 ? 'cockpit' : 'aft';
           if (cabin) for (const u of [0.08, 0.56]) I.push(['r', u, 0.03, 0.07, 0.36, '#2f5fa8'], ['r', u, 0.03, 0.3, 0.1, '#274f8c'], ['r', u + 0.01, 0.37, 0.09, 0.06, '#d9dde2']);
           if (cabin) I.push(['r', 0, 0.7, 1, 0.13, '#c5cad0'], ['r', 0, 0.69, 1, 0.015, '#8a9199']);
           if (c.sub === 'cockpit') I.push(['r', 0.55, 0.05, 0.12, 0.4, '#3b3f46'], ['r', 0.75, 0.2, 0.2, 0.25, '#1d2126']);
           I.push(['r', 0, 0, 1, 0.045, '#767e87']);
         } else {
-          [c.col, c.colT] = L.belly; c.sub = xm > -14 && xm < 11 ? 'hold' : 'aft';
+          tone(c, L.belly, -S.R, S.floorY); paint(c, scheme.fus[1][0], L.accent); c.sub = xm > -14 && xm < 11 ? 'hold' : 'aft';
           if (c.sub === 'hold') I.push(['r', 0.08, 0.12, 0.84, 0.7, '#98a1ab'], ['r', 0.08, 0.45, 0.84, 0.025, '#6d757e'], ['r', 0.49, 0.12, 0.025, 0.7, '#6d757e']);
           I.push(['r', 0, 0.93, 1, 0.07, '#767e87']);
         }
       } else {
-        [c.col, c.colT] = L.body;
+        tone(c, L.body, -S.R, S.R);
         const can = S.canopy, [a, b, cc, d] = c.n, sill = id === 'finch' ? 0.45 : 0.6;
-        if (id === 'finch') { band(c, -0.7, -0.2, L.accent); band(c, -0.14, -0.08, L.stripe); }
-        else { band(c, 0.02, 0.1, L.accent); if (xm > 0.2 && xm < 1.3) band(c, -0.42, -0.08, '#11151a'); }
+        for (const [q, col] of scheme.fus) paint(c, q, col);
         if (xm > can[0] - 0.1 && xm < can[1] + 0.1) {
           c.glass = true; c.sub = 'cockpit';
-          const lower = []; band(c, -3, sill, L.body[0], lower); P.unshift(...lower);
-          band(c, sill, 3, 'rgba(150,200,230,0.42)'); band(c, sill, sill + 0.03, '#5c6670');
-          const q = P[P.length - 2];
-          P.push(['q', 0, 1, Math.max(q[5] - 0.06, q[3]), Math.max(q[6] - 0.06, q[4]), q[5], q[6], 'rgba(255,255,255,0.35)']);
-          if (c.i % 2 === 0) P.push(['r', 0, q[3], 0.06, 1 - q[3], '#5c6670']);
-          band(c, sill, 3, '#1b1f24', I);
+          const [g0, g1] = can, pane = rect(g0 - 1, sill, g1 + 1, 4);
+          const below = []; paint(c, rect(g0 - 1, -4, g1 + 1, sill), '', below); c.below = below[0];
+          paint(c, pane, 'rgba(120,180,220,0.2)');
+          for (const x of [g0 + (g1 - g0) * .22, g0 + (g1 - g0) * .62]) paint(c, [[x, sill], [x + .13, sill], [x + .5, 4], [x + .37, 4]], 'rgba(255,255,255,0.2)');
+          const bows = id === 'finch' ? [g0 + .62, g0 + 1.72] : [g0 + 1.35, g0 + 2.62];
+          for (const x of bows) paint(c, [[x - .035, sill], [x + .035, sill], [x + .035, 4], [x - .035, 4]], id === 'finch' ? '#dfe5ea' : '#3a444e');
+          paint(c, rect(g0 - 1, sill - .02, g1 + 1, sill + .035), id === 'finch' ? '#77838c' : '#1b2127');
+          if (id === 'finch') { for (const q of [rect(-.62, -.42, -.605, sill), rect(.34, -.42, .355, sill), rect(-.62, -.43, .355, -.415)]) paint(c, q, 'rgba(24,38,52,.45)'); paint(c, rect(-.52, .2, -.36, .24), '#5d6972'); }
+          else paint(c, rect(1.62, -.5, 1.635, sill), 'rgba(255,255,255,.16)');
           const seatAt = id === 'finch' ? [-0.2] : [0.9, 2.3];
           for (const sxp of seatAt) if (Math.abs(xm - sxp) < S.ds * 0.5) {
-            const v0 = vOf(a, d, sill - 0.25), vh = vOf(a, d, sill + 0.22);
-            I.push(['r', 0.2, v0, 0.14, vh - v0 + 0.02, '#4a3b2a']);
             c.pilot = true;
           }
         }
@@ -115,12 +228,12 @@ export function decorate(ac) {
       if(c.sub === 'cabin') P.push(['r',0,.81,1,.028,'#ffffff99']);
     } else if (c.kind === 'nose' || c.kind === 'tailcone') {
       lay.fus.push(c);
-      [c.col, c.colT] = (id === 'meridian' && c.row === 0) ? L.belly : L.body;
-      if (id === 'meridian' && c.row === 1) [c.col, c.colT] = [L.body[0], L.body[0]];
+      if (id !== 'meridian') tone(c, L.body, -S.R, S.R); else if (c.row) tone(c, L.body, S.floorY, S.R); else tone(c, L.belly, -S.R, S.floorY);
+      for (const [q, col, deep] of scheme.fus) if (!(deep && !c.row)) paint(c, q, col);
       if (c.kind === 'nose') {
-        if (id === 'meridian') P.push(['p', [[0.55, 0], [1, 0], [0.55, 0.45]], c.row ? '#c9cfd6' : '#0d5362']);
-        if (id === 'finch') P.push(['p', [[0.62, 0], [1, 0], [0.62, 0.38]], '#b8bec6']);
-        if (id === 'arrow') P.push(['p', [[0.7, 0], [1, 0], [0.7, 0.3]], '#15181c']);
+        if (id === 'meridian') { paint(c, strip(16.35, 16.38, () => -3, () => 2, 2), 'rgba(20,40,54,.35)'); paint(c, rect(16.5, -.98, 16.62, -.93), '#59656d'); }
+        if (id === 'finch') { const x = S.Ln; paint(c, disc(x - .16, -.26, .1), '#14191d'); paint(c, disc(x - .16, .1, .085), '#14191d'); paint(c, rect(x - .5, -.02, x - .3, 0), 'rgba(24,38,52,.4)'); }
+        if (id === 'arrow') paint(c, rect(S.Ln - .3, -2, S.Ln + 1, 2), '#15181c');
       } else if (id === 'arrow') P.push(['p', [[0, 0], [0.5, 0], [0, 0.5]], '#15181c'], ['p', [[0.5, 0], [0.62, 0], [0, 0.62], [0, 0.5]], '#6d7680']);
       else if (id === 'meridian') P.push(['p', [[0, 0], [0.3, 0], [0, 0.3]], '#4d555e']);
     } else if (c.kind === 'wing' || c.kind === 'stab') {
@@ -140,19 +253,19 @@ export function decorate(ac) {
       (far ? lay.far : c.kind === 'wing' ? lay.nearWing : lay.nearStab).push(c);
     } else if (c.kind === 'fin') {
       lay.fin.push(c);
-      [c.col, c.colT] = L.fin; c.innerCol = '#2b3138';
-      if (id === 'meridian') { if (c.j === 0) P.push(['q', 0, 1, 0.25, 0.75, 0.55, 1.05, L.accent], ['q', 0, 1, 0.62, 1.12, 0.74, 1.24, '#ffffff']); else P.push(['c', 0.5, 0.42, 0.2, 0.22, '#ffffff'], ['c', 0.5, 0.42, 0.11, 0.12, L.accent]); }
-      else if (c.j === 1) P.push(['r', 0, 0.55, 1, 0.45, L.accent]);
-      else if (id === 'finch') P.push(['r', 0, 0.75, 1, 0.07, L.stripe]);
-      P.push(['r', 0, 0, 0.26, 1, 'rgba(0,0,0,0.12)'], ['r', 0.255, 0, 0.008, 1, 'rgba(0,0,0,0.3)'], ['r', 0.93, 0, 0.07, 1, 'rgba(210,216,222,0.55)']);
+      c.col = mixHex(L.fin[0], L.fin[1], c.j ? .5 : 0); c.colT = mixHex(L.fin[0], L.fin[1], c.j ? 1 : .5); c.innerCol = '#2b3138';
+      for (const [q, col] of scheme.fin) paint(c, q, col);
+      P.push(['r', 0, 0, 0.26, 1, 'rgba(0,0,0,0.12)'], ['r', 0.255, 0, 0.008, 1, 'rgba(0,0,0,0.3)'], ['r', 0.955, 0, 0.045, 1, 'rgba(210,216,222,0.4)']);
       for (let i = 1; i < 8; i++) P.push(['r', 0.24, i / 8, 0.012, 0.015, 'rgba(0,0,0,0.3)']);
       for (const v of [0.1, 0.4, 0.7]) I.push(['r', 0.05, v, 0.9, 0.04, '#5a626b']);
     } else if (c.kind === 'eng') { c.col = '#d9dde2'; c.colT = '#f2f4f6'; }
   }
 }
 
+let wa = 0, wb = 0; // how far a tapered cell departs from a parallelogram
+const wu = (u, v) => u + wa * (u - .5) * (v - .5), wv = (u, v) => v + wb * (u - .5) * (v - .5);
 function tf(ctx, V, c) {
-  const n = c.n, k = V.z * V.dpr;
+  const n = c.n, k = V.z * V.dpr; wa = wb = 0;
   let ux, uy, vx, vy, ox, oy;
   if (n.length === 3) {
     ux = n[1].x - n[0].x; uy = n[1].y - n[0].y; vx = n[2].x - n[0].x; vy = n[2].y - n[0].y; ox = n[0].x; oy = n[0].y;
@@ -161,6 +274,8 @@ function tf(ctx, V, c) {
     ux = (b.x - a.x + cc.x - d.x) / 2; uy = (b.y - a.y + cc.y - d.y) / 2;
     vx = (d.x - a.x + cc.x - b.x) / 2; vy = (d.y - a.y + cc.y - b.y) / 2;
     ox = (a.x + b.x + cc.x + d.x) / 4 - (ux + vx) / 2; oy = (a.y + b.y + cc.y + d.y) / 4 - (uy + vy) / 2;
+    const ex = a.x - b.x + cc.x - d.x, ey = a.y - b.y + cc.y - d.y, det = ux * vy - uy * vx;
+    if (Math.abs(det) > 1e-4) { wa = clamp((ex * vy - ey * vx) / det, -1, 1); wb = clamp((ux * ey - uy * ex) / det, -1, 1); if (Math.abs(wa) + Math.abs(wb) < .004) wa = wb = 0; }
   }
   ctx.setTransform(ux * k, -uy * k, vx * k, -vy * k, ((ox - V.x) * V.z + V.cw) * V.dpr, ((V.y - oy) * V.z + V.ch) * V.dpr);
 }
@@ -187,8 +302,8 @@ function prims(ctx, list) {
           ctx.fillStyle='#f7fdff9c';ctx.fillRect(p[1],p[2]+.01,.023,.007);
         }
         break;
-      case 'r': ctx.fillStyle = p[5]; ctx.fillRect(p[1], p[2], p[3], p[4]); break;
-      case 'q': ctx.fillStyle = p[7]; ctx.beginPath(); ctx.moveTo(p[1], p[3]); ctx.lineTo(p[2], p[4]); ctx.lineTo(p[2], p[6]); ctx.lineTo(p[1], p[5]); ctx.fill(); break;
+      case 'r': ctx.fillStyle = p[5]; if (!wa && !wb) { ctx.fillRect(p[1], p[2], p[3], p[4]); break; } { const a = p[1], b = p[2], c = a + p[3], d = b + p[4]; ctx.beginPath(); ctx.moveTo(wu(a, b), wv(a, b)); ctx.lineTo(wu(c, b), wv(c, b)); ctx.lineTo(wu(c, d), wv(c, d)); ctx.lineTo(wu(a, d), wv(a, d)); ctx.fill(); } break;
+      case 'q': ctx.fillStyle = p[7]; ctx.beginPath(); ctx.moveTo(wu(p[1], p[3]), wv(p[1], p[3])); ctx.lineTo(wu(p[2], p[4]), wv(p[2], p[4])); ctx.lineTo(wu(p[2], p[6]), wv(p[2], p[6])); ctx.lineTo(wu(p[1], p[5]), wv(p[1], p[5])); ctx.fill(); break;
       case 'w': {
         const x = p[1], y = p[2], w = p[3], h = p[4];
         if (detailZ < 7) { ctx.fillStyle = '#1a2531'; ctx.fillRect(x, y, w, h); ctx.fillStyle = 'rgba(140,180,210,0.5)'; ctx.fillRect(x, y + h * 0.55, w, h * 0.45); break; }
@@ -200,12 +315,13 @@ function prims(ctx, list) {
       }
       case 'd': if (detailZ < 9) break; ctx.fillStyle = p[3]; for (let j = 0; j < 14; j++) ctx.fillRect(j / 14 + 0.03, p[1], 0.012, p[2]); break;
       case 'c': ctx.fillStyle = p[5]; ctx.beginPath(); ctx.ellipse(p[1], p[2], p[3], p[4], 0, 0, 6.2832); ctx.fill(); break;
-      case 'p': ctx.fillStyle = p[2]; ctx.beginPath(); ctx.moveTo(p[1][0][0], p[1][0][1]); for (let j = 1; j < p[1].length; j++) ctx.lineTo(p[1][j][0], p[1][j][1]); ctx.fill(); break;
+      case 'p': ctx.fillStyle = p[2]; ctx.beginPath(); for (const [u, v] of p[1]) ctx.lineTo(wu(u, v), wv(u, v)); ctx.fill(); break;
     }
   }
 }
 
 export function panelPaint(ctx,mapping){
+  wa = wb = 0;
   ctx.save();
   ctx.transform(...mapping.matrix);
   prims(ctx,mapping.paint);
@@ -255,12 +371,36 @@ function drawRemnant(ctx, V, c, reach = 1) {
 
 // A close inspection uses vector detail. At flight scale cache undamaged
 // rectangular panels in material coordinates and keep their live transforms.
+function hullTone(ctx, V, c) {
+  const ns = c.n, q = ns.length === 4;
+  const bx = q ? (ns[0].x + ns[1].x) / 2 : ns[0].x, by = q ? (ns[0].y + ns[1].y) / 2 : ns[0].y;
+  const tx = q ? (ns[2].x + ns[3].x) / 2 : ns[2].x, ty = q ? (ns[2].y + ns[3].y) / 2 : ns[2].y;
+  const low = c.kind === 'tailcone' ? ns[1] : null, g = ctx.createLinearGradient(sx(V, low ? low.x : bx), sy(V, low ? low.y : by), sx(V, tx), sy(V, ty)), T = c.tone;
+  g.addColorStop(0, c.col); if (T && T[2] > 0 && T[2] < 1) g.addColorStop(T[2], T[4]); if (T && T[3] < 1 && T[3] > (T[2] || 0)) g.addColorStop(T[3], T[5]); g.addColorStop(1, c.colT);
+  return g;
+}
 const skins=new WeakMap();
+// Burnt skin: soot thickest at the top where the flames licked, paint blistered to bare metal,
+// then holes with the frames showing through.
+function char(ctx, V, c) {
+  ctx.save(); ctx.clip(); tf(ctx, V, c);
+  const s = c.soot, k = c.n[0].id;
+  ctx.fillStyle = `rgba(22,18,15,${s * .5})`; ctx.fillRect(-.3, -.3, 1.6, 1.6);
+  for (let i = 0; i < 6; i++) { const x = hsh(k + i * 3.1), y = .35 + .75 * hsh(k * 1.7 + i), r = .16 + .3 * hsh(k + i * 9); ctx.fillStyle = `rgba(12,10,9,${s * .42})`; ctx.beginPath(); ctx.ellipse(x, y, r * .8, r, .3, 0, 7); ctx.fill(); }
+  if (s > .35) for (let i = 0; i < 4; i++) { const x = hsh(k * 2 + i * 5), y = hsh(k + i * 7.7) * .8, r = .04 + .08 * hsh(k + i); ctx.fillStyle = `rgba(150,132,118,${(s - .35) * .55})`; ctx.beginPath(); ctx.ellipse(x, y, r * 1.6, r, .5, 0, 7); ctx.fill(); }
+  if (s > .6 && c.kind !== 'wing') {
+    const g = (s - .6) / .4; ctx.beginPath();
+    for (let i = 0; i < 12; i++) { const a = i / 12 * 6.283, r = g * (.22 + .2 * hsh(k + i * 2.3)); ctx.lineTo(.5 + Math.cos(a) * r, .62 + Math.sin(a) * r * .85); }
+    ctx.closePath(); ctx.fillStyle = '#0b0908'; ctx.fill(); ctx.strokeStyle = 'rgba(146,92,58,.7)'; ctx.lineWidth = .025; ctx.stroke(); ctx.clip();
+    ctx.fillStyle = '#4a4440'; for (const x of [.28, .52, .76]) ctx.fillRect(x, 0, .035, 1.2); ctx.fillRect(0, .6, 1, .03);
+  }
+  ctx.restore();
+}
 function drawCell(ctx, V, c, ac) {
   if (c.dead) { if (c.kind !== 'eng') drawRemnant(ctx, V, c); return; }
   const ns = c.n;
   if(ns.length===4 && !c.skin && !c.glass && !c.soot && !c.ext?.length &&
-     c.kind==='fus' && c.crumple<.012 && V.z*V.dpr<19){
+     c.kind==='fus' && c.crumple<.012 && V.z*V.dpr<19 && c.bulge*V.z*V.dpr<.7){
     const [a,b,d,e]=ns;
     const error=Math.abs(a.x+d.x-b.x-e.x)+Math.abs(a.y+d.y-b.y-e.y);
     if(error*V.z<1){
@@ -270,7 +410,7 @@ function drawCell(ctx, V, c, ac) {
         paint.width=paint.height=96;
         const brush=paint.getContext('2d');
         brush.scale(96,96);
-        const g=brush.createLinearGradient(0,0,0,1);
+        const g=brush.createLinearGradient(0,0,0,1);wa=wb=0;
         g.addColorStop(0,c.col);g.addColorStop(1,c.colT);
         brush.fillStyle=g;brush.fillRect(0,0,1,1);
         const old=detailZ;detailZ=25;prims(brush,c.prims);detailZ=old;
@@ -280,11 +420,11 @@ function drawCell(ctx, V, c, ac) {
     }
   }
   ctx.save();
-  base(ctx,V); poly(ctx,V,ns);
+  base(ctx,V); shape(ctx,V,c);
   ctx.clip();
   if (c.skin > 0 || c.glass) {
-    base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = c.innerCol; ctx.fill();
-    tf(ctx, V, c); prims(ctx, c.inner);
+    base(ctx, V); shape(ctx, V, c); ctx.fillStyle = c.innerCol; ctx.fill();
+    if (ac && c.kind === 'fus') drawInterior(ctx, V, c, ac, c.skin > 0); else { tf(ctx, V, c); prims(ctx, c.inner); }
     // seen through the canopy: the real person in that seat, whatever has become of them
     if (ac?.people && c.pilot && c.seat != null && ns.length === 4) {
       const [l, r] = ns, w = Math.hypot(r.x - l.x, r.y - l.y);
@@ -302,8 +442,15 @@ function drawCell(ctx, V, c, ac) {
       }
     }
   }
-  if (c.glass && !c.skin) { tf(ctx,V,c); prims(ctx,c.prims); ctx.restore(); return; }
+  if (c.glass && !c.skin) {
+    ctx.save(); tf(ctx, V, c); ctx.beginPath(); for (const [u, v] of c.below[1]) ctx.lineTo(wu(u, v), wv(u, v)); ctx.clip();
+    base(ctx, V); shape(ctx, V, c); ctx.fillStyle = hullTone(ctx, V, c); ctx.fill(); ctx.restore();
+    tf(ctx,V,c); prims(ctx,c.prims);
+    if (c.soot > .02) { base(ctx, V); shape(ctx, V, c); char(ctx, V, c); }
+    ctx.restore(); return;
+  }
   if (c.skin >= 2) {
+    if (c.kind === 'fus' && ac) { ctx.restore(); drawRemnant(ctx, V, c, .55); return; }
     // Exposed bulkhead, stringer ends and a pair of loose service lines.
     tf(ctx,V,c);
     for(const [y,col] of [[.86,'#ce8b50'],[.91,'#83a5b1']]){
@@ -325,12 +472,9 @@ function drawCell(ctx, V, c, ac) {
     const h = c.hole; ctx.moveTo(h[0][0], h[0][1]); for (let i = 1; i < h.length; i++) ctx.lineTo(h[i][0], h[i][1]); ctx.closePath();
     ctx.clip('evenodd');
   }
-  base(ctx, V); poly(ctx, V, ns);
+  base(ctx, V); shape(ctx, V, c);
   const q = ns.length === 4;
-  const bx = q ? (ns[0].x + ns[1].x) / 2 : ns[0].x, by = q ? (ns[0].y + ns[1].y) / 2 : ns[0].y;
-  const tx = q ? (ns[2].x + ns[3].x) / 2 : ns[2].x, ty = q ? (ns[2].y + ns[3].y) / 2 : ns[2].y;
-  const g = ctx.createLinearGradient(sx(V, bx), sy(V, by), sx(V, tx), sy(V, ty));
-  g.addColorStop(0, c.col); g.addColorStop(1, c.colT);
+  const g = hullTone(ctx, V, c);
   ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = g; ctx.lineWidth = 0.8; ctx.stroke();
   tf(ctx, V, c); prims(ctx, c.prims);
   if(q && c.crumple>.012 && detailZ>5){
@@ -348,7 +492,7 @@ function drawCell(ctx, V, c, ac) {
     ctx.restore();
   }
   if (c.crumple > 0.02) { ctx.globalAlpha = Math.min(1, c.crumple * 5); prims(ctx, c.creases); ctx.globalAlpha = 1; }
-  if (c.soot > 0.02) { base(ctx, V); poly(ctx, V, ns); ctx.fillStyle = `rgba(16,14,12,${c.soot * 0.82})`; ctx.fill(); }
+  if (c.soot > 0.02) { base(ctx, V); shape(ctx, V, c); char(ctx, V, c); }
   // heat-blistered paint and sooty streaks once a burning cell has charred
   if (c.soot > 0.3) { tf(ctx, V, c); ctx.globalAlpha = Math.min(1, (c.soot - 0.3) * 2); prims(ctx, c.creases); ctx.fillStyle = 'rgba(90,60,40,0.5)'; for (const [x, y] of c.hole) ctx.fillRect(x * 0.9, y * 0.8, 0.07, 0.05); ctx.globalAlpha = 1; }
   if (torn) {
@@ -461,11 +605,13 @@ function drawGear(ctx, V, ac) {
       if (bm.broken) return;
       const o = bm.a === wn ? bm.b : bm.a, ox = sx(V, o.x), oy = sy(V, o.y);
       if (i) {
-        // side stay: two tubes meeting at a knee joint
-        const mx = (x + ox) / 2, my = (y + oy) / 2, lw = Math.max(1, wr * 0.15 * V.z);
-        ctx.strokeStyle = '#5f676f'; ctx.lineWidth = lw * 1.4; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox, oy); ctx.stroke();
-        ctx.strokeStyle = '#9aa2aa'; ctx.lineWidth = lw * 0.6; ctx.stroke();
-        ctx.fillStyle = '#41484f'; ctx.beginPath(); ctx.arc(mx, my, lw * 1.2, 0, 6.2832); ctx.fill();
+        // one folding drag brace, from half way up the leg to the hull
+        const leg = g.beams[0]; if (i > 1 || leg.broken || S.gear.fixed) return;
+        const top = leg.a === wn ? leg.b : leg.a, lx = x + (sx(V, top.x) - x) * .5, ly = y + (sy(V, top.y) - y) * .5, ex = sx(V, top.x) + (ox - sx(V, top.x)) * .62, ey = sy(V, top.y) + (oy - sy(V, top.y)) * .62;
+        const mx = (lx + ex) / 2, my = (ly + ey) / 2, lw = Math.max(1, wr * .16 * V.z);
+        ctx.strokeStyle = '#59636b'; ctx.lineWidth = lw * 1.3; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(ex, ey); ctx.stroke();
+        ctx.strokeStyle = '#aab3ba'; ctx.lineWidth = lw * .5; ctx.stroke();
+        ctx.fillStyle = '#41484f'; ctx.beginPath(); ctx.arc(mx, my, lw * .85, 0, 6.2832); ctx.fill();
         return;
       }
       const dx = ox - x, dy = oy - y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, px = -uy, py = ux, W = wr * V.z;
@@ -508,6 +654,13 @@ function drawGear(ctx, V, ac) {
       }
       if (off[2] === 1 && r > 3) { ctx.strokeStyle = '#3a3f45'; ctx.lineWidth = Math.max(1, r * 0.14); ctx.beginPath(); ctx.moveTo(cx - Math.cos(wn.spin) * r * 0.45, cy - Math.sin(wn.spin) * r * 0.45); ctx.lineTo(cx + Math.cos(wn.spin) * r * 0.45, cy + Math.sin(wn.spin) * r * 0.45); ctx.stroke(); }
     }
+    if (S.gear.fixed && !g.beams[0].broken && !wn.flat) { // wheel fairing
+      const L = LIV[S.id], r = wn.r * V.z;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-ac.pitch);
+      ctx.beginPath(); ctx.moveTo(r * 1.5, r * .1); ctx.bezierCurveTo(r * 1.5, -r * 1.15, -r * .2, -r * 1.5, -r * 2.7, -r * .1); ctx.quadraticCurveTo(-r * 1.2, r * .5, r * .9, r * .45); ctx.quadraticCurveTo(r * 1.4, r * .4, r * 1.5, r * .1);
+      ctx.fillStyle = L.body[1]; ctx.fill(); ctx.strokeStyle = 'rgba(28,42,54,.6)'; ctx.lineWidth = clamp(.02 * V.z, .7, 2); ctx.stroke();
+      ctx.clip(); ctx.fillStyle = L.accent; ctx.fillRect(-r * 3, -r * .12, r * 5, r); ctx.fillStyle = L.stripe; ctx.fillRect(-r * 3, -r * .3, r * 5, r * .1); ctx.restore();
+          }
   }
 }
 
@@ -530,18 +683,21 @@ export function drawAircraft(ctx, V, ac) {
   // flanged ribs, stringers as thin rolled sections; the diagonal shear
   // members only stand in for the skin's stiffness and are not drawn
   base(ctx, V);
-  const zz = V.z, frames = new Path2D(), strs = new Path2D(), other = new Path2D();
+  const zz = V.z, under = new Path2D(), frames = new Path2D(), strs = new Path2D(), other = new Path2D();
   for (const bm of ac.sim.beams) {
     if (bm.broken || bm.tag === 'gear' || bm.role === 'diag' || (!ac.stats.breaks && (bm.tag==='pylon'||bm.tag==='eng'))) continue;
-    const path = bm.role === 'frame' ? frames : bm.role === 'str' ? strs : other;
+    const whole = bm.hull?.length && bm.hull.every(c => !c.dead && c.skin < 2);
+    const path = whole || bm.tag === 'attach' || bm.tag === 'sattach' ? under : bm.role === 'frame' ? frames : bm.role === 'str' ? strs : other;
     const ax = sx(V, bm.a.x), ay = sy(V, bm.a.y), bx = sx(V, bm.b.x), by = sy(V, bm.b.y);
     path.moveTo(ax, ay);
-    if (bm.role === 'frame') {
+    if (bm.role === 'frame' && !whole) {
       // frames are curved rings: bow them slightly, more when buckled
       const k = .06 + Math.max(0, -bm.def) * 1.5, mx = (ax + bx) / 2 - (by - ay) * k, my = (ay + by) / 2 + (bx - ax) * k;
       path.quadraticCurveTo(mx, my, bx, by);
     } else path.lineTo(bx, by);
   }
+  ctx.lineCap = 'butt';
+  ctx.strokeStyle = '#5b6871'; ctx.lineWidth = clamp(.03 * zz, 1, 2.2); ctx.stroke(under);
   ctx.lineCap = 'round';
   ctx.strokeStyle = '#3f474f'; ctx.lineWidth = Math.max(1.2, .16 * zz); ctx.stroke(frames);
   ctx.strokeStyle = '#9aa5ad'; ctx.lineWidth = Math.max(.6, .06 * zz); ctx.stroke(frames);
@@ -589,22 +745,16 @@ export function drawAircraft(ctx, V, ac) {
   drawGear(ctx, V, ac);
   for (const c of lay.fin) drawCell(ctx, V, c);
   for (const c of lay.fus) drawCell(ctx, V, c, ac);
-  if(S.id==='meridian'){
-    // Paint the registration and titles one bay at a time so they tear with the hull.
-    for(const c of lay.fus){
-      if(c.kind!=='fus'||c.row!==1||c.skin||c.dead||c.lx < -12 || c.lx > 11) continue;
-      const aft=c.lx < 0;
-      if(aft ? c.lx > -8 : c.lx < 3) continue;
-      ctx.save();base(ctx,V);poly(ctx,V,c.n);ctx.clip();
-      tf(ctx,V,c);
-      const height=c.n[3].ly-c.n[0].ly;
-      ctx.scale(1/(c.x1-c.x0),-1/height);
-      ctx.font='1px Panel';ctx.fillStyle='#104052';ctx.textAlign='left';ctx.textBaseline='alphabetic';
-      ctx.translate((aft?-11.5:3.9)-c.x0,c.n[0].ly-.92);
-      ctx.scale(aft?.58:1.18,aft?.58:1);
-      ctx.fillText(aft?'F-M220':'M E R I D I A N',0,0);ctx.restore();
-    }
+  // names and registration, one bay at a time so they tear with the hull
+  for (const [text, x, y, h, col, wide] of WORDS[S.id]) for (const c of lay.fus) {
+    if (c.kind !== 'fus' || c.skin || c.dead || c.soot > .5 || c.row !== S.rows - 2 || h * V.z < 3 || c.x1 < x || c.x0 > x + text.length * h * .62 * wide) continue;
+    ctx.save(); base(ctx, V); shape(ctx, V, c); ctx.clip(); bayFrame(ctx, V, c);
+    ctx.translate(x, -y); ctx.scale(h * wide, h); ctx.font = '1px Panel'; ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic'; ctx.fillText(text, 0, 0); ctx.restore();
   }
+  // the edge of the hull, one smooth line
+  base(ctx, V); ctx.beginPath();
+  for (const c of lay.fus) if (c.curve && !c.dead && c.skin < 2) for (const e in c.curve) { const p = c.n[e], q = c.n[(+e + 1) % c.n.length]; ctx.moveTo(sx(V, p.x), sy(V, p.y)); ctx.bezierCurveTo(...bend(V, c, p, q, c.curve[e])); }
+  ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(28,42,54,.6)'; ctx.lineWidth = clamp(.02 * V.z, .7, 2); ctx.stroke();
   // jet exhaust glow
   for (const e of ac.engines) if (ac.fx.enabled && e.type === 'jet' && e.n > 0.3 && e.alive) {
     const t = ac.tailN, o = t.axn; base(ctx, V);
@@ -620,8 +770,10 @@ export function drawAircraft(ctx, V, ac) {
   for (const e of ac.engines) if (e.type === 'pod' && e.side > 0) drawPod(ctx, V, e, ac);
   base(ctx, V);
   if (ac.flap > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && (c.j === 0 || S.id === 'meridian') && c.n[0].comp===ac.cockpit.comp) /* they slide back, then droop */ flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], 0.05 + (S.id === 'meridian' ? 0.2 : 0.1) * ac.flap, -0.17 * ac.flap, '#a3acb5', true);
-  if (ac.spoil > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && c.j === 0) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], -0.16, -1.0 * ac.spoil, '#6f7882');
   for (const c of lay.nearWing) drawCell(ctx, V, c);
+  // spoilers: hinged ahead of the flap, trailing edge up
+  base(ctx, V);
+  if (ac.spoil > 0.05 && S.id === 'meridian') for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && c.j === 0) { const at = (t, l, k) => ({ x: t.x + (l.x - t.x) * k, y: t.y + (l.y - t.y) * k }), [t0, l0, l1, t1] = c.n; flapPoly(ctx, V, at(t0, l0, .3), at(t1, l1, .3), l0, l1, .17, .8 * ac.spoil, '#c3cad1', true); }
   for (const e of ac.engines) if (e.type === 'prop') drawProp(ctx, V, ac, e);
   base(ctx, V);
   void S;

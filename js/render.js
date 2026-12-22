@@ -383,6 +383,18 @@ export class Renderer {
         ctx.closePath(); ctx.fillStyle = d.col; ctx.fill();
         ctx.strokeStyle = '#00000033'; ctx.lineWidth = .025; ctx.beginPath(); ctx.moveTo(p[0][0] * .6, p[0][1] * .2); ctx.lineTo(p[2][0] * .5, p[2][1] * .5); ctx.stroke();
         ctx.strokeStyle = '#ffffff44'; ctx.beginPath(); ctx.moveTo(p[0][0] * .8, p[0][1] * .8); ctx.lineTo(p[1][0] * .8, p[1][1] * .8); ctx.stroke();
+      } else if (d.kind === 6) {
+        // locker door: pale moulding, hinge arm and latch
+        ctx.fillStyle='#9aa7ad';ctx.fillRect(-.42,-.07,.84,.14);ctx.fillStyle='#e6ecee';ctx.fillRect(-.41,-.03,.82,.095);
+        ctx.fillStyle='#6d7a81';ctx.fillRect(-.06,-.02,.12,.03);ctx.fillRect(-.38,-.12,.03,.09);ctx.fillRect(.35,-.12,.03,.09);
+      } else if (d.kind === 7) {
+        // galley cart, dented, with a drawer half out
+        ctx.fillStyle='#7f8b91';ctx.fillRect(-.2,-.42,.4,.84);ctx.fillStyle='#c4cdd1';ctx.fillRect(-.18,-.39,.36,.79);
+        for(let i=0;i<4;i++){ctx.fillStyle='#98a4aa';ctx.fillRect(-.16+(i===2?.12:0),-.35+i*.19,.32,.16);ctx.fillStyle='#4c585f';ctx.fillRect(-.04+(i===2?.12:0),-.29+i*.19,.08,.025);}
+        ctx.fillStyle='#20272c';ctx.fillRect(-.17,-.46,.08,.06);ctx.fillRect(.09,-.46,.08,.06);
+      } else if (d.kind === 8) {
+        // crushed length of ribbed air duct
+        ctx.fillStyle='#a9aeb0';ctx.fillRect(-.28,-.1,.56,.2);ctx.fillStyle='#6d7478';for(let i=0;i<7;i++)ctx.fillRect(-.26+i*.08,-.1,.025,.2);ctx.fillStyle='#d5dadc';ctx.fillRect(-.28,.03,.56,.03);
       } else if (d.kind === 5) {
         // burst suitcase: shell, lid hinged open, lining and spilled contents
         ctx.fillStyle=d.col;ctx.fillRect(-.28,-.18,.56,.2);
