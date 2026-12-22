@@ -236,6 +236,23 @@ export function slideSit(L, t, v = 0) {
   R.y = -.07;
   return R;
 }
+// pose u of the way through a list of [time, pose]
+export function sequence(keys, u) {
+  let i = 1; while (i < keys.length - 1 && u > keys[i][0]) i++;
+  const [a, A] = keys[i - 1], [b, B] = keys[i];
+  return lerpRig(A, B, smooth((u - a) / (b - a)));
+}
+// Getting to the feet from sitting: heels in under the body, weight forward over them, then the legs
+// straighten and the back comes up last. The old and the hurt go over one knee with a hand down.
+export function getUp(L, u, t, from, slow) {
+  const over = crouch(L, t); over.sp = .98; over.nk = -.5; over.ua = [1.15, .95]; over.fa = [1.45, 1.25]; plant(over, L);
+  const half = stand(L, t, 0); half.th = [.95, .8]; half.sn = [-.3, -.22]; half.ft = [.3, .22]; half.sp = .72; half.nk = -.42; half.ua = [.62, .5]; half.fa = [.95, .8]; plant(half, L);
+  const up = stand(L, t, 0);
+  if (!slow) return sequence([[0, from], [.38, over], [.7, half], [1, up]], u);
+  const knee = kneel(L, t, 0); knee.sp = .62; knee.nk = -.2; knee.ua = [.5, .75]; knee.fa = [.35, .7];
+  const push = plant({ ...half, th: [1.35, .45], sn: [-.1, -.55], ft: [.1, .1], sp: .85, ua: [1.0, .7], fa: [.75, 1.0] }, L);
+  return sequence([[0, from], [.3, knee], [.55, push], [.78, half], [1, up]], u);
+}
 // hanging under a rescue strop: deterministic damped swing in place of a solver
 export function hang(L, t, swing = 0) {
   const R = rig(), e = Math.exp(-t * .5), s = .22 * e * Math.sin(t * 3.4) + .1 * Math.sin(t * 1.3 + L.phase) + swing;
@@ -454,12 +471,14 @@ export function drawBody(c, L, P, o = {}) {
   drawHead(c, L, P, mood, detail, o, fine);
   arm(1, 1);
   if (o.blanket) {
+    // pulled up round the shoulders and let fall
+    const open = Math.min(1, +o.blanket); c.save(); c.translate(P.top[0], P.top[1]); c.scale(.55 + .45 * open, open); c.translate(-P.top[0], -P.top[1]);
     const g = detail ? c.createLinearGradient(P.c[0] - .1, P.c[1], P.p[0] + .12, P.p[1]) : '#d9b44a';
     if (detail) { g.addColorStop(0, '#f6e7a8'); g.addColorStop(.45, '#caa13a'); g.addColorStop(.7, '#f8edc0'); g.addColorStop(1, '#a98226'); }
     c.fillStyle = g; c.beginPath();
     c.moveTo(P.top[0] - .09, P.top[1] - .01); c.quadraticCurveTo(P.c[0] + .14, P.c[1] - .02, P.w[1][0] + .02, P.w[1][1]);
     c.lineTo(P.p[0] + .1, P.p[1] + .14); c.lineTo(P.p[0] - .16, P.p[1] + .16); c.quadraticCurveTo(P.c[0] - .2, P.c[1] + .1, P.top[0] - .09, P.top[1] - .01);
-    c.fill();
+    c.fill(); c.restore();
   }
   if (o.soot > .08) {
     // smoke and ash on face and clothes

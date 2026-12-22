@@ -2,6 +2,7 @@
 // approach, hoist and departure identical when scrubbing a recording.
 import {look,figure,rig,kneel,sitGround} from './people.js';
 import {bodySize} from './dolls.js';
+import {glide} from './ease.js';
 export function smooth(x){
   const v=Math.max(0,Math.min(1,x));
   return v*v*(3-2*v);
@@ -12,17 +13,18 @@ export function airlift(a,at=a.t){
   const t=at-a.evacStart, r=a.rescue;
   const site=(a.ditched?5:r.staging)+Math.max(0,r.order.length-1)*spacing(a);
   // the pickup waits for the first one out, who has to get up and walk to the door
-  const arrival=Math.max(11,site/1.25+2)+Math.max(0,(r.departures?.[0]??0)-.6);
+  const arrival=Math.max(11.5,(r.departures?.[0]??0)+6+site/1.3);
   const lift=smooth((t-arrival)/6);
   const away=smooth((t-arrival-7)/9);
-  const approach=1-smooth(t/7);
-  const offset=65*approach+95*away;
+  // flies in from out of sight and brakes to a hover; leaves gathering speed
+  const left=1-Math.min(1,t/8), gone=Math.max(0,t-arrival-7);
+  const offset=240*left**2.4+3.1*gone*gone;
   const x=site+offset+.12*Math.sin(t*1.8);
-  const height=9+12*approach+22*away+.14*Math.sin(t*2);
-  const lower=smooth((t-6)/4)*(1-lift);
+  const height=9+26*left**1.6+22*away+.14*Math.sin(t*2);
+  const down=smooth((t-7)/3), lower=down*(1-lift);
   // nose -x on the way in; it yaws round after the pickup and leaves nose first
   const turn=smooth((t-arrival-5.6)/2.8);
-  return {t,x,height,site,lift,lower,away,arrival,turn};
+  return {t,x,height,site,lift,lower,down,away,arrival,turn};
 }
 
 const TAU=Math.PI*2;
@@ -187,7 +189,7 @@ export function drawHelicopter(c,a,h,baseY,rescued){
   line(navy,.06,-1.97,.09,-1.86,-.79);                      // windscreen pillar
   line(navy,.05,-3.02,.09,-.97,.09);
   // ---- cabin: sliding door, interior, hoist operator and the rescued
-  const open=smooth((t-4.2)/1.2)*(1-smooth((t-h.arrival-6.4)/1.2));
+  const open=smooth((t-5.8)/1.2)*(1-smooth((t-h.arrival-6.4)/1.2));
   rect('#293b44',-.8,-.82,1.59,1.56);
   c.save();c.beginPath();c.rect(-.75,-.77,1.49,1.46);c.clip();
   const cab=c.createLinearGradient(0,-.77,0,.7);
@@ -198,20 +200,20 @@ export function drawHelicopter(c,a,h,baseY,rescued){
   rect('#c8d0d4',-.7,-.72,1.39,.04);                         // ceiling light strip
   rect('#d1452a',-.62,-.55,.2,.28);                          // first-aid pack
   if(a.people){
-    if(lift>=.97 || h.away>0){
-      // the winchman and the first evacuee safely aboard
-      const W=look('winch');
-      const kw=kneel(W,t,.3);
-      c.save();c.translate(.45,.67);figure(c,W,kw,S,-1,{t});c.restore();
-      if(rescued){
-        c.save();c.translate(-.35,.67);figure(c,rescued,sitGround(rescued,t),S,1,{t,mood:0,blanket:1});c.restore();
-      }
-    }
+    // carried in rescue coordinates, so people swing in from the hoist without a break
+    const ride=(key,L,R,u,face,o)=>{
+      const q=glide(a,key,h.world({x:x+u,y:y+.67,face,R}),t+a.evacStart,h.world({x,y}).at), p=h.local(q);
+      c.save();c.translate(p.x-x,p.y-y);figure(c,L,q.R,S,p.face,o);c.restore();
+    };
+    const W=look('winch');
+    // the winchman waits by the door in harness, and sits there again with the first evacuee
+    if(h.down<=0 || lift>=.97 || h.away>0) ride('winch',W,kneel(W,t,.3),.45,-1,{t,harness:1});
+    if(rescued && (lift>=.97 || h.away>0)) ride('p'+rescued.id,rescued.L,sitGround(rescued.L,t),-.35,1,{t,mood:0,harness:lift<1,blanket:smooth((t-h.arrival-6.5)/.8)});
     // the hoist operator kneels at the sill, hand on the cable, looking down
     const C=look('chief'), R=kneel(C,t,1);
     const busy=lower>0||(lift>0&&lift<.97);
     if(busy){R.sp=.55+.04*Math.sin(t*1.1);R.nk=.6;R.ua=[1.25,1.75+.1*Math.sin(t*2)];R.fa=[1.6,2.1];}
-    c.save();c.translate(busy?.2:.5,.67);figure(c,C,R,S,-1,{t});c.restore();
+    ride('chief',C,R,busy?.2:.5,-1,{t});
   }
   c.restore();
   // door panel slides aft on its rails
@@ -235,7 +237,7 @@ export function drawHelicopter(c,a,h,baseY,rescued){
   // ---- markings, lights and antennas
   rect(white,1.96,-.43,.53,.53);rect(navy,2.15,-.38,.15,.43);rect(navy,2.01,-.24,.43,.15);
   c.save();c.translate(-2.2,.5);c.scale(1,1);c.fillStyle='#fff';c.font='bold .24px sans-serif';
-  if(Math.abs(facing)>.5){c.scale(Math.sign(facing),1);c.textAlign='center';c.fillText('RESCUE',0,0);}
+  if(Math.abs(facing)>.5){c.scale(Math.sign(facing)*h.dir,1);c.textAlign='center';c.fillText('RESCUE',0,0);}
   c.restore();
   line('#2a3a44',.03,-.6,S,-.75,1.15);                       // belly antenna
   line('#2a3a44',.03,.9,-1.36,1.1,-1.6);

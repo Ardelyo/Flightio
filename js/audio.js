@@ -1,3 +1,4 @@
+import { airlift } from './airlift.js';
 import {Foley} from './foley.js';
 import {alarmTone} from './alarms.js';
 // Synthesised sound: engine, wind, scraping metal, impacts and explosions. No audio files.
@@ -81,11 +82,11 @@ export class Sound {
     this.set(this.echo.delayTime,.014+distance*2/343);
     this.set(this.returnLevel.gain,(1-distance/70)*.19);
     const rescue=ac.rescue,time=rescue?t-ac.evacStart:0;
-    const vehicle=rescue && !ac.ditched?Math.min(1,time/2,Math.max(0,(9-time)/3)):0;
+    const vehicle=rescue && !ac.ditched?Math.min(1,time/2,Math.max(0,(10-time)/3)):0;
     this.set(this.rescueMotor.g.gain,.17*vehicle);
     this.set(this.siren.frequency,670+170*Math.sin(time*4.2));
     this.set(this.sirenGain.gain,vehicle*.014);
-    const helicopter=rescue && rescue.order.length?Math.max(0,Math.min(1,time/7,(rescue.staging+rescue.order.length+22-time)/6)):0;
+    const helicopter=rescue && rescue.order.length?Math.max(0,Math.min(1,time/7,(airlift(ac).arrival+15-time)/6)):0;
     this.set(this.rotor.g.gain,helicopter*(.09+.08*Math.sin(time*76)),.008);
     const dx=ac.cx-cam.x,d=Math.hypot(dx,ac.cy-cam.y);
     this.set(this.pan.pan,Math.tanh(dx/45));

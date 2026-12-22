@@ -4,6 +4,7 @@
 // clear of the wreck or, after a severe landing, stays down for the search.
 // Hard contacts leave wounds that bleed; a body that hit hard enough is dead:
 // it stays where it fell, a pool spreads under it, and later it is covered.
+import { ease } from './ease.js';
 import { look, rigPoints, seated, BONES, pointsToP, drawBody, stand, gait, styleFor, strideLen, crouch, kneel, sitGround, smooth, hash, clamp, rig, crawl, dragCrawl, lerpRig } from './people.js';
 import { pickUp } from './aisle.js';
 
@@ -421,7 +422,9 @@ export function drawDolls(c, V, a, inside = false) {
     const [px, py] = d.pts[0], L = look(d.id);
     const x = (px - V.x) * z + V.cw, y = (V.y - py) * z + V.ch;
     if (x < -80 || x > V.cw * 2 + 80 || y < -80 || y > V.ch * 2 + 80) continue;
-    const Q = d.pts.map(([wx, wy]) => [(wx - px) * d.face / d.S, -(wy - py) / d.S]);
+    // a tumbling body is left to the physics; one that acts for itself never switches pose in a frame
+    const flat = ease(a, 'd' + d.id, [d.face, ...d.pts.flatMap(([wx, wy]) => [(wx - px) / d.S, -(wy - py) / d.S])], a.t, i => i ? [.035, 40] : [.03, 30], { free: d.state === 'fall' });
+    const turn = Math.abs(flat[0]) < .22 ? .22 * (flat[0] < 0 ? -1 : 1) : flat[0], Q = d.pts.map((_, i) => [flat[1 + 2 * i] * Math.sign(turn), flat[2 + 2 * i]]);
     const blood = a.blood !== false;
     if (blood && d.pool > .01) {
       // pool on the ground under the torso

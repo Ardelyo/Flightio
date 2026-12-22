@@ -8,8 +8,8 @@ for(const ditched of [true,false]){
   const h=at(10);
   assert.equal(h.lower,1);
   assert.ok(Math.abs(h.x-h.site)<.2);
-  assert.equal(at(h.arrival+3).lift,.5);
-  assert.equal(at(h.arrival+6).lift,1);
+  assert.ok(Math.abs(at(h.arrival+3).lift-.5)<1e-9);
+  assert.ok(at(h.arrival+6).lift>1-1e-9);
   assert.equal(at(h.arrival+16).away,1);
   assert.deepEqual(at(10),h);
 }

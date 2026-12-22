@@ -5,6 +5,7 @@
 import { look, rigPoints, pointsToP, drawBody, stand, gait, styleFor, strideLen, lerpRig, crouch, seated, smooth, hash, plant } from './people.js';
 import { toss, bodySize } from './dolls.js';
 import { woundsFor } from './evac.js';
+import { glide, forget } from './ease.js';
 import { seatWounds } from './occupants.js';
 
 export const CREW = 900;            // crew ids start here; passengers use their seat number
@@ -250,8 +251,8 @@ function pose(a, w) {
   }
   return R;
 }
-function local(a, w) {
-  const L = look(w.id), P = rigPoints(pose(a, w), L);
+function local(a, w, R = pose(a, w)) {
+  const L = look(w.id), P = rigPoints(R, L);
   if (w.st !== 'up' || !w.from || !w.from.length) return P;
   // lying, up on hands and knees, then standing
   const K = rigPoints(crouch(L, a.t), L), u = w.t / 2.6, mix = (A, B, k) => A.map((p, i) => [p[0] + (B[i][0] - p[0]) * k, p[1] + (B[i][1] - p[1]) * k]);
@@ -280,11 +281,13 @@ export function drawAisle(c, V, a) {
     const x = (D.x - V.x) * z + V.cw, y = (V.y - D.y) * z + V.ch;
     if (x < -90 || x > V.cw * 2 + 90 || y < -90 || y > V.ch * 2 + 90) continue;
     const L = look(w.id), S = size * L.h;
+    const up = w.st === 'up' && w.from?.length, q = up ? null : glide(a, 'p' + w.id, { x: D.x, y: D.y, rot: Math.atan2(D.uy, D.ux), face: w.face, R: pose(a, w) }, a.t, [D.x, D.y]), face = q ? q.face : w.face;
+    if (up) forget(a, 'p' + w.id);
     c.save(); c.translate(x, y); c.rotate(-Math.atan2(D.uy, D.ux)); c.scale(z, z); c.translate(0, -.05);
     if (w.st === 'belt') { c.fillStyle = '#31485a'; c.fillRect(-.24 * w.face - .06, -1.35, .12, 1.0); c.fillRect(Math.min(-.24 * w.face, .2 * w.face), -.44, .44, .09); }
     if (w.id === CREW && ['push', 'serve'].includes(w.st)) trolley(c, .72 * w.face, a.t);
-    c.scale(S * w.face, S);
-    const shut = Math.sin(a.t * 1.3 + L.phase * 3) > .985 || w.fatal, P = pointsToP(local(a, w));
+    c.scale(S * face, S);
+    const shut = Math.sin(a.t * 1.3 + L.phase * 3) > .985 || w.fatal, P = pointsToP(local(a, w, q?.R));
     const afraid = w.sway > .5 || ((w.st === 'belt' || w.st === 'fly') && a.dead);
     drawBody(c, L, P, { mood: w.fatal ? 2 : afraid ? 1 : w.st === 'demo' || w.st === 'serve' ? 5 : 0, t: a.t, eyes: shut ? 0 : 1, px: z * S, pale: w.fatal && a.blood !== false ? .6 : 0, wounds: a.blood !== false ? w.fatal ? seatWounds(w.id) : w.wounds ?? woundsFor(w.id, a.dead ? w.hurt : 0) : null });
     if (w.st === 'serve' && w.t > .5 && w.t < 3.1) { c.fillStyle = '#f4f1ea'; c.fillRect(P.w[1][0] + .02, P.w[1][1] - .05, .036, .055); }

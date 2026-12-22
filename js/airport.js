@@ -2,6 +2,7 @@
 // fuel, maintenance, a marshaller, and people at the fence. Purely decorative and computed from
 // the clock and the state of the aircraft, so replays and pauses show exactly the same thing.
 // After a crash near them the work stops: people duck, run clear, then turn and watch.
+import { glide } from './ease.js';
 import { look, figure, stand, gait, styleFor, strideLen, crouch, kneel, lerpRig, plant, smooth, clamp, hash } from './people.js';
 
 const SIZE = 1.3, TAU = Math.PI * 2;
@@ -54,6 +55,7 @@ function person(S, id, x, R, o = {}) {
   }
   if (!S.seen(x - 1.5, x + 1.5)) return;
   c.save(); c.translate(x, -(o.y || 0)); c.fillStyle = 'rgba(0,0,0,.2)'; if (!o.y) { c.beginPath(); c.ellipse(0, .03, .34, .05, 0, 0, TAU); c.fill(); }
+  const q = glide(S.ac || S.world || person, 'a' + id + (o.key ?? ''), { x, y: 0, rot: 0, face, R }, t, [x, 0]); R = q.R; face = q.face;
   const P = figure(c, L, R, SIZE, face, { t: t + h * 9, mood, eyes: Math.sin(t * 1.3 + L.phase * 3) > .985 ? 0 : 1 });
   if (o.prop) { const k = SIZE * L.h; c.scale(face, 1); o.prop(c, (i, dx = 0, dy = 0) => [P.w[i][0] * k + dx, P.w[i][1] * k + dy]); }
   c.restore();

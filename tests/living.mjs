@@ -9,7 +9,7 @@ import {decorate} from '../js/acdraw.js';
 import {seatCabin,updateRescue,drawCabin,drawRescue} from '../js/cabin.js';
 import {stepRigs} from '../js/occupants.js';
 import {isCrew,deckAt} from '../js/aisle.js';
-import {indoor,place,sillRise} from '../js/evac.js';
+import {indoor,place,sillRise,sillShift} from '../js/evac.js';
 import {look,figure,stand,drawWounds,dragCrawl,fk} from '../js/people.js';
 import {drawAirport} from '../js/airport.js';
 
@@ -92,7 +92,7 @@ for(const [id,start] of [['meridian',{x:900,alt:5,speed:62,gamma:-.03,flaps:3,th
     }
     assert.ok(seen.has('walk')&&(R.up[i]||seen.has('rise')),`${id} ${R.order[i]}: ${[...seen]}`);
     // the last step is on the sill, where the slide begins
-    assert.ok(Math.hypot(was.x-(R.exit-.35*R.dir),was.y-R.base-sillRise(a))<.15);
+    assert.ok(Math.hypot(was.x-(R.exit+(sillShift(a)-.35)*R.dir),was.y-R.base-sillRise(a))<.15);
     if(i) assert.ok(R.departures[i]-R.departures[i-1]>=.58);
   }
   a.xray=true;for(let t=0;t<R.departures.at(-1)+20;t+=1.3){a.t=t0+t;const c=canvas(),b=a.seats[0].n[0];drawCabin(c,{...V,x:b.x,y:b.y},a);drawRescue(c,{...V,x:R.exit,y:b.y},a);}

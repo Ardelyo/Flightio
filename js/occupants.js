@@ -5,6 +5,7 @@ import {eject,stepDolls,seatLift} from './dolls.js';
 import {stepAisle} from './aisle.js';
 import {alarm} from './airport.js';
 import {woundsFor,stillSeated} from './evac.js';
+import {glide} from './ease.js';
 import { clamp, hash as hsh } from './util.js';
 // What a passenger does with their time when nothing is wrong. Moods 10+ in
 // a.mood carry the activity, so the replay draws the same props.
@@ -293,7 +294,11 @@ export function drawOccupant(c,a,id,w,size){
     : act===7 ? {mood:5,t:a.t,eyes:blink}
     : {mood:act>=0?0:m,t:a.t,eyes:blink};
   if(a.dead && !gone && a.blood!==false) o.wounds=woundsFor(id,a.rigs[id].hurt);
-  const P=figure(c,L,seated(a.pose,id*joints.length),size,1,o);
+  // remembered so that standing up starts from exactly this pose
+  const [l,r]=a.seats[id].n, W=Math.hypot(r.x-l.x,r.y-l.y)||1, ux=(r.x-l.x)/W, uy=(r.y-l.y)/W, hy=.06+.36*size+seatLift(a);
+  const wx=l.x+ux*w*.38-uy*hy, wy=l.y+uy*w*.38+ux*hy;
+  const q=glide(a,'p'+id,{x:wx,y:wy,rot:Math.atan2(uy,ux),face:1,R:seated(a.pose,id*joints.length)},a.t,[wx,wy]);
+  const P=figure(c,L,q.R,size,1,o);
   if(act>=0){c.save();c.scale(size*L.h,size*L.h);prop(c,L,P,act,a.t,id);c.restore();}
   if(a.masksT!=null) mask(c,a,P,size*L.h,id);
   c.restore();

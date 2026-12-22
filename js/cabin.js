@@ -1,10 +1,11 @@
 import {escapeRoute,laneAt} from './routes.js';
 import {airlift,drawHelicopter,smooth,spacing} from './airlift.js';
 import { initializeRigs, drawOccupant } from './occupants.js';
-import { look, figure, fk, rig, gait, styleFor, strideLen, stand, slideSit, sitGround, crouch, kneel, hang, crawl, lerpRig, plant, hash, clamp } from './people.js';
+import { look, figure, fk, rig, gait, styleFor, strideLen, stand, slideSit, sitGround, crouch, kneel, hang, crawl, lerpRig, plant, seated, sequence, getUp, hash, clamp } from './people.js';
 import { bodySize, seatLift, drawDolls } from './dolls.js';
 import { boardCrew, drawAisle, drawFlightDeck, isCrew } from './aisle.js';
-import { survivors, schedule, drawInside, sillRise, woundsFor } from './evac.js';
+import { glide, ease } from './ease.js';
+import { survivors, schedule, drawInside, sillRise, sillShift, woundsFor, usesSlide, DOOR, INFLATE, readyAt, footOf, slowRiser } from './evac.js';
 // One visible longitudinal seat row in the side projection.
 export function seatCabin(a) {
   const large=a.spec.id==='meridian';
@@ -72,7 +73,7 @@ export function updateRescue(a) {
   const away=p=>Math.abs(p.u-exitU);
   const rankOf=p=>!isCrew(p.id)?0:p.id%4<2?1:p.id%4===3?2:3;
   reachable.sort((p,q)=>rankOf(p)-rankOf(q)||away(p)-away(q));
-  const plan=schedule(reachable,exitU);
+  const plan=schedule(reachable,exitU,readyAt(a));
   a.ctl.engine=false;
   a.rescue={length,path,dir,exit,base,staging,origin:a.cx,rise:Math.min(4,Math.max(.45,node.y-base+.18)),...plan,order:reachable.map(p=>p.id),
     need:reachable.map(p=>Math.min(1,p.need)),fear:reachable.map(p=>p.fear),hurt:reachable.map(p=>Math.min(1,p.hurt)),wounds:reachable.map(p=>p.wounds??null)};
@@ -159,42 +160,89 @@ export function drawCabin(c,V,a) {
 // Deterministic in rescue time, so replay scrubbing shows the same motion.
 // Every figure uses its seat number's character model from people.js.
 const plans=new WeakMap();
-function planRescue(a,end,landing,rise){
+// Surface of the slide from sill to foot: straight, then flattening out so that it slows people down.
+const SLOPE=1/(.7+.3*.6);
+const fall=p=>p<.7 ? SLOPE*p : SLOPE*(.7+(p-.7)-(p-.7)**2*(.8/.6));
+const steep=p=>p<.7 ? SLOPE : SLOPE*(1-(p-.7)*(.8/.3));
+// The crew step down from the tender one after another once it has stopped.
+const PARK=8, CREW_OUT={ff1:8.7,ff2:9.7,medic:10.7}, CLIMB=.95;
+function planRescue(a,end,landing,rise,door){
   const R0=a.rescue;
   let p=plans.get(R0);
   if(p && p.end===end && p.rise===rise) return p;
-  const n=R0.order.length, ditched=a.ditched;
+  const n=R0.order.length, ditched=a.ditched, slides=usesSlide(a), G=9.81;
   const target=i=>(ditched?5:R0.staging)+(n-1-i)*spacing(a);
   const info=R0.order.map((id,i)=>{
     const L=look(id), need=R0.need?.[i]??0, fear=R0.fear?.[i]??0, hurt=R0.hurt?.[i]??0, r=hash(id*5.7+.3);
-    const limp=hurt>.5 && r<.6 && !L.kid && i>0 ? .75 : 0;
+    const limp=hurt>.5 && r<.6 && !L.kid && i>0 ? .75 : 0, slow=!!slowRiser(id,hurt);
     const hurry=!limp && !L.old && (fear>.55 || r>.8);
     let v=(L.kid?1.35:L.old?.85:1.25)*(.88+.25*r)*(limp?.7:1)*(hurry?1.4:1);
     // the first out leads the way to the pickup point
     if(i===0) v=Math.max(v,1.45);
     v*=ditched?.75:1;
-    const d=R0.departures[i], tSlide=d+.55;
-    const Ls=Math.hypot(end,landing+rise), acc=ditched?3.2:4.4, Ts=Math.sqrt(2*Ls/acc);
-    const tBottom=tSlide+Ts, tUp=tBottom+(ditched?.35:L.old?1.3:L.kid?.55:.8);
-    return {id,L,need,hurt,limp,hurry,v,d,tSlide,Ts,Ls,acc,tBottom,tUp,r,slide:Math.floor(r*3)};
+    const d=R0.departures[i], tSlide=d+.55, drop=Math.max(.2,landing+rise);
+    const f={id,L,need,hurt,limp,hurry,slow,v,d,tSlide,r,slide:Math.floor(r*3)};
+    if(slides){
+      // gravity along the fabric less friction (mu about .3), then braked where it levels out
+      const Ls=Math.hypot(end,drop), th=Math.atan(SLOPE*drop/end), acc=Math.max(1.3,G*(Math.sin(th)-.3*Math.cos(th)));
+      const s1=.7*Ls, v1=Math.sqrt(2*acc*s1), vE=Math.min(v1,ditched?.5:slow?.8:1.6);
+      Object.assign(f,{Ls,acc,s1,v1,vE,t1:v1/acc,Ts:v1/acc+2*.3*Ls/(v1+vE)});
+    } else {
+      // a low sill: a small jump down, free fall, knees taking the landing
+      const up=.7; f.up=up; f.Ts=(up+Math.sqrt(up*up+2*G*drop))/G; f.vE=end/f.Ts;
+    }
+    f.tBottom=tSlide+f.Ts;
+    f.rise=ditched?.35:slow?1.9:L.kid?.85:1.05;
+    return f;
   });
   info.forEach((f,i)=>{
-    const j=R0.partner[i];
-    if(j>0 && i>0){const g=info[j];f.start=Math.max(f.tUp,g.tUp)+.25;f.pv=Math.max(.6,Math.min(f.v,g.v)*.9);f.helped=j<i;f.helper=j>i;}
-    else {f.start=f.tUp;f.pv=f.v;}
-    f.arrive=f.start+.35+(target(i)-end-.35)/f.pv;
+    const j=R0.partner[i], pair=j>0&&i>0;
+    f.pv=pair?Math.max(.6,Math.min(f.v,info[j].v)*.9):f.v;
+    if(pair){f.helped=j<i;f.helper=j>i;}
+    // slow people and pairs come to a stop; the rest get up into a walk with the speed they have
+    f.stop=!!(ditched||pair||f.slow);
+    f.out=ditched?0:f.stop?f.vE*f.rise*.3:(f.vE+.6*f.pv)/2*f.rise;
+  });
+  info.forEach((f,i)=>{if(f.helper && !ditched){const g=info[R0.partner[i]];f.out=Math.max(f.out,g.out+.5);f.rise=Math.max(f.rise,2*f.out/f.vE);}});
+  for(const f of info) f.tUp=f.tBottom+f.rise;
+  info.forEach((f,i)=>{
+    f.start=f.helped||f.helper ? Math.max(f.tUp,info[R0.partner[i]].tUp)+.35 : f.tUp;
+    f.arrive=f.start+.35+Math.max(0,target(i)-end-f.out)/f.pv;
   });
   // the medic works along the line from the truck end
   const visits=[];
-  let time=8, pos=target(0)+5.5;
+  let time=CREW_OUT.medic+CLIMB, pos=door;
   for(let i=1;i<n;i++){
-    const at=target(i)-.5, walk=Math.abs(pos-at)/1.35, start=Math.max(time+walk,info[i].arrive+.4);
-    visits[i]={from:pos,leave:time,start,at,end:start+1.9};
-    time=start+1.9;pos=at;
+    const at=target(i)-.5, walk=Math.abs(pos-at)/1.35, start=Math.max(time+walk+.3,info[i].arrive+.4);
+    visits[i]={from:pos,leave:time,start,at,end:start+2.6};
+    time=start+2.6;pos=at;
   }
   p={end,rise,info,target,visits,n};
   plans.set(R0,p);
   return p;
+}
+// Distance along the slide tau seconds after letting go.
+function slid(f,tau){
+  if(tau<f.t1) return .5*f.acc*tau*tau;
+  const u=tau-f.t1, T=f.Ts-f.t1;
+  return Math.min(f.Ls,f.s1+f.v1*u+(f.vE-f.v1)*u*u/(2*T));
+}
+// The slide between falling out of its pack and standing firm: it hangs and piles up on the ground
+// while it unrolls, then stiffens from the sill outwards as gas fills it, with a last few wobbles.
+function slideShape(t,end,rise,foot,floor){
+  const N=16, k=clamp((t-INFLATE[0])/(INFLATE[1]-INFLATE[0]),0,1), after=t-INFLATE[1];
+  const pts=[[0,-rise+.17]], width=[.12+.22*smooth(k*3)], sway=.22*smooth(k*2)*Math.exp(-4.5*Math.max(0,after));
+  const F=p=>-rise+(foot+rise)*fall(p)+.17, roll=smooth(k/.42);
+  let [x,y]=pts[0];
+  for(let i=1;i<=N;i++){
+    const p=i/N, dx=end/N, dy=F(p)-F(p-1/N), len=Math.hypot(dx,dy)*Math.max(.02,roll), firm=smooth(k*2-.3-p*.7);
+    // limp fabric hangs straight down until it meets the ground, then lies along it
+    const limp=y+len>floor ? .02 : 1.5, final=Math.atan2(dy,dx);
+    const ang=limp+(final-limp)*firm+sway*p*Math.sin(13*t-2.4*p);
+    x+=Math.cos(ang)*len;y=Math.min(floor,y+Math.sin(ang)*len);
+    pts.push([x,y]);width.push(.1+.24*firm);
+  }
+  return {pts,width,firm:k>=1};
 }
 
 export function drawRescue(c,V,a) {
@@ -208,38 +256,71 @@ export function drawRescue(c,V,a) {
   const ground=x=>base-Math.max(0,a.world.height(exit+dir*x));
   const rect=(color,x,y,w,h)=>{c.fillStyle=color;c.fillRect(x,y,w,h)};
   const circle=(color,x,y,r)=>{c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()};
-  const end=a.ditched?5:3, rise=sillRise(a);
+  const end=footOf(a), slides=usesSlide(a), rise=sillRise(a), sill=sillShift(a);
   const bob=x=>a.ditched?.035*Math.sin(a.t*1.6+x*.7):0;
   const landing=a.ditched?-.45:ground(end);
-  const slideY=x=>-rise+(landing+rise)*x/end;
+  // people ride on top of the tube; the foot of it is a hand's breadth off the ground
+  const foot=landing-(slides?.24:0);
+  const slideY=x=>-rise+(foot+rise)*fall((x-sill)/(end-sill));
   const groundAt=x=>x<end?slideY(x):a.ditched?-.45+bob(x):ground(x);
   if(R0.order.length){
-    // the open door in the side of the hull, with whoever is on the last few steps to it
+    c.save();c.translate(sill,0);
+    // the door in the side of the hull swings clear, and whoever is on the last few steps shows in it
     const bay=a.deck?.find(b=>!b.dead && R0.exitU>=b.x0-.01 && R0.exitU<=b.x1+.01);
+    const [d0,d1]=DOOR(a), open=smooth((t-d0)/(d1-d0));
     if(a.people && !a.xray && bay && bay.skin<2){
-      const big=a.spec.id==='meridian', w=big?1.05:.75, hgt=big?2.05:1.45;
-      c.fillStyle='#c9d2d6';c.beginPath();c.roundRect(-w-.07,-rise-hgt-.07,w+.14,hgt+.12,.12);c.fill();
-      const g=c.createLinearGradient(-w,0,0,0);g.addColorStop(0,'#15232d');g.addColorStop(1,'#2c4250');
-      c.fillStyle=g;c.beginPath();c.roundRect(-w,-rise-hgt,w,hgt+.04,.09);c.fill();
-      rect('rgba(255,214,140,.35)',-w+.08,-rise-hgt+.08,w-.16,.05);
-      c.save();c.beginPath();c.rect(-w,-rise-hgt,w+.7,hgt+.1);c.clip();
-      c.setTransform(V.dpr,0,0,V.dpr,0,0);drawInside(c,V,a,{near:1.6});c.restore();
+      const big=a.spec.id==='meridian', w=big?1.05:.75, hgt=big?2.05:1.45, frame=smooth(open*6);
+      if(open>0){
+        c.save();c.globalAlpha*=frame;
+        c.fillStyle='#c9d2d6';c.beginPath();c.roundRect(-w-.07,-rise-hgt-.07,w+.14,hgt+.12,.12);c.fill();
+        const g=c.createLinearGradient(-w,0,0,0);g.addColorStop(0,'#15232d');g.addColorStop(1,'#2c4250');
+        c.fillStyle=g;c.beginPath();c.roundRect(-w,-rise-hgt,w,hgt+.04,.09);c.fill();
+        rect('rgba(255,214,140,.35)',-w+.08,-rise-hgt+.08,w-.16,.05);
+        c.restore();
+        c.save();c.beginPath();c.rect(-w,-rise-hgt,w+.06,hgt+.1);c.clip();
+        c.setTransform(V.dpr,0,0,V.dpr,0,0);drawInside(c,V,a,{near:1.6});c.restore();
+        // pushed out, then carried along the hull on its arm until it rests beside the opening
+        const push=smooth(open*3), slideBy=smooth((open-.25)/.75), dx=-w-(w+.12)*slideBy, dy=-rise-hgt-.05*push;
+        c.save();c.globalAlpha*=frame;
+        c.fillStyle='rgba(10,18,24,.28)';c.beginPath();c.roundRect(dx+.05*push,dy+.07*push,w,hgt,.1);c.fill();
+        const skin=c.createLinearGradient(0,dy,0,dy+hgt);skin.addColorStop(0,bay.colT||'#eef2f4');skin.addColorStop(1,bay.col||'#d5dce0');
+        c.fillStyle=skin;c.beginPath();c.roundRect(dx,dy,w,hgt,.1);c.fill();
+        c.strokeStyle='#8d989e';c.lineWidth=.03;c.stroke();
+        c.fillStyle='#22343f';c.beginPath();c.roundRect(dx+w*.36,dy+hgt*.24,w*.28,hgt*.17,.07);c.fill();
+        rect('#70797f',dx+w*.68,dy+hgt*.52,w*.2,.05);
+        c.restore();
+      }
     }
-    // door sill, inflated slide with side tubes and a lit edge
-    rect('#263138',-.28,-rise-.55,.6,.62);
-    rect('#adeab0',-.27,-rise-.58,.58,.08);
-    for(const [width,col] of [[.42,'#8f5d22'],[.34,'#e0a93a'],[.2,'#fcd459']]){
-      c.lineWidth=width;c.strokeStyle=col;c.lineCap='round';c.beginPath();
-      c.moveTo(0,-rise);c.lineTo(end,landing-.12);c.stroke();
-    }
-    c.lineWidth=.035;c.strokeStyle='#fff2b8';c.beginPath();c.moveTo(.05,-rise-.12);c.lineTo(end,landing-.24);c.stroke();
-    circle('#e0a93a',end,landing-.12,.24);
+    if(slides && t>INFLATE[0]-.5){
+      // girt bar and the empty slide pack at the sill
+      const pack=smooth((t-INFLATE[0]+.5)/.5);
+      rect('#263138',-.28,-rise+.02,.5*pack,.2);
+      const {pts,width,firm}=slideShape(t,end-sill,rise,foot,landing-.07);
+      if(t>=INFLATE[0]) for(const [k,col] of [[1.25,'#8f5d22'],[1,'#e0a93a'],[.58,'#fcd459']]){
+        c.strokeStyle=col;c.lineCap='round';c.lineJoin='round';
+        if(firm){c.lineWidth=.34*k;c.beginPath();pts.forEach(([x,y])=>c.lineTo(x,y));c.stroke();}
+        else for(let i=1;i<pts.length;i++){c.lineWidth=width[i]*k;c.beginPath();c.moveTo(...pts[i-1]);c.lineTo(...pts[i]);c.stroke();}
+      }
+      if(t>=INFLATE[0]){
+        // lit upper edge, and folds in the fabric until the pressure takes them out
+        c.lineWidth=.035;c.strokeStyle='#fff2b8';c.beginPath();pts.forEach(([x,y],i)=>c.lineTo(x,y-width[i]*.36));c.stroke();
+        c.lineWidth=.025;c.strokeStyle='rgba(120,78,24,.55)';c.beginPath();
+        pts.forEach(([x,y],i)=>{const slack=1-(width[i]-.1)/.24;if(i%2 && slack>.05){c.moveTo(x-.05,y-width[i]*.5*slack);c.lineTo(x+.05,y+width[i]*.5*slack);}});c.stroke();
+        const [fx,fy]=pts.at(-1), r=width.at(-1)*.62;circle('#8f5d22',fx,fy,r*1.12);circle('#e0a93a',fx,fy,r);
+      }
+    } else if(!slides && open>0) rect('#263138',-.2,-rise+.02,.3*open,.07);
+    c.restore();
   }
   const h=airlift(a);
+  // figures are remembered in world coordinates, the same ones used inside the hull
+  const toWorld=f=>({...f,x:exit+dir*f.x,y:base-f.y,rot:-dir*(f.rot||0),face:dir*(f.face??1),at:[exit+dir*f.x,base-f.y]});
+  const toLocal=q=>({...q,x:(q.x-exit)*dir,y:base-q.y,rot:-dir*q.rot,face:dir*q.face});
+  h.dir=dir;h.world=toWorld;h.local=toLocal;
   const pad=a.ditched?-.45:ground(h.site);
-  const offset=44*(1-smooth(t/6));
+  // drives in from out of sight at 26 m/s, then brakes at about .55 g to stop short of the line
+  const brake=5.2, vT=26, left=PARK-t, offset=left<=0?0:left<vT/brake?.5*brake*left*left:.5*vT*vT/brake+vT*(left-vT/brake);
   const truckX=h.site+3+offset;
-  const plan=a.people && R0.order.length ? planRescue(a,end,landing,R0.rise) : null;
+  const plan=a.people && R0.order.length ? planRescue(a,end,landing,R0.rise,truckX-offset+.9) : null;
   // nearest fire, in this frame, for the hose crew
   let fire=null;
   for(const n of a.fires){const lx=(n.x-exit)*dir;if(fire==null||Math.abs(lx)<Math.abs(fire[0]))fire=[lx,base-n.y];}
@@ -250,7 +331,7 @@ export function drawRescue(c,V,a) {
     rect('#992f24',x,y-2.1,5.6,1.65);rect('#d14c30',x+.15,y-2.65,1.8,2.1);
     rect('#263b47',x+.22,y-2.47,1.5,.85);rect('#f3d773',x,y-1.22,5.6,.22);
     for(let i=0;i<3;i++){rect('#acb6b6',x+2.16+i*1.1,y-1.99,.96,.63);rect('#7d878a',x+2.56+i*1.1,y-1.7,.16,.04);}
-    for(const k of [.95,4.6]){circle('#202428',x+k,y-.48,.5);circle('#909ca4',x+k,y-.48,.22);circle('#3d454b',x+k,y-.48,.07)}
+    for(const k of [.95,4.6]){circle('#202428',x+k,y-.48,.5);circle('#909ca4',x+k,y-.48,.22);c.strokeStyle='#4b555b';c.lineWidth=.06;c.beginPath();for(let j=0;j<3;j++){const q=-offset/.5+j*Math.PI/3;c.moveTo(x+k-.2*Math.cos(q),y-.48-.2*Math.sin(q));c.lineTo(x+k+.2*Math.cos(q),y-.48+.2*Math.sin(q));}c.stroke();circle('#3d454b',x+k,y-.48,.07)}
     rect(a.fx.enabled && Math.sin(a.t*12)>0?'#fef8d1':'#cd3431',x+.4,y-2.9,.8,.24);
     rect(a.fx.enabled && Math.sin(a.t*12)<0?'#cfe6ff':'#2a4f9a',x+1.25,y-2.9,.5,.24);
     for(let i=0;i<7;i++)rect('#738695',x+2.16,y-1.96+i*.085,3.15,.018);
@@ -260,8 +341,24 @@ export function drawRescue(c,V,a) {
     rect('#fef4cb',x,y-.85,.2,.18);
     rect('#383f48',x+1.48,y-1.52,.28,.065);
     rect('#b8312a',x+2.2,y-.62,.5,.32);
+    // cab door: swings open when the tender has stopped, with the crew sitting behind it
+    const out=smooth((t-PARK)/.55);
+    c.save();c.beginPath();if(out>0)c.rect(.22,-2.47,1.5,1.85);else c.rect(.22,-2.47,1.5,.85);c.clip();
+    if(out>0)rect('#1b2830',.22,-2.47,1.5,1.85);
+    if(a.people)for(const [role,u] of [['medic',1.42],['ff2',1.1],['ff1',.78]])if(t<CREW_OUT[role]){
+      const L=look(role), Rg=seated([.05,.05,.7,.7,.75,.75,.02,.1,.07,.05],0);
+      const q=glide(a,role,toWorld({x:truckX+u,y:ground(truckX)-1.2,face:-1,R:Rg}),a.t,toWorld({x:truckX,y:ground(truckX)}).at);
+      c.save();c.translate(u,-1.18);figure(c,L,q.R,bodySize(a),-1,{t:a.t});c.restore();
+    }
+    c.restore();
+    const wide=1.5*(1-out*.86);
+    if(out>0){rect('#b23c24',.22,-2.49,wide,1.9);rect('#263b47',.22+wide*.08,-2.42,wide*.84,.78);rect('#e8b4a6',.22,-1.2,wide,.05);}
     c.restore();
   } else {
+    // the raft fills from a flat bundle
+    const fill=smooth((t-INFLATE[0]+.4)/(INFLATE[1]-INFLATE[0])), bend=fill<1?.05*Math.sin(t*11)*(1-fill)*smooth(fill*4):0;
+    if(fill>0){
+    c.save();c.translate(9.5,-.02+bob(9));c.rotate(bend);c.scale(.2+.8*smooth(fill*1.5),.12+.88*fill);c.translate(-9.5,.02-bob(9));
     rect('#363638',4,-.25+bob(9),11,.48);
     rect('#a84b28',3.72,-.4+bob(9),11.65,.48);
     rect('#fb8029',3.7,-.55+bob(9),11.6,.53);
@@ -271,25 +368,33 @@ export function drawRescue(c,V,a) {
       rect('#f8efb8',4.3+i*2.6,-.34+bob(9),.33,.12);
     }
     for(const u of [3.8,15.27])circle('#ec6c21',u,-.27+bob(u),.29);
+    c.restore();}
   }
-  if(t>2 && a.fx.enabled) {
+  if(t>(a.ditched?INFLATE[1]:0) && a.fx.enabled) {
     circle(Math.sin(a.t*9)>0?'#fd5e39':'#813e36',a.ditched?4:truckX,a.ditched?-.7:ground(truckX)-2.2,.11);
   }
-  drawHelicopter(c,a,h,pad,plan&&plan.info[0]&&plan.info[0].L);
+  drawHelicopter(c,a,h,pad,plan&&plan.info[0]);
   if(!plan) { c.restore(); return; }
   const SIZE=bodySize(a), {info,target,visits,n}=plan;
 
   // ---- crew from the tender
   function crewPose(role){
     if(a.ditched) return null;
-    const L=look(role), door=truckX+.9;
+    const L=look(role), door=truckX+.9, out=CREW_OUT[role];
+    if(t<out) return null;
+    if(t<out+CLIMB){
+      // out of the seat, one hand on the rail, down the step backwards, turn and go
+      const u=(t-out)/CLIMB, reachUp=stand(L,a.t,0);reachUp.ua=[2.1-1.2*u,1.5-1.1*u];reachUp.fa=[2.5-1.2*u,1.8-1.2*u];reachUp.sp=.12;
+      const low=crouch(L,a.t);low.ua=[2.0,1.4];low.fa=[2.4,1.7];
+      const R=sequence([[0,low],[.35,reachUp],[.62,low],[1,stand(L,a.t,0)]],u);
+      return {L,R:plant(R,L),x:door,face:u<.6?1:-1,lift:.74*(u<.35?1:u<.7?1-.5*smooth((u-.35)/.2):.5*(1-smooth((u-.7)/.25)))};
+    }
     const go=(t0,goal,speed)=>{
       const tau=Math.max(0,t-t0), d=Math.max(0,speed*(tau-.3*(1-Math.exp(-tau/.3))));
       return {x:Math.max(goal,door-d),moving:t>t0 && door-d>goal,d};
     };
     if(role==='ff1'){
-      if(t<6.3) return null;
-      const m=go(6.3,end+1.15,2.2);
+      const m=go(out+CLIMB,end+1.15,2.2);
       let R;
       if(m.moving){const g=styleFor(L,{hurry:1});R=gait(L,m.d/strideLen(L,g),g);}
       else {
@@ -300,9 +405,8 @@ export function drawRescue(c,V,a) {
       return {L,R,x:m.x,face:-1};
     }
     if(role==='ff2'){
-      if(t<6.9) return null;
       const goal=fire&&fire[0]<end+6?Math.max(end+2.3,fire[0]+3):end+2.6;
-      const m=go(6.9,goal,1.7);
+      const m=go(out+CLIMB,goal,1.7);
       let R;
       if(m.moving){const g=styleFor(L,{hurry:1,carry:1});R=gait(L,m.d/strideLen(L,g),g);R.ua=[.9,1];R.fa=[1.35,1.45];}
       else {
@@ -311,43 +415,46 @@ export function drawRescue(c,V,a) {
       }
       const P=fk(R,L), S=SIZE*L.h;
       const hand=[m.x-P.w[1][0]*S,groundAt(m.x)+P.w[1][1]*S];
-      return {L,R,x:m.x,face:-1,hand,spraying:!m.moving && fire};
+      return {L,R,x:m.x,face:-1,hand,still:!m.moving};
     }
     if(role==='medic'){
-      if(t<8) return null;
       let seg=null;
       for(let i=1;i<n;i++){const v=visits[i];if(t<v.end){seg={...v,i};break;}}
       const g=styleFor(L,{});
-      if(!seg){const v=visits[n-1];return v?{L,R:stand(L,a.t,3),x:v.at,face:-1}:null;}
-      const walk=Math.abs(seg.from-seg.at)/1.35, tau=t-seg.leave;
+      if(!seg){const v=visits[n-1];return {L,R:stand(L,a.t,3),x:v?v.at:door,face:-1};}
+      const walk=Math.abs(seg.from-seg.at)/1.35, tau=Math.max(0,t-seg.leave);
       if(t<seg.start && tau<walk){
         const x=seg.from+(seg.at-seg.from)*Math.min(1,tau/walk);
         return {L,R:gait(L,Math.abs(x-seg.from)/strideLen(L,g)+seg.i*.37,g),x,face:Math.sign(seg.at-seg.from)||-1};
       }
       if(t<seg.start) return {L,R:stand(L,a.t,0),x:seg.at,face:1};
-      const u=(t-seg.start)/1.9;
-      return {L,R:u<.12||u>.9?crouch(L,a.t):kneel(L,a.t,1),x:seg.at,face:1};
+      const u=(t-seg.start)/2.6;
+      return {L,R:u<.14||u>.88?crouch(L,a.t):kneel(L,a.t,1),x:seg.at,face:1};
     }
   }
   const drawCrew=role=>{
     const m=crewPose(role);
     if(!m) return;
+    const q=toLocal(glide(a,role,toWorld({x:m.x,y:groundAt(m.x)-(m.lift||0),face:m.face,R:m.R}),a.t));
     if(m.hand){
       const x=truckX+2.45,y=ground(truckX)-.46;
       c.lineWidth=.075;c.strokeStyle='#a52a22';c.lineCap='round';c.beginPath();c.moveTo(x,y);
       c.quadraticCurveTo((x+m.hand[0])/2,ground((x+m.hand[0])/2)-.03,m.hand[0],m.hand[1]);c.stroke();
     }
-    c.save();c.translate(m.x,groundAt(m.x));figure(c,m.L,m.R,SIZE,m.face,{t:a.t,mood:0});c.restore();
-    if(m.spraying && a.fx.enabled){
+    c.save();c.translate(q.x,q.y);figure(c,m.L,q.R,SIZE,q.face,{t:a.t,mood:0});c.restore();
+    if(role!=='ff2' || !m.hand) return;
+    // the branch is opened gradually, follows the fire, and shuts down gradually
+    const mem=ease(a,'jet',[fire?fire[0]:m.hand[0]-3,fire?fire[1]:landing-.3,m.still&&fire?1:0],a.t,()=>[.02,4]), power=clamp(mem[2],0,1);
+    if(power>.02 && a.fx.enabled){
       // water: dashed parabola with drifting droplets and mist at the base of the fire
-      const [hx,hy]=m.hand, [fx,fy]=fire, mx=(hx+fx)/2, my=Math.min(hy,fy)-Math.abs(hx-fx)*.28-.6;
+      const [hx,hy]=m.hand, fx=hx+(mem[0]-hx)*(.3+.7*power), fy=mem[1], mx=(hx+fx)/2, my=Math.min(hy,fy)-Math.abs(hx-fx)*.28-.6;
       c.lineCap='round';
       for(const [w,al] of [[.16,.18],[.07,.55]]){
-        c.strokeStyle=`rgba(214,236,255,${al})`;c.lineWidth=w;c.setLineDash([.35,.22]);c.lineDashOffset=-a.t*7;
+        c.strokeStyle=`rgba(214,236,255,${al*power})`;c.lineWidth=w;c.setLineDash([.35,.22]);c.lineDashOffset=-a.t*7;
         c.beginPath();c.moveTo(hx-.12,hy);c.quadraticCurveTo(mx,my,fx,fy-.2);c.stroke();
       }
       c.setLineDash([]);
-      for(let k=0;k<7;k++){const p=(a.t*1.7+k/7)%1;circle(`rgba(232,244,255,${.5*(1-p)})`,fx+(p-.5)*1.4+Math.sin(k)*.3,fy-.2-p*.9,.12+.25*p);}
+      for(let k=0;k<7;k++){const p=(a.t*1.7+k/7)%1;circle(`rgba(232,244,255,${.5*(1-p)*power})`,fx+(p-.5)*1.4+Math.sin(k)*.3,fy-.2-p*.9,.12+.25*p);}
     }
   };
 
@@ -356,28 +463,35 @@ export function drawRescue(c,V,a) {
     const xs=[];
     for(let i=0;i<n;i++){
       const f=info[i], tau=T-f.start;
-      const free=end+.35+(tau>0?f.pv*(tau-.3*(1-Math.exp(-tau/.3))):0);
-      let x=Math.min(free,target(i));
-      if(i>0 && !a.ditched && Math.abs(laneAt(R0.path,x)-laneAt(R0.path,xs[i-1]))<.55)
-        x=Math.min(x,xs[i-1]-.43);
+      const from=end+f.out, free=from+(tau>0?f.pv*(tau-(f.stop?.3:.12)*(1-Math.exp(-tau/.3))):0);
+      // nobody stops dead: the last half metre is a slowing step
+      const soft=(gap,w)=>gap>8*w?gap:w*Math.log(1+Math.exp(gap/w)), goal=Math.max(from,target(i));
+      let x=goal-soft(goal-free,.16);
+      if(i>0 && !a.ditched){
+        const near=clamp((.7-Math.abs(laneAt(R0.path,x)-laneAt(R0.path,xs[i-1])))/.3,0,1);
+        const lim=xs[i-1]-.43;x+=near*(lim-soft(lim-x,.1)-x);
+      }
       // side view: walkers pass each other on separate lanes, pairs stay linked
       if(f.helped) x=Math.min(x,xs[R0.partner[i]]-.42);
-      xs.push(Math.max(x,end+.35));
+      xs.push(Math.max(x,from));
     }
     return xs;
   };
-  const X1=pos(t), X0=pos(t-.15);
-  const down=smooth((t-6)/4);
-  const strop=down>=1 && t>10.6 && h.lift<.97;
+  const X1=pos(t), X0=pos(t-.05);
+  // how far into the walk: those who got up moving are already in it
+  const going=(i,f,ref)=>{const v=(X1[i]-X0[i])/.05;return t<f.start?0:!f.stop&&t-f.start<.1?1:Math.min(f.stop?smooth((t-f.start)/.6):1,clamp(v/(f.pv*ref),0,1));};
+  const down=h.down;
+  const strop=down>=1 && t>h.arrival-2 && h.lift<.97;
   const winch=[h.x-.25,pad-h.height-.94];
   const chest=SIZE*1.0;
   const hookY=h.lift>0 ? (pad-chest)-((pad-chest)-(pad-h.height+.4))*h.lift : winch[1]+((pad-chest)-winch[1])*down;
   const sway=.1*Math.sin(a.t*1.3)*(h.lift>0?1:down);
   const hook=[winch[0]+sway,hookY];
-  const anchor=(L,R,face,x,y,o)=>{
+  const anchor=(key,L,R,face,x,y,o)=>{
     // hang a figure by its chest from a point
     const P=fk(R,L), S=SIZE*L.h;
-    c.save();c.translate(x-P.c[0]*S*face,y-P.c[1]*S);figure(c,L,R,SIZE,face,o);c.restore();
+    const q=toLocal(glide(a,key,toWorld({x:x-P.c[0]*S*face,y:y-P.c[1]*S,face,R}),a.t));
+    c.save();c.translate(q.x,q.y);figure(c,L,q.R,SIZE,q.face,o);c.restore();
   };
   if(!a.ditched){drawCrew('ff2');}
   for(let i=n-1;i>=0;i--){
@@ -387,31 +501,57 @@ export function drawRescue(c,V,a) {
     if(a.blood!==false) o.wounds=R0.wounds?.[i]??woundsFor(f.id,f.hurt);
     o.soot=Math.min(1,Math.max(0,f.need-.35));
     // dressed once the medic has been
-    if(o.wounds && visits[i] && t>visits[i].start+1) o.bandage=true;
+    if(o.wounds && visits[i] && t>visits[i].start+1.6) o.bandage=true;
     let R, x, y, face=1, rot=0;
     if(t<f.tSlide){
       const u=(t-f.d)/.55;
-      x=-.35+.35*u;y=-rise;
-      R=lerpRig(crouch(L,a.t),slideSit(L,0,f.slide),smooth(u));
+      x=sill-.35+.35*u;y=-rise;
+      if(slides){R=lerpRig(crouch(L,a.t),slideSit(L,0,f.slide),smooth(u));rot=Math.atan((foot+rise)/(end-sill)*steep(0))*smooth(u);R.sp-=rot*.7*smooth(u);}
+      else {R=crouch(L,a.t);R.ua=[.9-1.5*u,.7-1.5*u];R.fa=[1.6-1.4*u,1.2-1.2*u];}
       o.mood=1;
     } else if(t<f.tBottom){
-      const tau=t-f.tSlide, s=Math.min(f.Ls,.5*f.acc*tau*tau);
-      x=s/f.Ls*end;y=slideY(x);rot=Math.atan2(landing+rise,end);
-      R=slideSit(L,tau,f.slide);R.sp-=rot*.7;R.nk+=rot*.4+.06*Math.sin(tau*19);o.mood=1;
+      const tau=t-f.tSlide;
+      if(slides){
+        const p=slid(f,tau)/f.Ls;
+        x=sill+p*(end-sill);y=slideY(x);rot=Math.atan((foot+rise)/(end-sill)*steep(p));
+        // leaning back at speed, sitting up and reaching for the ground at the bottom
+        const brakeK=smooth((p-.68)/.32);
+        R=slideSit(L,tau,f.slide);R.sp-=rot*.7-.35*brakeK;R.nk+=rot*.4+.05*Math.sin(tau*17)*Math.min(1,tau*2);
+        R.ua[0]+=(.35-R.ua[0])*brakeK;R.fa[0]+=(.5-R.fa[0])*brakeK;
+      } else {
+        const q=tau/f.Ts, air=stand(L,a.t,0);
+        x=sill+(end-sill)*q;y=-rise-f.up*tau+.5*9.81*tau*tau;
+        air.th=[.55,.3];air.sn=[-.05,-.25];air.ft=[-.25,-.1];air.ua=[1.5,1.2];air.fa=[1.9,1.6];air.sp=.18;plant(air,L);
+        R=q<.45?lerpRig(crouch(L,a.t),air,smooth(q/.45)):air;
+      }
+      o.mood=1;
     } else if(a.ditched){
       x=X1[i];y=-.45+bob(x);
-      const mv=clamp((X1[i]-X0[i])/.15/(f.pv*.5),0,1);
+      const mv=going(i,f,.6);
       const sit=sitGround(L,a.t);
-      R=mv>.02?lerpRig(sit,crawl(L,(x-end)/.55+f.r),smooth(mv*1.5)):sit;
-      if(!mv && h.lower>0 && h.lift<1 && f.r>.5){R.ua[1]=2.7+.2*Math.sin(a.t*9);R.fa[1]=R.ua[1]+.3;}
-    } else if(t<f.tUp && !f.helper){
-      const u=(t-f.tBottom)/(f.tUp-f.tBottom);
-      x=end+.35*u;y=groundAt(x);
-      const sit=slideSit(L,0,f.slide);
-      R=u<.5?lerpRig(sit,crouch(L,a.t),smooth(u*2)):lerpRig(crouch(L,a.t),stand(L,a.t,6),smooth(u*2-1));
+      R=mv>.02?lerpRig(sit,crawl(L,(x-end)/.55+f.r),smooth(mv)):sit;
+      if(mv<.03 && h.lower>0 && h.lift<1 && f.r>.5){R.ua[1]=2.7+.2*Math.sin(a.t*9);R.fa[1]=R.ua[1]+.3;}
+    } else if(t<f.tUp){
+      // off the end with the speed that is left, feet under, and up
+      const tau=t-f.tBottom, u=tau/f.rise;
+      if(f.stop){const T=2*f.out/f.vE;x=end+f.out*(1-(1-Math.min(1,tau/T))**2);}
+      else x=end+f.vE*tau+(.6*f.pv-f.vE)*tau*tau/(2*f.rise);
+      y=groundAt(x)+(foot-landing)*(1-smooth(u/.3));
+      rot=slides?Math.atan((foot+rise)/(end-sill)*steep(1))*(1-smooth(u/.3)):0;
+      if(slides){const sit=slideSit(L,0,f.slide);sit.sp+=.35-rot*.7;sit.ua[0]=.35;sit.fa[0]=.5;R=getUp(L,u,a.t,sit,f.slow);}
+      else {
+        const air=stand(L,a.t,0), land=crouch(L,a.t);air.th=[.55,.3];air.sn=[-.05,-.25];air.ft=[-.25,-.1];air.ua=[1.5,1.2];air.fa=[1.9,1.6];air.sp=.18;plant(air,L);
+        land.sp=.7;land.ua=[1.2,.9];land.fa=[1.5,1.2];plant(land,L);
+        R=u<.28?lerpRig(air,land,smooth(u/.28)):getUp(L,.38+.62*(u-.28)/.72,a.t,land,false);
+      }
+      if(!f.stop && u>.55){
+        const g=styleFor(L,{limp:f.limp,hurry:f.hurry});
+        R=lerpRig(R,gait(L,(x-end)/strideLen(L,g)+f.r,g),smooth((u-.55)/.45));
+      }
+      o.mood=u<.7?1:o.mood;
     } else {
       x=X1[i];y=groundAt(x);
-      const v=(X1[i]-X0[i])/.15, mv=clamp(v/(f.pv*.55),0,1);
+      const mv=going(i,f,.55);
       const g=styleFor(L,{limp:f.limp||(f.helped?.8:0),hurry:f.hurry&&t-f.start<5});
       const W=gait(L,(x-end)/strideLen(L,g)+f.r,g);
       const since=t-f.arrive;
@@ -426,6 +566,7 @@ export function drawRescue(c,V,a) {
       if(vis && t>vis.start && t<vis.end && vi!==9) vi=3+3*(f.r>.5);
       let idle=stand(L,a.t,vi);
       if(f.helper && t<f.start){idle=f.r>.5?crouch(L,a.t):stand(L,a.t,7);face=-1;}
+      if(vi===9 && since<1.7) idle=sequence([[0,stand(L,a.t,6)],[.5,crouch(L,a.t)],[1,sitGround(L,a.t)]],clamp(since/1.7,0,1));
       R=mv>.01?lerpRig(idle,W,smooth(mv)):idle;
       if(t>f.start && mv>.01){
         if(f.helped){R.ua[1]=1.6;R.fa[1]=1.95;o.mood=1;}
@@ -436,23 +577,24 @@ export function drawRescue(c,V,a) {
         const k=clamp((.72-s)*7,-1,1);
         face=Math.sign(k||1)*Math.max(.18,Math.abs(k));
       }
-      if(blanket) o.blanket=1;
+      if(blanket) o.blanket=smooth((t-vis.start-1.2)/.8);
       if(mv<.2 && t>f.arrive) o.mood=L.calm>.45?5:o.mood;
-      // the first evacuee meets the winchman
-      if(i===0 && down>=1){
-        if(h.lift>=.97) continue;
+    }
+    // the first evacuee meets the winchman
+      if(i===0 && down>=1 && t>=f.tUp){
+        if(h.lift>=.97 || h.away>0) continue;
         if(h.lift>0){
           o.harness=1;
-          anchor(look('winch'),winchHug(),-1,hook[0]+.3,hook[1]+.02,{t:a.t});
-          anchor(L,hang(L,a.t-h.arrival),1,hook[0]+(x-hook[0])*Math.max(0,1-h.lift*6),hook[1],o);
+          anchor('winch',look('winch'),winchHug(),-1,hook[0]+.3,hook[1]+.02,{t:a.t});
+          anchor('p'+f.id,L,hang(L,a.t-h.arrival),1,hook[0]+(x-hook[0])*Math.max(0,1-h.lift*6),hook[1],o);
           continue;
         }
-        if(strop) {o.harness=1;R=stand(L,a.t,0);R.ua=[.3,.25];R.fa=[.9,.85];R=plant(R,L);}
+        if(strop && t>f.arrive+.4) {o.harness=1;R=stand(L,a.t,0);R.ua=[.3,.25];R.fa=[.9,.85];R=plant(R,L);}
       }
-    }
     const lane=x>end?laneAt(R0.path,x):0;
-    c.save();c.translate(x,y-lane*.14);c.rotate(rot);
-    figure(c,L,R,SIZE*(1-.065*lane),face,o);c.restore();
+    const q=toLocal(glide(a,'p'+f.id,toWorld({x,y:y-lane*.14,rot,face,R}),a.t));
+    c.save();c.translate(q.x,q.y);c.rotate(q.rot);
+    figure(c,L,q.R,SIZE*(1-.065*lane),q.face,o);c.restore();
   }
   function winchHug(){const W=look('winch'),R=hang(W,a.t-h.arrival+1);R.ua=[1.2,1.3];R.fa=[1.75,1.85];R.th=[R.th[0]+.2,R.th[1]+.25];return R;}
   // winch cable, hook and the winchman riding it down
@@ -463,11 +605,12 @@ export function drawRescue(c,V,a) {
       c.strokeStyle='#2b3a42';c.lineWidth=.03;c.beginPath();c.moveTo(winch[0],winch[1]);c.lineTo(hook[0],hook[1]-.08);c.stroke();
       circle('#f3a825',hook[0],hook[1]-.08,.06);
       const W=look('winch');
-      if(down<1) anchor(W,hang(W,a.t),-1,hook[0]+.05,hook[1],{t:a.t});
+      if(down<1) anchor('winch',W,hang(W,a.t),-1,hook[0]+.05,hook[1],{t:a.t});
       else if(h.lift===0){
         const R=strop?stand(W,a.t,7):crouch(W,a.t);
         if(strop){R.ua=[1.1,1.25];R.fa=[1.5,1.6];}
-        c.save();c.translate(hook[0]+.55,groundAt(hook[0]+.55));figure(c,W,plant(R,W),SIZE,-1,{t:a.t});c.restore();
+        const q=toLocal(glide(a,'winch',toWorld({x:hook[0]+.55,y:groundAt(hook[0]+.55),face:-1,R:plant(R,W)}),a.t));
+        c.save();c.translate(q.x,q.y);figure(c,W,q.R,SIZE,q.face,{t:a.t,harness:1});c.restore();
       }
     }
   }
