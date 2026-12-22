@@ -471,17 +471,17 @@ function drawGear(ctx, V, ac) {
       const dx = ox - x, dy = oy - y, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L, px = -uy, py = ux, W = wr * V.z;
       const at = (f, p) => [x + dx * f + px * p * W, y + dy * f + py * p * W];
       // gear door hanging beside the upper strut
-      if (L > 6 && S.id === 'meridian') {
-        const [a1, a2] = at(0.5, -0.62), [b1, b2] = at(1, -0.62), [c1, c2] = at(1, -0.4), [d1, d2] = at(0.5, -0.4);
+      if (L > 6 && !S.gear.fixed) {
+        const [a1, a2] = at(0.42, -0.86), [b1, b2] = at(1, -0.72), [c1, c2] = at(1, -0.46), [d1, d2] = at(0.42, -0.6);
         ctx.fillStyle = '#c9cfd5'; ctx.beginPath(); ctx.moveTo(a1, a2); ctx.lineTo(b1, b2); ctx.lineTo(c1, c2); ctx.lineTo(d1, d2); ctx.fill();
         ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1; ctx.stroke();
       }
       // outer cylinder
       ctx.lineCap = 'butt';
-      ctx.strokeStyle = '#7d858d'; ctx.lineWidth = Math.max(1.5, W * 0.6); ctx.beginPath(); ctx.moveTo(...at(0.42, 0)); ctx.lineTo(ox, oy); ctx.stroke();
+      ctx.strokeStyle = '#7d858d'; ctx.lineWidth = Math.max(2, W * 0.74); ctx.beginPath(); ctx.moveTo(...at(0.42, 0)); ctx.lineTo(ox, oy); ctx.stroke();
       ctx.strokeStyle = '#b9c0c7'; ctx.lineWidth = Math.max(0.6, W * 0.14); ctx.beginPath(); ctx.moveTo(...at(0.42, -0.08)); ctx.lineTo(...at(1, -0.08)); ctx.stroke();
       // chrome piston
-      ctx.strokeStyle = '#5b636b'; ctx.lineWidth = Math.max(1, W * 0.36); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(...at(0.45, 0)); ctx.stroke();
+      ctx.strokeStyle = '#5b636b'; ctx.lineWidth = Math.max(1.4, W * 0.48); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(...at(0.45, 0)); ctx.stroke();
       ctx.strokeStyle = '#eef2f5'; ctx.lineWidth = Math.max(0.5, W * 0.12); ctx.beginPath(); ctx.moveTo(...at(0.05, -0.04)); ctx.lineTo(...at(0.43, -0.04)); ctx.stroke();
       ctx.fillStyle = '#3c434a'; const [g1, g2] = at(0.42, 0); ctx.beginPath(); ctx.arc(g1, g2, W * 0.26, 0, 6.2832); ctx.fill();
       // torque link scissors
@@ -511,12 +511,15 @@ function drawGear(ctx, V, ac) {
   }
 }
 
-function flapPoly(ctx, V, a, d, la, ld, ext, drop, col) {
+export function flapPoly(ctx, V, a, d, la, ld, ext, drop, col, hinge) {
+  // drop: positive raises the trailing edge, negative lowers it
   // a,d: trailing-edge nodes; la,ld: matching leading-edge nodes
   const pt = (te, le) => { let dx = te.x - le.x, dy = te.y - le.y; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; const c = Math.cos(drop), s = Math.sin(drop); return [te.x + (dx * c + dy * s) * ext * l, te.y + (-dx * s + dy * c) * ext * l]; };
   const p1 = pt(a, la), p2 = pt(d, ld);
   ctx.beginPath(); ctx.moveTo(sx(V, a.x), sy(V, a.y)); ctx.lineTo(sx(V, d.x), sy(V, d.y)); ctx.lineTo(sx(V, p2[0]), sy(V, p2[1])); ctx.lineTo(sx(V, p1[0]), sy(V, p1[1])); ctx.closePath();
   ctx.fillStyle = col; ctx.fill();
+  if (!hinge || V.z < 5) return;
+  ctx.strokeStyle = '#3f4850'; ctx.lineWidth = Math.max(.6, .025 * V.z); ctx.stroke();
 }
 
 let clock = 0;
@@ -612,11 +615,11 @@ export function drawAircraft(ctx, V, ac) {
     ctx.beginPath(); ctx.moveTo(sx(V, t.x), sy(V, t.y)); ctx.lineTo(sx(V, t.x + dx / l * len), sy(V, t.y + dy / l * len)); ctx.stroke();
   }
   base(ctx, V);
-  for (const s of ac.stabs) if (s.side > 0 && !s.cell.dead && s.cell.skin < 2) { const n = s.nodes; flapPoly(ctx, V, n[1], n[3], n[0], n[2], 0.02, n[0].comp===ac.cockpit.comp ? -ac.elev * .45 : 0, '#7d8690'); }
+  for (const s of ac.stabs) if (s.side > 0 && !s.cell.dead && s.cell.skin < 2) { const n = s.nodes; /* nose up: trailing edge up */ flapPoly(ctx, V, n[1], n[3], n[0], n[2], 0.3, n[0].comp===ac.cockpit.comp ? ac.elev * .6 : 0, '#9aa3ad', true); }
   for (const c of lay.nearStab) drawCell(ctx, V, c);
   for (const e of ac.engines) if (e.type === 'pod' && e.side > 0) drawPod(ctx, V, e, ac);
   base(ctx, V);
-  if (ac.flap > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && c.n[0].comp===ac.cockpit.comp) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], 0.09 * ac.flap, 0.22 * ac.flap, '#8f98a2');
+  if (ac.flap > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && (c.j === 0 || S.id === 'meridian') && c.n[0].comp===ac.cockpit.comp) /* they slide back, then droop */ flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], 0.05 + (S.id === 'meridian' ? 0.2 : 0.1) * ac.flap, -0.17 * ac.flap, '#a3acb5', true);
   if (ac.spoil > 0.05) for (const c of lay.nearWing) if (!c.dead && c.skin < 2 && c.j === 0) flapPoly(ctx, V, c.n[0], c.n[3], c.n[1], c.n[2], -0.16, -1.0 * ac.spoil, '#6f7882');
   for (const c of lay.nearWing) drawCell(ctx, V, c);
   for (const e of ac.engines) if (e.type === 'prop') drawProp(ctx, V, ac, e);
@@ -630,9 +633,18 @@ function glow(ctx, x, y, r, rgb, a) {
   ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
 
+const inside = (ns, p) => {
+  let hit = false;
+  for (let i = 0, j = ns.length - 1; i < ns.length; j = i++) {
+    const a = ns[i], b = ns[j];
+    if ((a.y > p.y) !== (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) hit = !hit;
+  }
+  return hit;
+};
 // emissive pass, drawn after the night tint
 export function drawLights(ctx, V, ac, night, t) {
-  if (ac.dead && ac.deadT > 1.5) return;
+  // after an impact the lights flicker for a moment before the power is gone
+  if (ac.dead && (ac.deadT > 1.5 || hsh(Math.floor(ac.deadT * 16) + 3) < ac.deadT / 1.5)) return;
   const top = ac.grid[ac.spec.rows - 1], mid = top[ac.ns >> 1], bot = ac.grid[0][ac.ns >> 1];
   const k = 0.5 + night * 0.9, r = (6 + night * 10);
   ctx.globalCompositeOperation = 'lighter';
@@ -642,6 +654,12 @@ export function drawLights(ctx, V, ac, night, t) {
     tf(ctx, V, c); ctx.fillStyle = `rgba(255,224,150,${0.75 * night})`;
     for (const p of c.prims) if (p[0] === 'w') ctx.fillRect(p[1], p[2], p[3], p[4]);
   }
+  // instrument light behind the cockpit glass
+  if (night > 0.05) for (const c of ac.layers.fus) {
+    if (!c.glass || c.skin || c.dead) continue;
+    base(ctx, V); poly(ctx, V, c.n); ctx.save(); ctx.clip(); tf(ctx, V, c);
+    ctx.fillStyle = `rgba(255,196,120,${.2 * night})`; ctx.fillRect(0, c.n[0].ly < 0 ? .4 : .2, 1, 2); ctx.restore();
+  }
   base(ctx, V);
   const beacon = (t % 1.2) < 0.12;
   if (beacon) { glow(ctx, sx(V, mid.x), sy(V, mid.y) - 2, r * 1.3, '255,60,50', k); glow(ctx, sx(V, bot.x), sy(V, bot.y) + 2, r * 1.3, '255,60,50', k); }
@@ -649,6 +667,8 @@ export function drawLights(ctx, V, ac, night, t) {
   for (const w of ac.wings) {
     if (!w.ok[4]) continue;
     const n = w.nd[2][0];
+    // the far wing tip is hidden while the hull is in front of it
+    if (w.side < 0 && ac.layers.fus.some(c => !c.dead && c.skin < 2 && inside(c.n, n))) continue;
     glow(ctx, sx(V, n.x), sy(V, n.y), r * 0.8, w.side > 0 ? '70,255,120' : '255,70,60', k * 0.8);
     if (strobe) glow(ctx, sx(V, n.x), sy(V, n.y), r * 2, '255,255,255', k);
   }
@@ -656,9 +676,13 @@ export function drawLights(ctx, V, ac, night, t) {
   if (night > 0.2 && ac.gearPos > 0.9 && !ac.gears[0].broken) {
     const n = ac.gears[0].wheel, x = sx(V, n.x), y = sy(V, n.y) - ac.spec.gear.len * 0.6 * V.z, c = Math.cos(ac.pitch - 0.07), s = Math.sin(ac.pitch - 0.07), L = 90 * V.z;
     const g = ctx.createLinearGradient(x, y, x + c * L, y - s * L);
-    g.addColorStop(0, `rgba(255,250,225,${0.5 * night})`); g.addColorStop(1, 'rgba(255,250,225,0)');
-    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(ac.pitch + 0.03) * L, y - Math.sin(ac.pitch + 0.03) * L); ctx.lineTo(x + Math.cos(ac.pitch - 0.17) * L, y - Math.sin(ac.pitch - 0.17) * L); ctx.fill();
+    g.addColorStop(0, `rgba(255,250,225,${0.06 * night})`); g.addColorStop(.35, `rgba(255,250,225,${0.022 * night})`); g.addColorStop(1, 'rgba(255,250,225,0)');
+    // nested wedges, so the beam has a bright middle and no hard edge
+    ctx.fillStyle = g;
+    for (let k = 1; k <= 14; k++) {
+      const u = ac.pitch - .07 + .008 * k, d = ac.pitch - .07 - .008 * k;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(u) * L, y - Math.sin(u) * L); ctx.lineTo(x + Math.cos(d) * L, y - Math.sin(d) * L); ctx.fill();
+    }
     glow(ctx, x, y, r, '255,250,225', 0.9);
   }
   ctx.globalCompositeOperation = 'source-over';

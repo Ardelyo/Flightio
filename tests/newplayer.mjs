@@ -19,7 +19,7 @@ try {
     if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/first-${w}.png`});
 
     await page.waitForFunction(() => __game.ac.t > 12); // long enough to have ten seconds to go back
-    await page.evaluate(() => { __game.cfg.cine = false; __game.cfg.seenMotion = true; __game.ac.ctl.throttle = 1; for (const n of __game.ac.sim.nodes) n.vy -= 25; });
+    await page.evaluate(() => { __game.cfg.cine = false; __game.cfg.seenMotion = true; __game.ac.ctl.throttle = 1; for (const n of __game.ac.sim.nodes) n.vy -= 40; });
     await page.waitForSelector('#result.crash');  // opens by itself
     const r = await page.evaluate(() => {
       const box = result.getBoundingClientRect(), out = [];

@@ -44,6 +44,13 @@ export class Sound {
     this.scr = loop('bandpass', 2400, 2.5,'impacts');
     this.rain=loop('highpass',2600,.5);
     this.surf=loop('bandpass',640,.5);
+    this.roll=loop('lowpass',95,.9);
+    // small electric motor for the flaps, a deeper hydraulic one for the gear
+    this.motor=c.createOscillator();this.motor.type='sawtooth';this.motor.frequency.value=180;
+    const mf=c.createBiquadFilter();mf.type='bandpass';mf.frequency.value=520;mf.Q.value=1.2;
+    this.motorG=c.createGain();this.motorG.gain.value=0;this.motor.connect(mf).connect(this.motorG).connect(this.buses.ambient);this.motor.start();
+    // buttons and rewards go straight out, so they are heard while the menu pauses the rest
+    this.panel=c.createGain();this.panel.connect(comp);
     this.rattle=loop('bandpass',170,3);
     this.crackle=loop('highpass',3400,.45);
     this.fireN = loop('lowpass', 420, 0.4);
@@ -64,6 +71,18 @@ export class Sound {
     for(const [key,b] of Object.entries(this.buses)) this.set(b.gain,(cfg[key]??100)/100);
     this.comp.threshold.value=cfg.quiet?-26:-9;
     this.foley.limit=[16,40,64][cfg.quality]??40;
+  }
+  ui(kind,n=3){
+    if(!this.ctx || this.hidden || this.mix.sound===false) return;
+    const c=this.ctx,t=c.currentTime+.005,vol=(this.mix.warnings??100)/100;
+    const note=(at,f,to,len,g,type)=>{
+      const o=c.createOscillator(),v=c.createGain();
+      o.type=type;o.frequency.setValueAtTime(f,at);o.frequency.exponentialRampToValueAtTime(to,at+len);
+      v.gain.setValueAtTime(0,at);v.gain.linearRampToValueAtTime(g*vol,at+.004);v.gain.exponentialRampToValueAtTime(.0001,at+len);
+      o.connect(v).connect(this.panel);o.start(at);o.stop(at+len+.02);
+    };
+    if(kind==='click') note(t,1500,700,.035,.07,'triangle');
+    else for(let i=0;i<Math.max(1,n);i++) note(t+.2+i*.16,[659,831,988][i%3],[659,831,988][i%3],.55,.13,'sine');
   }
   event(e,rate=1){ if(!this.muted) this.foley?.play(e,this.listener,rate); }
   clear(){ this.foley?.clear();this.setScrape(0); }
@@ -105,6 +124,17 @@ export class Sound {
       this.set(this.jet.f.frequency, (500+n*2600)*doppler); this.set(this.jet.g.gain, n * n * 0.28 * far + (n > 0.05 ? 0.03*far : 0));
       this.set(this.rumble.g.gain, n * 0.4 * far);
     }
+    // moving parts: heard while the position is actually changing
+    const at=this.ctx.currentTime,gear=ac.gearPos??0,flap=ac.flap??0;
+    if(this.lastAc===ac && !ac.dead){
+      if(Math.abs(gear-this.lastGear)>1e-4){this.motorKind='gear';this.motorUntil=at+.12;}
+      else if(Math.abs(flap-this.lastFlap)>1e-4){this.motorKind='flap';this.motorUntil=at+.12;}
+    }
+    this.lastAc=ac;this.lastGear=gear;this.lastFlap=flap;
+    this.set(this.motor.frequency,this.motorKind==='gear'?112:205);
+    this.set(this.motorG.gain,at<(this.motorUntil??0)?(this.motorKind==='gear'?.075:.05)*far:0,.04);
+    const wheels=ac.gears.some(g=>!g.broken&&g.wheel.contact),run=wheels?Math.min(1,Math.abs(ac.cvx)/65):0;
+    this.set(this.roll.f.frequency,70+run*110);this.set(this.roll.g.gain,run*.5*far);
     const v = Math.min(1, (ac.dead?Math.hypot(ac.cvx,ac.cvy):ac.V) / 180);
     this.set(this.wind.f.frequency, 250 + v * 1600); this.set(this.wind.g.gain, v * v * 0.45 * far + (ac.stall ? 0.12 : 0));
     const flame=Math.min(.5,fireLevel*.05*far);

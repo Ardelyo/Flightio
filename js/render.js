@@ -1,5 +1,5 @@
 import {drawBays} from './structures.js';
-import {gates,cirrus,verge,apron,atmosphere,combustion} from './scenery.js';
+import {gates,cirrus,verge,apron,atmosphere,combustion,mist} from './scenery.js';
 import {TOWER} from './world.js';
 import { drawCabin, drawRescue } from "./cabin.js";
 import { drawDolls } from "./dolls.js";
@@ -70,6 +70,26 @@ function flame(stops, lean, split) {
   return c;
 }
 
+// The night tint darkens the moon with everything else. Dodge the bright disc back up, above
+// the ridges only. It gives way when the aircraft passes across.
+function moonlight(ctx, W, H, skyline, ac, X, Y) {
+  const mx = W * .69, my = H * .245;
+  let near = 1e9;
+  if (ac) for (const n of ac.nodes) near = Math.min(near, Math.hypot(X(n.x) - mx, Y(n.y) - my));
+  const k = clamp((near - 24) / 40, 0, 1);
+  if (!k) return;
+  const g = ctx.createRadialGradient(mx, my, 0, mx, my, 60);
+  g.addColorStop(0, `rgba(190,195,205,${k})`); g.addColorStop(.25, `rgba(190,195,205,${k})`); g.addColorStop(.3, `rgba(120,130,160,${k * .5})`); g.addColorStop(1, 'rgba(60,70,110,0)');
+  ctx.save(); ctx.beginPath(); ctx.moveTo(mx - 64, -1); // only where the sky shows above the ridges
+  for (let i = Math.max(0, mx - 64 >> 2); i <= Math.min(mx + 64 >> 2, W >> 2); i++) ctx.lineTo(i * 4, skyline[i] ?? H);
+  ctx.lineTo(mx + 64, -1); ctx.clip();
+  ctx.globalCompositeOperation = 'color-dodge'; ctx.fillStyle = g; ctx.fillRect(mx - 60, my - 60, 120, 120);
+  // three faint seas
+  ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = `rgba(120,132,160,${.3 * k})`; ctx.beginPath();
+  for (const [x, y, r] of [[-4, -3, 4], [4, 1, 3], [-1, 6, 2.4]]) { ctx.moveTo(mx + x + r, my + y); ctx.arc(mx + x, my + y, r, 0, 6.2832); }
+  ctx.fill(); ctx.restore();
+}
+
 export class Renderer {
   constructor(canvas, world, fx) {
     this.cv = canvas; this.ctx = canvas.getContext('2d', { alpha: false });
@@ -82,6 +102,7 @@ export class Renderer {
         ['rgba(255,205,90,1)', 'rgba(255,140,30,0.9)', 'rgba(230,70,12,0.6)', 'rgba(150,30,6,0)'],
         ['rgba(255,150,50,0.9)', 'rgba(230,80,20,0.7)', 'rgba(160,40,12,0.35)', 'rgba(90,20,8,0)'],
       ].map(st => [-1, 0, 1, -0.4, 0.4].map((l, i) => flame(st, l * 0.5, i > 2))),
+      soot: sprite('rgba(14,11,9,1)', 'rgba(14,11,9,0)', 0.45),
       glow: sprite('rgba(255,150,60,1)', 'rgba(255,90,10,0)'),
       dust: [sprite('rgba(120,96,66,1)', 'rgba(120,96,66,0)'), sprite('rgba(214,196,150,1)', 'rgba(214,196,150,0)'), sprite('rgba(140,138,134,1)', 'rgba(140,138,134,0)'), sprite('rgba(244,247,250,1)', 'rgba(244,247,250,0)')],
       fire: [sprite('rgba(150,30,8,1)', 'rgba(90,10,0,0)'), sprite('rgba(255,120,20,1)', 'rgba(200,40,0,0)'), sprite('rgba(255,225,130,1)', 'rgba(255,110,10,0)')],
@@ -100,13 +121,17 @@ export class Renderer {
   // quality < 1 renders fewer pixels on phones that cannot keep up (see main.js)
   resize() {
     const dpr = Math.max(.55, Math.min(window.devicePixelRatio || 1, 2) * (this.quality ?? 1)), w = window.innerWidth, h = Math.ceil(this.viewHeight || window.innerHeight);
-    this.cv.width = Math.round(w * dpr); this.cv.height = Math.round(h * dpr);
+    // setting a canvas size wipes it, so leave it alone when nothing changed
+    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
+    if (this.cv.width !== cw || this.cv.height !== ch) { this.cv.width = cw; this.cv.height = ch; this.blank = true; }
     this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
     this.W = w; this.H = h; this.V.dpr = dpr;
   }
 
   draw(ac, cam, env) {
     const ctx = this.ctx, V = this.V, W = this.W, H = this.viewHeight || this.H, world = this.world, fx = this.fx;
+    this.blank = false;
+    const clear = world.weather === 'clear';
     const sk = SKY[env.tod], night = env.tod === 2 ? 1 : env.tod === 1 ? 0.35 : 0;
     const sh = fx.shakeAmt * fx.shakeAmt * 9 / Math.max(2, cam.z) * (+env.shake || 0);
     V.z = cam.z; V.x = cam.x + (Math.random() - 0.5) * sh; V.y = cam.y + (Math.random() - 0.5) * sh; V.cw = W / 2 + (cam.ox || 0); V.ch = cam.cy;
@@ -115,7 +140,7 @@ export class Renderer {
     // ---- sky
     const hz = env.tod===3?.52:env.tod===1?.44:clamp(Y(0) / H, 0.25, 1);
     // Reuse the vertical sky ramp and sun until the lighting or horizon changes.
-    const key=[W,H,env.tod,Math.round(hz*100),env.tod===2?Math.floor(env.time*2):0].join('/');
+    const key=[W,H,env.tod,Math.round(hz*100),env.tod===2?Math.floor(env.time*2):0,clear].join('/');
     if(this.skyKey!==key){
       const sky=this.sky??=document.createElement('canvas');
       sky.width=Math.ceil(W);sky.height=Math.ceil(H);
@@ -123,9 +148,10 @@ export class Renderer {
       const g = ctx.createLinearGradient(0, 0, 0, H);
       g.addColorStop(0, sk.top); g.addColorStop(hz * 0.72, sk.mid); g.addColorStop(hz, sk.low); g.addColorStop(1, sk.low);
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      if (env.tod === 2) { ctx.fillStyle = '#fff'; for (const s of this.stars) { ctx.globalAlpha = 0.35 + 0.5 * hash(s[0] * 90 + Math.floor(env.time * 2 + s[2] * 7)); ctx.fillRect(s[0] * W, s[1] * H, s[2], s[2]); } ctx.globalAlpha = 1; }
+      if (env.tod === 2 && clear) { ctx.fillStyle = '#fff'; for (const s of this.stars) { ctx.globalAlpha = 0.7 + 0.3 * hash(s[0] * 90 + Math.floor(env.time * 2 + s[2] * 7)); const d = .7 + s[2] * 1.1; ctx.beginPath(); ctx.arc(s[0] * W, s[1] * H, d / 2 + .25, 0, 6.2832); ctx.fill(); } ctx.globalAlpha = 1; }
       const sunX = W * .69, sunY = H * .245;
-      { const sy2 = env.tod === 1 ? H*.255 : sunY, r = env.tod === 2 ? 15 : 24;
+      // rain, fog and overcast hide the sun and the moon
+      if (clear) { const sy2 = env.tod === 1 ? H*.255 : sunY, r = env.tod === 2 ? 15 : 24;
         const sg = ctx.createRadialGradient(sunX, sy2, 0, sunX, sy2, r * 6); sg.addColorStop(0, sk.sun); sg.addColorStop(0.16, sk.sun); sg.addColorStop(0.17, env.tod === 2 ? 'rgba(200,215,255,0.12)' : 'rgba(255,230,170,0.4)'); sg.addColorStop(1, 'rgba(255,220,160,0)');
         ctx.fillStyle = sg; ctx.fillRect(sunX - r * 6, sy2 - r * 6, r * 12, r * 12); }
       this.skyKey=key;
@@ -133,6 +159,7 @@ export class Renderer {
     ctx.drawImage(this.sky,0,0,W,H);
     cirrus(ctx,V,W,H,env,world);
     // ---- distant ridges
+    const skyline = [];
     for (let l = 0; l < 3; l++) {
       const par = [0.03, 0.07, 0.16][l], base = V.ch + V.y * V.z * par * 0.6 + [10, 4, 0][l], amp = [70, 46, 30][l] * Math.min(1.4, 0.6 + V.z * 0.08);
       if (base - amp * 1.6 > H) continue;
@@ -141,11 +168,13 @@ export class Renderer {
         const wx = V.x * par + (px - W / 2) * (0.9 + l * 0.5) + l * 977;
         const hh = (Math.sin(wx * 0.004) * 0.5 + Math.sin(wx * 0.0093 + 1.7) * 0.3 + Math.sin(wx * 0.023 + 0.4) * 0.12 + .036*Math.sin(wx*.084)+.019*Math.sin(wx*.153)+.011*Math.cos(wx*.31)+.66) * amp;
         ctx.lineTo(px, base - hh);
+        skyline[px >> 2] = Math.min(skyline[px >> 2] ?? H, base - hh);
       }
       ctx.lineTo(W, H);
       ctx.fillStyle = env.tod === 2 ? ['#0a1426', '#0b172a', '#0c1a2b'][l] : env.tod === 1 ? ['#c5877e', '#875971', '#493951'][l] : ['#96b2be', '#698e97', '#3e696a'][l];
       ctx.fill();
     }
+    mist(ctx,W,H,Y(0),world,env,.5);
     // ---- clouds
     const cs = this.spr.cloud[sk.cloud];
     const cloudPass = (front) => {
@@ -218,6 +247,7 @@ export class Renderer {
       if(terminal) gates(ctx,d,night,env.time);
       ctx.restore();
     }
+    mist(ctx,W,H,Y(world.height(V.x)),world,env,.34);
     // ---- terrain
     const step = Math.max(2, Math.ceil(3 / V.z / 2) * 2), xs = Math.floor(xl / step) * step;
         {
@@ -245,13 +275,17 @@ export class Renderer {
       }
       flush();
     }
+    // everything above the surface: smoke, fire light, rain and fog stop here, and never spill over the cut-away earth
+    const air = new Path2D(); air.moveTo(-2, -2); air.lineTo(X(xs), -2);
+    for (let x = xs; x <= xr + step; x += step) air.lineTo(X(x), Y(Math.max(0, world.height(x))) + 1.5);
+    air.lineTo(X(xr + step), -2); air.closePath();
     // ---- runways
     for (const r of world.runways) {
       if (r.x1 + 80 < xl || r.x0 - 80 > xr) continue;
       const y = Y(r.y), th = Math.max(2, 0.5 * V.z);
       ctx.fillStyle = '#33363b'; ctx.fillRect(X(r.x0 - 60), y - 0.5, (r.x1 - r.x0 + 120) * V.z, th + 1);
       ctx.fillStyle = '#42494e';
-      ctx.fillRect(X(r.x0-60),y+th,(r.x1-r.x0+120)*V.z,Math.max(4,V.z*.75));
+      ctx.fillRect(X(r.x0-60),y+th,(r.x1-r.x0+120)*V.z,Math.max(4,V.z*.86));
       ctx.fillStyle = '#e9ecef';
       const mh = Math.max(1.2, 0.16 * V.z);
       for (let x = Math.max(r.x0 + 60, Math.floor(xl / 60) * 60); x < Math.min(r.x1 - 60, xr); x += 60) ctx.fillRect(X(x), y - 0.5, 30 * V.z, mh);
@@ -265,9 +299,21 @@ export class Renderer {
       apron(ctx,r,V,X,Y,xl,xr,night,world.weather==='rain');
     drawAirport(ctx,V,X,Y,world,env,ac,env.quality??1);
     // ---- scars on the ground
-    ctx.lineCap = 'butt';
     for (const d of fx.decals) {
       if (d.x + d.w < xl || d.x - d.w > xr) continue;
+      if (d.kind === 'scorch') {
+        // soot: soft blots of uneven size that thin out towards both ends
+        const n = Math.max(2, Math.ceil(d.w / 1.9));
+        for (let k = 0; k <= n; k++) {
+          const f = k / n * 2 - 1, x = d.x + f * d.w * .46, q = hash(d.x * 3.1 + k * 7.7), w = (1.5 + 1.3 * q) * V.z, h = Math.max(1.5, (.2 + .2 * q) * V.z);
+          if (x < xl - 4 || x > xr + 4) continue;
+          ctx.globalAlpha = Math.min(1, d.a * (1 - .75 * f * f) * (.45 + .55 * hash(k * 3.3 + d.x)));
+          ctx.drawImage(this.spr.soot, X(x) - w, Y(world.height(x)) - h * .3, w * 2, h * 2);
+        }
+        ctx.globalAlpha = 1;
+        continue;
+      }
+      ctx.lineCap = 'round';
       if (d.kind === 'blood') {
         if (ac && ac.blood === false) continue;
         // splatter: a main stain with smaller drops flung either side
@@ -278,12 +324,13 @@ export class Renderer {
         continue;
       }
       const a = d.x - d.w / 2, b = d.x + d.w / 2;
-      ctx.strokeStyle = d.kind === 'scorch' ? `rgba(14,11,9,${d.a})` : d.kind === 'gouge' ? `rgba(62,40,22,${d.a})` : `rgba(12,12,14,${d.a})`;
-      ctx.lineWidth = Math.max(1.5, (d.kind === 'scorch' ? 0.6 : d.kind === 'gouge' ? 0.5 : 0.22) * V.z);
+      ctx.strokeStyle = d.kind === 'gouge' ? `rgba(62,40,22,${d.a})` : `rgba(12,12,14,${d.a})`;
+      ctx.lineWidth = Math.max(1.5, (d.kind === 'gouge' ? 0.5 : 0.22) * V.z);
       ctx.beginPath(); ctx.moveTo(X(a), Y(world.height(a)) + ctx.lineWidth * 0.4);
       if (d.w > 6) ctx.lineTo(X(d.x), Y(world.height(d.x)) + ctx.lineWidth * 0.4);
       ctx.lineTo(X(b), Y(world.height(b)) + ctx.lineWidth * 0.4); ctx.stroke();
     }
+    ctx.lineCap = 'butt';
     // ---- obstacles
     for (const o of world.obst) { if (o.x1 < xl - 30 || o.x0 > xr + 30) continue; this.obstacle(ctx, o, X, Y, V.z, env); }
     this.aftermath?.draw(ctx,V,W);
@@ -406,7 +453,7 @@ export class Renderer {
         const sprite=q.k===4?spr.dust[q.c]:spr.smoke[q.c<.25?0:q.c<.75?1:2][(q.max*97|0)%3];
         haze.drawImage(sprite,x-r,y-r,r*2,r*2);
       }
-      ctx.drawImage(layer,0,0,W,H);
+      ctx.save();ctx.clip(air);ctx.drawImage(layer,0,0,W,H);ctx.restore();
     }
     for (let i = 0; i < P.length; i++) {
       const q = P[i], k = q.k;
@@ -430,7 +477,9 @@ export class Renderer {
     cloudPass(true);
     // ---- night tint, then everything that emits light
     if (sk.amb) { ctx.fillStyle = sk.amb; ctx.fillRect(0, 0, W, H); }
+    if (env.tod === 2 && clear) moonlight(ctx, W, H, skyline, ac, X, Y);
     ctx.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.clip(air);
     for (let i = 0; i < P.length; i++) {
       const q = P[i];
       if(q.k!==1 && q.k!==2 || q.x<xl || q.x>xr) continue;
@@ -442,7 +491,11 @@ export class Renderer {
         if(t<.18) continue;
         const fl = 0.75 + 0.4 * Math.sin(q.life * 23 + q.max * 50), w = r * 0.75 * (1.15 - 0.3 * fl), h = r * 1.9 * fl;
         const lean = q.vx > 1.2 ? 2 : q.vx < -1.2 ? 0 : [1, 3, 4][(q.max * 131 | 0) % 3];
-        ctx.globalAlpha = Math.min(1, t * 4) * (0.35 + 0.5 * t);
+        // soft burning gas first; only young, hot gas has a flame shape, so nothing hangs in the air as a loose teardrop
+        ctx.globalAlpha = Math.min(1, t * 2.2) * .5;
+        ctx.drawImage(spr.fire[t > .7 ? 2 : t > .35 ? 1 : 0], x - r * .85, y - r * 1.15, r * 1.7, r * 1.9);
+        if (t < .5) continue;
+        ctx.globalAlpha = Math.min(1, (t - .5) * 5) * (0.35 + 0.5 * t);
         ctx.drawImage(spr.flame[t > 0.62 ? 0 : t > 0.3 ? 1 : 2][lean], x - w / 2, y - h * 0.8, w, h);
       } else if (q.k === 2) {
         const t=q.life/q.max;
@@ -469,6 +522,8 @@ export class Renderer {
       for (const n of ac.fires) illuminate(n.x,n.y,4*n.fire.size);
       for (const f of fx.gfires) illuminate(f.x,world.height(f.x),7*f.size);
     }
+    ctx.restore();
+    ctx.globalCompositeOperation='lighter';
     ctx.globalAlpha=1;
     for (const r of fx.rings) { ctx.strokeStyle = `rgba(255,235,200,${r.a * 0.5})`; ctx.lineWidth = Math.max(1, 0.5 * V.z); ctx.beginPath(); ctx.arc(X(r.x), Y(r.y), r.r * V.z, 0, 6.2832); ctx.stroke(); }
     // airfield lighting
@@ -491,9 +546,9 @@ export class Renderer {
       else if (o.kind === 'light') { const x = X((o.x0 + o.x1) / 2), y = Y(o.y1 - 3), a = env.time * 1.3, L = 400 * V.z, c = Math.cos(a); const bg = ctx.createLinearGradient(x, y, x + c * L, y); bg.addColorStop(0, `rgba(255,250,210,${0.5 * Math.abs(c)})`); bg.addColorStop(1, 'rgba(255,250,210,0)'); ctx.fillStyle = bg; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + c * L, y - L * 0.04); ctx.lineTo(x + c * L, y + L * 0.04); ctx.fill(); dot(x, y, '255,250,210', 1, lr * 1.6); }
     }
     ctx.globalCompositeOperation = 'source-over';
-    if (ac && fx.enabled && !ac.dead) drawLights(ctx, V, ac, night, env.time);
+    if (ac) drawLights(ctx, V, ac, night, env.time);
     ctx.setTransform(V.dpr, 0, 0, V.dpr, 0, 0);
-    if(fx.enabled) atmosphere(ctx,V,W,H,world,env);
+    if(fx.enabled) { ctx.save(); ctx.clip(air); atmosphere(ctx,V,W,H,world,env,X,Y,xl,xr); ctx.restore(); }
     if (env.flash && fx.enabled && fx.flashAmt > 0.01) { ctx.fillStyle = `rgba(255,230,190,${fx.flashAmt})`; ctx.fillRect(0, 0, W, H); }
   }
 
@@ -517,7 +572,16 @@ export class Renderer {
       }
       case 'pole': {
         ctx.fillStyle = '#8a9199'; ctx.fillRect(cx - Math.max(0.8, 0.12 * z), yt, Math.max(1.6, 0.24 * z), h + 2);
-        if (o.sock) { const ws = clamp(this.world.wind.speed / 12, -1, 1), L = 3.2 * z; ctx.fillStyle = '#f26b21'; ctx.beginPath(); ctx.moveTo(cx, yt); ctx.lineTo(cx + ws * L, yt + (1 - Math.abs(ws)) * L * 0.9 + 0.2 * z); ctx.lineTo(cx + ws * L, yt + (1 - Math.abs(ws)) * L * 0.9 + 0.7 * z); ctx.lineTo(cx, yt + 1.1 * z); ctx.fill(); }
+        if (o.sock) {
+          // five rings of cloth that stream out and ripple with the wind
+          const wind = this.world.wind.speed, w = clamp(Math.abs(wind) / 12, 0, 1), dir = Math.sign(wind) || 1, a = (1 - w) * 1.35;
+          let px = cx, py = yt + .5 * z, r = .5 * z;
+          for (let i = 0; i < 5; i++) {
+            const b = a + Math.sin(env.time * (4 + 5 * w) - i * .9) * (.05 + .12 * w), nx = px + Math.cos(b) * .66 * z * dir, ny = py + Math.sin(b) * .66 * z, r2 = r * .86;
+            ctx.fillStyle = i % 2 ? '#f4f1ea' : '#f26b21'; ctx.beginPath(); ctx.moveTo(px, py - r); ctx.lineTo(nx, ny - r2); ctx.lineTo(nx, ny + r2); ctx.lineTo(px, py + r); ctx.fill();
+            px = nx; py = ny; r = r2;
+          }
+        }
         else { ctx.fillStyle = '#d9dde2'; ctx.fillRect(cx - 0.4 * z, yt - 0.2 * z, 0.8 * z, 0.3 * z); }
         break;
       }
@@ -742,7 +806,7 @@ export class Renderer {
     // warnings
     const warn = [];
     if (ac.stall) warn.push('STALL');
-    if (!ac.dead && ac.airborne && ac.vs < -8 && ac.agl / -ac.vs < 7 && ac.agl > 3 && (ac.gearPos < 0.9 || ac.vs < -14)) warn.push('PULL UP');
+    if (!ac.dead && ac.airborne && ac.vs < -8 && ac.agl < -ac.vs * 7) warn.push('PULL UP');
     if (kt > S.vne * KT) warn.push('OVERSPEED');
     if (ac.fires.length) warn.push('FIRE');
     if (!S.gear.fixed && ac.airborne && ac.agl < 150 && ac.gearPos < 0.5 && ac.vs < -1 && ac.ctl.throttle < 0.5) warn.push('GEAR');

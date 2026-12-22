@@ -70,8 +70,8 @@ export class Mode {
   text(a) {
     if (this.kind === 'school') {
       const L = LESSONS[this.lesson];
-      if (this.failed) return 'The aircraft was damaged. Tap Retry to try the lesson again.';
-      if (this.done) return L.next ? 'Well done. Tap Next for the landing lesson.' : 'Lesson complete: you can take off and land.';
+      if (this.failed) return 'The aircraft was damaged. Tap Try again to repeat the lesson.';
+      if (this.done) return L.next ? 'Well done. Next, the landing lesson.' : 'Lesson complete: you can take off and land.';
       const t = L.steps[this.step][0];
       return `${this.step + 1}/${L.steps.length} · ` + (typeof t === 'function' ? t(a) : t);
     }
@@ -106,13 +106,17 @@ export class Mode {
     if (a.dead) {
       this.failed = true;
       if (this.kind === 'emergency') this.finish(a, box);
-      else if (this.kind === 'precision') this.result = { score: 0, summary: 'Crashed · score 0. Tap Retry.' };
+      else if (this.kind === 'precision') this.result = { score: 0, summary: 'Crashed · score 0' };
       return;
     }
     if (this.kind === 'school') {
       const L = LESSONS[this.lesson];
       if (L.steps[this.step][1](a, this.state, dt)) { this.step++; this.state = {}; }
-      if (this.step >= L.steps.length) this.done = true;
+      if (this.step >= L.steps.length) {
+        this.done = true;
+        // stopped on the runway there is room for a card; after takeoff you are still flying
+        if (!L.next) this.result = { summary: this.text(a) };
+      }
       return;
     }
     if (a.stats.touchdown !== 0 && stopped(a) && (box?.td?.done ?? true)) this.finish(a, box);

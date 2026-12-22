@@ -104,14 +104,18 @@ export function drawHelicopter(c,a,h,baseY,rescued){
     c.globalAlpha=1;
   }
   // ---- searchlight cone, aimed at the pickup point
-  if(fx && h.away<.6){
+  const sky=a.world, lamp=sky.tod===2?1:sky.tod===1||sky.weather==='fog'||sky.weather==='rain'?.45:0; // no beam in daylight
+  if(fx && lamp && h.away<.6){
     const lx=x-2.5*facing, ly=y+.7, tx=lift>0?site:site+.3*Math.sin(t*.7);
+    // nested faint cones: the edge fades instead of ending in a line
     const light=c.createLinearGradient(0,ly,0,baseY);
-    light.addColorStop(0,'#fff7c64c');light.addColorStop(1,'#fff7c608');
-    shape(light,lx-.12,ly,lx+.12,ly,tx+2.2,baseY,tx-2.2,baseY);
+    light.addColorStop(0,lamp===1?'#fff7c655':'#fff7c61c');light.addColorStop(1,lamp===1?'#fff7c612':'#fff7c604');
+    c.globalAlpha=lamp;
+    for(let k=1;k<=6;k++)shape(light,lx-.03*k,ly,lx+.03*k,ly,tx+.42*k,baseY,tx-.42*k,baseY);
     const pool=c.createRadialGradient(tx,baseY,0,tx,baseY,2.4);
     pool.addColorStop(0,'#fff6c63a');pool.addColorStop(1,'#fff6c600');
     c.fillStyle=pool;c.fillRect(tx-2.4,baseY-.5,4.8,1);
+    c.globalAlpha=1;
   }
   c.translate(x,y);
   c.rotate(pitch*dir+.012*Math.sin(t*1.4));

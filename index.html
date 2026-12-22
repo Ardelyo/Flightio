@@ -55,19 +55,19 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 #bar .btn{height:48px;font-size:14px}#bar .btn.ghost{flex:0 0 34%;background:rgba(13,17,23,.9)}
 </style>
 <link rel="stylesheet" href="cockpit.css?v=2470d7e8">
-<link rel="stylesheet" href="deck.css?v=305aef65">
+<link rel="stylesheet" href="deck.css?v=5645adc8">
 <script type="importmap" id="versions">
 {
  "imports": {
-  "./js/acdraw.js": "./js/acdraw.js?v=574daad1",
+  "./js/acdraw.js": "./js/acdraw.js?v=a62c2998",
   "./js/aftermath.js": "./js/aftermath.js?v=52bef662",
-  "./js/aircraft.js": "./js/aircraft.js?v=fca7dece",
-  "./js/airlift.js": "./js/airlift.js?v=6dd49883",
-  "./js/airport.js": "./js/airport.js?v=9337c264",
+  "./js/aircraft.js": "./js/aircraft.js?v=69765af6",
+  "./js/airlift.js": "./js/airlift.js?v=528ab58f",
+  "./js/airport.js": "./js/airport.js?v=b9dc3cef",
   "./js/aisle.js": "./js/aisle.js?v=7d26a33f",
   "./js/alarms.js": "./js/alarms.js?v=3b40c920",
-  "./js/audio.js": "./js/audio.js?v=7f381135",
-  "./js/blackbox.js": "./js/blackbox.js?v=158efdc5",
+  "./js/audio.js": "./js/audio.js?v=b167ff0c",
+  "./js/blackbox.js": "./js/blackbox.js?v=e3ea66f2",
   "./js/cabin.js": "./js/cabin.js?v=017b5273",
   "./js/career.js": "./js/career.js?v=2089d4de",
   "./js/dolls.js": "./js/dolls.js?v=f9ff8f55",
@@ -79,20 +79,20 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   "./js/fx.js": "./js/fx.js?v=e214f451",
   "./js/haptics.js": "./js/haptics.js?v=31796da9",
   "./js/i18n.js": "./js/i18n.js?v=4b6ff309",
-  "./js/id.js": "./js/id.js?v=7d4d3766",
-  "./js/main.js": "./js/main.js?v=00215be4",
-  "./js/modes.js": "./js/modes.js?v=f433871a",
+  "./js/id.js": "./js/id.js?v=dc44b79d",
+  "./js/main.js": "./js/main.js?v=66e237eb",
+  "./js/modes.js": "./js/modes.js?v=565b6fe2",
   "./js/motion.js": "./js/motion.js?v=53973619",
   "./js/occupants.js": "./js/occupants.js?v=8633b444",
   "./js/people.js": "./js/people.js?v=ed544c9e",
   "./js/physics.js": "./js/physics.js?v=99957a7c",
   "./js/recorder.js": "./js/recorder.js?v=a2e27afd",
-  "./js/render.js": "./js/render.js?v=879d1f17",
+  "./js/render.js": "./js/render.js?v=124cb52d",
   "./js/rewind.js": "./js/rewind.js?v=01a8eeda",
   "./js/routes.js": "./js/routes.js?v=a8c9a3c7",
   "./js/save.js": "./js/save.js?v=68f38537",
-  "./js/scenery.js": "./js/scenery.js?v=7b793250",
-  "./js/structures.js": "./js/structures.js?v=0a7f19bd",
+  "./js/scenery.js": "./js/scenery.js?v=6a734b52",
+  "./js/structures.js": "./js/structures.js?v=ed236aec",
   "./js/util.js": "./js/util.js?v=4d777d61",
   "./js/verdict.js": "./js/verdict.js?v=525b3a0c",
   "./js/world.js": "./js/world.js?v=b57f7c47"
@@ -125,7 +125,7 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
 <nav id="views" aria-label="View tools">
 <p><span id="info"></span><span id="wind"></span></p>
 <label><svg viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4z"/></svg>
-<select id="camera" aria-label="Camera"><option value="follow">Follow</option><option value="wide">Wide</option><option value="cabin">Cabin</option><option value="nose">Cockpit</option><option value="wing">Wing</option><option value="tail">Tail</option><option value="cinema">Cinematic</option><option value="runway">Runway</option><option value="fixed">Fixed</option><option value="free">Free</option><option value="rescue">Rescue</option></select></label>
+<select id="camera" aria-label="Camera"><option value="follow">Follow</option><option value="wide">Wide</option><option value="cabin">Cabin</option><option value="nose">Nose</option><option value="wing">Wing</option><option value="tail">Tail</option><option value="cinema">Cinematic</option><option value="runway">Runway</option><option value="fixed">Fixed</option><option value="free">Free</option><option value="rescue">Rescue</option></select></label>
 <button id="xray" aria-pressed="false">X-ray</button>
 <button id="dmg" aria-pressed="false" hidden>Damage</button>
 <button id="replay" disabled>Replay</button>
@@ -199,6 +199,6 @@ input[type=range]{width:100%;accent-color:#f0f2ed;touch-action:pan-x;height:28px
   </div>
 <div id="bar"><div class="row"><button class="btn ghost" id="mClose">Resume</button><button class="btn" id="mFly">Start flight</button></div></div>
 </dialog>
-<script type="module" src="js/main.js?v=00215be4"></script>
+<script type="module" src="js/main.js?v=66e237eb"></script>
 </body>
 </html>
