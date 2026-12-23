@@ -221,6 +221,12 @@ $('speed').onclick=()=>{
   replay.rate=replay.rate===2 ? .25 : replay.rate*2;
   $('speed').textContent=({'0.25':'¼×','0.5':'½×',1:'1×',2:'2×'})[replay.rate];
 };
+// Ease towards a goal and stop there: without the last step the camera creeps for ever by
+// amounts nobody sees, yet enough to redraw edges differently while the game is paused.
+function settle(v,goal,k,px) {
+  const next=v+(goal-v)*k;
+  return Math.abs(goal-next)*px<.01 ? goal : next;
+}
 function drawView(a,dt) {
   const mode=camera.value;
   const middle=a.seats[Math.floor(a.seats.length/2)];
@@ -234,7 +240,7 @@ function drawView(a,dt) {
   cam.auto??=1;
   cam.auto+=((predictive && cfg.autoZoom && !cfg.calm ? autoZoom(a) : 1)-cam.auto)*(replay?1:-Math.expm1(-dt*1.2));
   const z=rescue ? Math.min(clearW()/Math.max(26,rescue.staging+rescue.order.length*spacing(a)+12),R.viewHeight/21)*userZoom : mode==='cabin' ? Math.min(clearW() / (a.spec.id==='meridian'?5.6:3.2),R.viewHeight/3.4)*userZoom : cam.z0*userZoom*zoom*(xray && mode==='follow' ? 1.46 : 1)*(mode==='follow'?cam.auto:1)*(beside?.5:1);
-  cam.z+=(z-cam.z)*(replay?1:-Math.expm1(-dt*7));
+  cam.z=settle(cam.z,z,replay?1:-Math.expm1(-dt*7),R.W/cam.z);
   const viewH=cam.cy/cam.z, agl=a.cy-Math.max(0,world.height(a.cx));
   let x=a.cx+(beside?0:1)*clamp(a.cvx*.23,-R.W*.11/cam.z,R.W*.11/cam.z);
   let y=(a.ditched?Math.max(-viewH*.3,a.cy):a.cy)+viewH*((clearW()<R.viewHeight?.52:.3)*(1-clamp(agl/(viewH*1.5),0,1))-.12); // on a tall screen the ground sits lower: more sky, less bare tarmac
@@ -279,8 +285,8 @@ function drawView(a,dt) {
   cam.lastX=a.cx; cam.lastY=a.cy;
   cam.component=a.mainComp; cam.breaks=a.stats.breaks;
   const ease=replay||target||lock?1:-Math.expm1(-(predictive?1.5+(1-cfg.camSmooth)*9:5)*dt);
-  cam.x+=(x+panX-cam.x)*ease;
-  cam.y+=(y+panY-cam.y)*ease;
+  cam.x=settle(cam.x,x+panX,ease,cam.z);
+  cam.y=settle(cam.y,y+panY,ease,cam.z);
   a.xray=xray || mode==='cabin';
   a.people=cfg.people; a.blood=cfg.blood;
   R.world=a.world; R.fx=a.fx;
@@ -1060,7 +1066,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   if(document.hidden){last=now;return;}
   const raw = (now - last) / 1000 || 0.016, dt = Math.max(0,Math.min(.15,raw)); last = now;
-  adapt(raw);
+  if (!paused) adapt(raw); // a still picture keeps its sharpness and says little about flying
   if(cfg.fps && now>=(R.nextFPS??0)){
     $('frames').value=Math.round(1/frameAvg)+' FPS';
     R.nextFPS=now+250;
@@ -1131,7 +1137,7 @@ function frame(now) {
       if (landedT > 1.2 && !mode) landedResult();
     }
   }
-  if (cam.cyT) cam.cy += (cam.cyT - cam.cy) * Math.min(1, dt * 4);
+  if (cam.cyT) cam.cy = settle(cam.cy, cam.cyT, Math.min(1, dt * 4), 1);
   if (paused) fx.shakeAmt = fx.flashAmt = 0; // a frozen moment holds still
   paint(dt);
   if (now>=(R.nextGauge??0)) { R.nextGauge=now+30; gauges(now); }
